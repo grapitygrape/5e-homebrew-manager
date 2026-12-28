@@ -261,6 +261,13 @@ function answer(
   }
 }
 
+/** Answer the record requests of a type with these records, and check them. */
+async function write(disk: Disk, io: BuildIo, type: string, records: Record<string, Obj[]>): Promise<void> {
+  for (const call of kinds(disk, 'build-convert'))
+    if (!(call.id in disk.replies) && disk.state.build!.calls[call.id].type === type) disk.replies[call.id] = fence(records);
+  await checkBuildReplies(SOURCE.file, io);
+}
+
 /** A run of one section, sorted as book text: with `noBook` one convert request waits. */
 async function startOne(disk: Disk, io: BuildIo, markdown = 'Rod of Embers. A wand that glows.'): Promise<void> {
   await startBuild({ markdown, source: SOURCE }, io);
@@ -385,7 +392,7 @@ describe('build run, through fake files', () => {
     expect(await addRecordNotes(SOURCE.file, io)).toBe(false);
   });
 
-  it('a paste the converter holds lands once it is sorted, and a stat block alone at once', async () => {
+  it('book text the converter holds lands once it is sorted, and a stat block alone is asked at once', async () => {
     const { disk, io } = fakeIo();
     await startOne(disk, io, 'Rod of Embers. A wand that glows when struck.');
     expect(kinds(disk, 'build-convert')).toEqual([]);
@@ -393,8 +400,9 @@ describe('build run, through fake files', () => {
 
     const block = fakeIo();
     await startBuild({ markdown: HULK.slice(HULK.indexOf('## Mire Hulk'), HULK.indexOf('## Field Notes')), source: SOURCE }, block.io);
-    expect(block.disk.calls).toEqual([]);
-    expect((JSON.parse(block.disk.created[SOURCE.file]) as { monster: Obj[] }).monster.map((m) => m.name)).toEqual(['Mire Hulk']);
+    expect(block.disk.calls.map((x) => x.kind)).toEqual(['build-convert']);
+    await write(block.disk, block.io, 'creature', { monster: [{ name: 'Mire Hulk', cr: '5' }] });
+    expect((JSON.parse(block.disk.created[SOURCE.file]) as { monster: Obj[] }).monster).toEqual([{ name: 'Mire Hulk', cr: '5', source: 'TestBook' }]);
   });
 
   it('a guide that will not read stops the run', async () => {
@@ -402,7 +410,7 @@ describe('build run, through fake files', () => {
     await expect(startOne(disk, io)).rejects.toThrow(/no guide/);
   });
 
-  it('one spell run goes to the converter', async () => {
+  it('spells are written by a request, which names those the converter found', async () => {
     const { disk, io } = fakeIo();
     await startBuild({ markdown: SPELLS, source: SOURCE }, io);
     expect(kinds(disk, 'build-sort')).toHaveLength(1);
@@ -410,11 +418,33 @@ describe('build run, through fake files', () => {
     await checkBuildReplies(SOURCE.file, io);
 
     expect(disk.source?.converted?.spell.map((s) => s.name)).toEqual(['Ashen Veil', 'Spark', 'Frost Nail']);
-    // The book text around the spells is the converter's too: nothing is asked.
-    expect(kinds(disk, 'build-convert')).toEqual([]);
-    expect(disk.state.build?.handled).toHaveLength(5);
+    // The book text around the spells is the converter's: only the spells are asked.
+    const asks = kinds(disk, 'build-convert');
+    expect(asks).toHaveLength(1);
+    expect(disk.prompts[asks[0].id]).toContain('Found here: the spell Ashen Veil. Use those names');
+    expect(disk.state.build?.handled).toHaveLength(2);
+    await write(disk, io, 'spell', { spell: ['Ashen Veil', 'Spark', 'Frost Nail'].map((name) => ({ name, level: 9 })) });
     const brew = JSON.parse(disk.created[SOURCE.file]) as { spell: Obj[] };
-    expect(brew.spell.map((s) => s.name)).toEqual(['Ashen Veil', 'Spark', 'Frost Nail']);
+    expect(brew.spell.map((s) => [s.name, s.level])).toEqual([['Ashen Veil', 9], ['Spark', 9], ['Frost Nail', 9]]);
+    expect(disk.state.build?.failed).toEqual([]);
+  });
+
+  it("a spell no answer brings back is asked again, and then lands as the converter read it, with a note", async () => {
+    const { disk, io } = fakeIo();
+    await startBuild({ markdown: SPELLS, source: SOURCE }, io);
+    answer(disk, { typeOf: (h) => (['Ashen Veil', 'Spark', 'Frost Nail'].includes(h) ? 'spell' : 'book') });
+    await checkBuildReplies(SOURCE.file, io);
+    await write(disk, io, 'spell', { spell: [{ name: 'Ashen Veil', level: 9 }, { name: 'Frost Nail', level: 9 }] });
+    const again = kinds(disk, 'build-convert').find((x) => !(x.id in disk.replies))!;
+    expect(disk.prompts[again.id]).toContain('=== SECTION s002: Spark ===');
+    expect(disk.prompts[again.id]).not.toContain('Frost Nail ===');
+    await write(disk, io, 'spell', { spell: [] });
+
+    const brew = JSON.parse(disk.created[SOURCE.file]) as { spell: Obj[] };
+    expect(brew.spell.map((s) => s.name).sort()).toEqual(['Ashen Veil', 'Frost Nail', 'Spark']);
+    expect(brew.spell.find((s) => s.name === 'Spark')?.level).not.toBe(9);
+    expect(disk.state.build?.failed.map((f) => f.section)).toContain('s002');
+    expect(disk.state.build?.recordNotes).toContainEqual(expect.objectContaining({ prop: 'spell', name: 'Spark', text: expect.stringContaining("the converter's reading") }));
   });
 
   it("lists a spell's class the book defines, with the book as its source, and leaves out one it doesn't", async () => {
@@ -423,9 +453,10 @@ describe('build run, through fake files', () => {
     await startBuild({ markdown: book, source: SOURCE }, io);
     answer(disk, { typeOf: (h) => (['Ashen Veil', 'Spark', 'Frost Nail'].includes(h) ? 'spell' : h === 'Occultist' ? 'class' : 'book') });
     await checkBuildReplies(SOURCE.file, io);
-    const call = kinds(disk, 'build-convert')[0];
-    disk.replies[call.id] = fence({ class: [{ name: 'Occultist', hd: { number: 1, faces: 8 }, proficiency: ['int'], classFeatures: [] }] });
-    await checkBuildReplies(SOURCE.file, io);
+    await write(disk, io, 'class', { class: [{ name: 'Occultist', hd: { number: 1, faces: 8 }, proficiency: ['int'], classFeatures: [] }] });
+    // The answer names a class the book never defines.
+    const classes = { fromClassList: [{ name: 'Bard', source: 'PHB' }, { name: 'Inventor', source: 'TestBook' }] };
+    await write(disk, io, 'spell', { spell: [{ name: 'Ashen Veil', classes }, { name: 'Spark' }, { name: 'Frost Nail' }] });
 
     const brew = JSON.parse(disk.created[SOURCE.file]) as { spell: Obj[] };
     expect(brew.spell.find((s) => s.name === 'Ashen Veil')?.classes).toEqual({
@@ -436,7 +467,7 @@ describe('build run, through fake files', () => {
     });
   });
 
-  it('each run of spells goes to the converter', async () => {
+  it('each run of spells is asked', async () => {
     const { disk, io } = fakeIo();
     // A chapter heading between the spells (a summon's stat block, say) ends the drafted spells section.
     const split = SPELLS.replace('# Embers of the Deep', '# Spells').replace('## Frost Nail', '# Summons\n\nA spirit answers.\n\n## Frost Nail');
@@ -444,12 +475,13 @@ describe('build run, through fake files', () => {
     answer(disk, { typeOf: (h) => (['Ashen Veil', 'Spark', 'Frost Nail'].includes(h) ? 'spell' : 'book') });
     await checkBuildReplies(SOURCE.file, io);
 
-    expect(kinds(disk, 'build-convert')).toEqual([]);
+    expect(Object.values(disk.source!.converted!.asked!).flat().map((a) => a.name).sort()).toEqual(['Ashen Veil', 'Frost Nail', 'Spark']);
+    await write(disk, io, 'spell', { spell: [{ name: 'Ashen Veil' }, { name: 'Spark' }, { name: 'Frost Nail' }] });
     const brew = JSON.parse(disk.created[SOURCE.file]) as { spell: Obj[] };
     expect(brew.spell.map((s) => s.name).sort()).toEqual(['Ashen Veil', 'Frost Nail', 'Spark']);
   });
 
-  it("a record's own section after it, with no record line, is not asked", async () => {
+  it("a record's own section after it, with no record line, is asked with it", async () => {
     const { disk, io } = fakeIo();
     // "Feature: Ash Sight" is the end of the background above it, under its own heading.
     const book = [
@@ -460,10 +492,16 @@ describe('build run, through fake files', () => {
     await startBuild({ markdown: book, source: SOURCE }, io);
     answer(disk, { typeOf: (h) => (h === 'Backgrounds' ? 'book' : 'background') });
     await checkBuildReplies(SOURCE.file, io);
-    expect(kinds(disk, 'build-convert')).toEqual([]);
+    const [ask, ...more] = kinds(disk, 'build-convert');
+    expect(more).toEqual([]);
+    expect(disk.state.build!.calls[ask.id].sections).toEqual(['s001', 's002']);
+    await write(disk, io, 'background', { background: [{ name: 'Ash Walker' }] });
+    // The feature's section needs no record of its own.
+    expect(disk.state.build?.failed).toEqual([]);
+    expect(kinds(disk, 'build-convert')).toHaveLength(1);
   });
 
-  it('a section grouping spells the converter read whole is not asked', async () => {
+  it('a section grouping spells is asked with the names of those in it', async () => {
     const { disk, io } = fakeIo();
     // "## Ash Spells" holds the spells under headings the outline doesn't split at.
     const grouped = SPELLS.replace(/^## /gm, '##### ').replace('Spells and rules.', 'Spells and rules.\n\n## Ash Spells');
@@ -471,12 +509,31 @@ describe('build run, through fake files', () => {
     answer(disk, { typeOf: (h) => (h === 'Ash Spells' ? 'spell' : 'book') });
     await checkBuildReplies(SOURCE.file, io);
 
-    expect(kinds(disk, 'build-convert')).toEqual([]);
+    const [ask] = kinds(disk, 'build-convert');
+    expect(disk.prompts[ask.id]).toContain('Found here: the spell Ashen Veil, the spell Spark, the spell Frost Nail.');
+    // One of them left out is asked again, though its section came back.
+    await write(disk, io, 'spell', { spell: [{ name: 'Ashen Veil' }, { name: 'Frost Nail' }] });
+    expect(disk.prompts[kinds(disk, 'build-convert')[1].id]).toContain('Spark: the answer has no spell of this name');
+    await write(disk, io, 'spell', { spell: [{ name: 'Spark' }] });
     const brew = JSON.parse(disk.created[SOURCE.file]) as { spell: Obj[] };
-    expect(brew.spell.map((s) => s.name)).toEqual(['Ashen Veil', 'Spark', 'Frost Nail']);
+    expect(brew.spell.map((s) => s.name)).toEqual(['Ashen Veil', 'Frost Nail', 'Spark']);
+    expect(disk.state.build?.failed).toEqual([]);
   });
 
-  it('a stat block named at the end of a prose line is left to the converter', async () => {
+  it("a stat block's actions under a heading of their own go with it, whatever the sort made of them", async () => {
+    const { disk, io } = fakeIo();
+    const split = HULK.replace(/(## Mire Hulk[\s\S]*?)(\n## Field Notes)/, '$1\n#### **Resistances** Acid\n\n**Senses** passive Perception 9\n\n### Reactions\n\n**Sink.** The hulk halves the damage of a hit.\n$2');
+    await startBuild({ markdown: split, source: SOURCE }, io);
+    answer(disk, { typeOf: (h) => (h === 'Mire Hulk' ? 'creature' : 'book') });
+    await checkBuildReplies(SOURCE.file, io);
+    const [ask, ...more] = kinds(disk, 'build-convert');
+    expect(more).toEqual([]);
+    expect(disk.prompts[ask.id]).toContain('The hulk halves the damage');
+    await write(disk, io, 'creature', { monster: [{ name: 'Mire Hulk' }] });
+    expect(disk.state.build?.failed).toEqual([]);
+  });
+
+  it('a stat block named at the end of a prose line is asked by its name', async () => {
     const { disk, io } = fakeIo();
     // The PDF ran the name into the paragraph above: the converter splits it off, the outline's finder doesn't.
     const glued = HULK.replace('## Mire Hulk\n\n', '## Mire Hulks\n\nThey wallow where the river dies. Mire Hulk\n');
@@ -484,10 +541,10 @@ describe('build run, through fake files', () => {
     expect(disk.source?.converted?.monster.map((m) => m.name)).toEqual(['Mire Hulk']);
     answer(disk, { typeOf: (h) => (h === 'Mire Hulks' ? 'creature' : 'book') });
     await checkBuildReplies(SOURCE.file, io);
-    expect(kinds(disk, 'build-convert')).toEqual([]);
+    expect(disk.prompts[kinds(disk, 'build-convert')[0].id]).toContain('Found here: the creature Mire Hulk.');
   });
 
-  it('a stat block is left to the converter and shown to the sort', async () => {
+  it('a stat block is shown to the sort and asked; its story text stays when the answer has none', async () => {
     const { disk, io } = fakeIo();
     await startBuild({ markdown: HULK, source: SOURCE }, io);
     expect(disk.source?.converted?.monster.map((m) => m.name)).toEqual(['Mire Hulk']);
@@ -497,9 +554,15 @@ describe('build run, through fake files', () => {
 
     answer(disk, { typeOf: (h) => (h === 'Mire Hulk' ? 'creature' : 'book') });
     await checkBuildReplies(SOURCE.file, io);
-    // The stat block and the book text around it are the converter's: nothing is asked.
-    expect(kinds(disk, 'build-convert')).toEqual([]);
-    expect(disk.state.build?.handled).toHaveLength(3);
+    // The book text around it is the converter's: only the stat block is asked.
+    expect(kinds(disk, 'build-convert')).toHaveLength(1);
+    expect(disk.state.build?.handled).toHaveLength(2);
+    const converted = disk.source!.converted!;
+    converted.monsterFluff = [{ name: 'Mire Hulk', source: 'TestBook', entries: ['It wades.'] }];
+    await write(disk, io, 'creature', { monster: [{ name: 'Mire Hulk' }] });
+    const brew = JSON.parse(disk.created[SOURCE.file]) as { monster: Obj[]; monsterFluff: Obj[] };
+    expect(brew.monster).toEqual([{ name: 'Mire Hulk', source: 'TestBook', hasFluff: true }]);
+    expect(brew.monsterFluff.map((f) => f.name)).toEqual(['Mire Hulk']);
   });
 
   it('a creature built from another\'s statistics is the converter\'s, copying its base', async () => {
@@ -517,9 +580,22 @@ describe('build run, through fake files', () => {
     expect(disk.source?.converted?.monster).toEqual([
       expect.objectContaining({ name: 'Captain Vale', _copy: expect.objectContaining({ name: 'Veteran' }) }),
     ]);
+    // Its section is the book's text; the creature in it is asked apart.
+    answer(disk, { typeOf: () => 'book' });
+    await checkBuildReplies(SOURCE.file, io);
+    const [ask, ...more] = kinds(disk, 'build-convert');
+    expect(more).toEqual([]);
+    expect(disk.state.build!.calls[ask.id]).toMatchObject({ type: 'creature', sections: ['s001'] });
+    // Asked again, it still says so.
+    await write(disk, io, 'creature', { monster: [{ name: 'Someone Else' }] });
+    expect(disk.prompts[kinds(disk, 'build-convert')[1].id]).toContain('Found here: the creature Captain Vale. Use those names, which the book links them by. Convert only these');
+    await write(disk, io, 'creature', { monster: [{ name: 'Captain Vale', _copy: { name: 'Veteran', source: 'MM' }, hp: { average: 52 } }] });
+    const brew = JSON.parse(disk.created[SOURCE.file]) as { monster: Obj[]; bookData: Obj[] };
+    expect(brew.monster.find((m) => m.name === 'Captain Vale')?.hp).toEqual({ average: 52 });
+    expect(JSON.stringify(brew.bookData)).toContain('Black sand runs');
   });
 
-  it('a section with a stat block the converter could not read is asked, naming the creature it made', async () => {
+  it('a section with a stat block the converter could not read is asked, naming the one it found', async () => {
     const { disk, io } = fakeIo();
     // Two stat blocks in one section; the second has no Armor Class line, so the converter skips it.
     const wight = ['**Bog Wight**', '', '*Medium undead, neutral evil*', '', '**Hit Points** 22 (5d8)', '', '**Speed** 30 ft.', '', '**Challenge** 1 (200 XP)'];
@@ -530,8 +606,7 @@ describe('build run, through fake files', () => {
 
     const [ask] = kinds(disk, 'build-convert');
     expect(disk.state.build!.calls[ask.id]).toMatchObject({ type: 'creature', sections: ['s001'] });
-    expect(disk.prompts[ask.id]).toContain('Converted already, leave out: the creature Mire Hulk');
-    // The reply repeats the creature the converter made: that is no failure.
+    expect(disk.prompts[ask.id]).toContain('Found here: the creature Mire Hulk.');
     disk.replies[ask.id] = fence({ monster: [{ name: 'Mire Hulk' }, { name: 'Bog Wight' }] });
     await checkBuildReplies(SOURCE.file, io);
 
@@ -586,7 +661,7 @@ describe('build run, through fake files', () => {
 
   it('a creature section names the spell the converter read in it', async () => {
     const { disk, io } = fakeIo();
-    // A summon spell and its creature, sorted as one creature section; the stat block has no Armor Class line.
+    // A summon spell and its creature, sorted as one creature section: the spell is asked apart.
     const summon = SPELLS.replace('## Rules of the Deep', [
       '## Summon Ember Spirit', '', '*3rd-level conjuration*', '', '**Casting Time:** 1 action', '', '**Range:** 90 feet', '',
       '**Components:** V, S', '', '**Duration:** Concentration, up to 1 hour', '', 'You call forth an ember spirit.', '',
@@ -600,12 +675,19 @@ describe('build run, through fake files', () => {
     await checkBuildReplies(SOURCE.file, io);
 
     expect(disk.source?.converted?.spell.map((s) => s.name)).toContain('Summon Ember Spirit');
-    const [ask] = kinds(disk, 'build-convert');
-    expect(disk.state.build!.calls[ask.id]).toMatchObject({ type: 'creature' });
-    expect(disk.prompts[ask.id]).toContain('Converted already, leave out: the spell Summon Ember Spirit');
+    const ask = kinds(disk, 'build-convert').find((x) => disk.state.build!.calls[x.id].type === 'creature')!;
+    expect(disk.prompts[ask.id]).toContain('Asked apart, leave out: the spell Summon Ember Spirit');
+    const apart = kinds(disk, 'build-convert').find((x) => disk.prompts[x.id].includes('Found here: the spell Summon Ember Spirit.'))!;
+    expect(disk.state.build!.calls[apart.id].type).toBe('spell');
+    expect(disk.prompts[apart.id]).toContain('Convert only these; the rest of the section is asked apart.');
+    // Each answer is held to its own kind.
+    await write(disk, io, 'creature', { monster: [{ name: 'Ember Spirit' }] });
+    await write(disk, io, 'spell', { spell: ['Ashen Veil', 'Spark', 'Frost Nail', 'Summon Ember Spirit'].map((name) => ({ name })) });
+    expect(disk.state.build?.failed).toEqual([]);
+    expect(kinds(disk, 'build-convert').every((x) => x.id in disk.replies)).toBe(true);
   });
 
-  it('a background the converter reads makes no request; the magic items it finds are asked, and so is a creature that fails the schema', async () => {
+  it('a background and the magic items the converter finds are asked, and so is a creature that fails the schema', async () => {
     const { disk, io } = fakeIo();
     const book = [
       '# Treasures', '', 'Things found in the deep.', '',
@@ -622,8 +704,10 @@ describe('build run, through fake files', () => {
     answer(disk, { typeOf: (h) => typeOf[h] ?? 'book' });
     await checkBuildReplies(SOURCE.file, io);
 
-    const [items, ask, ...more] = kinds(disk, 'build-convert').sort((a, b) => (disk.state.build!.calls[b.id].type! > disk.state.build!.calls[a.id].type! ? 1 : -1));
+    const [items, ask, background, ...more] = kinds(disk, 'build-convert').sort((a, b) => (disk.state.build!.calls[b.id].type! > disk.state.build!.calls[a.id].type! ? 1 : -1));
     expect(more).toEqual([]);
+    expect(disk.state.build!.calls[background.id].type).toBe('background');
+    disk.replies[background.id] = fence({ background: [{ name: 'Ash Walker' }] });
     expect(disk.state.build!.calls[items.id].type).toBe('item');
     disk.replies[items.id] = fence({ item: [{ name: 'Ember Rod' }, { name: 'Cinder Staff' }] });
     expect(disk.state.build!.calls[ask.id].type).toBe('creature');
