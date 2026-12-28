@@ -8,6 +8,7 @@ import type { InWorld } from '#lib/engine/foundry/send-log.ts';
 import type { SendRow } from '#lib/engine/foundry/send-rows.ts';
 import type { Prepared, SendPage } from './send-page.svelte.ts';
 import { FoundryTab } from './foundry-tab.svelte.ts';
+import { WorldPick } from './world-pick.svelte.ts';
 
 const bridge = vi.hoisted(() => ({ clients: [] as unknown[] }));
 vi.mock('#lib/state/foundry.svelte.ts', () => ({
@@ -135,6 +136,7 @@ function pageOf(): SendPage {
       return checkProblem;
     },
     sending: null,
+    world: new WorldPick(),
     lineOf: () => undefined,
     partsOf,
     prepared: (r: SendRow) =>

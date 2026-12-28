@@ -1,9 +1,9 @@
 /**
- * The Foundry tab's Prepare and Send cards, rendered server-side over a
+ * The Foundry tab's Prepare, Send and View cards, rendered server-side over a
  * stand-in for the Send to Foundry page, with a made-up subclass. What a press
  * does is asked of the tab (state/foundry-tab.svelte.ts) directly.
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'svelte/server';
 import {
   actionTag,
@@ -16,6 +16,7 @@ import type { SendRow } from '#lib/engine/foundry/send-rows.ts';
 import {
   BRIDGE_FEATURES,
   type BridgeClientInfo,
+  type FoundCopy,
 } from '#lib/engine/foundry/types.ts';
 import { FoundryTab } from '#lib/state/foundry-tab.svelte.ts';
 import type { RowPart, SendPage } from '#lib/state/send-page.svelte.ts';
@@ -24,6 +25,7 @@ import type { ParserController } from '#lib/state/parser-controller.svelte.ts';
 import FoundryTabPane from './FoundryTabPane.svelte';
 import PrepareCard from './PrepareCard.svelte';
 import SendCard from './SendCard.svelte';
+import ViewCard from './ViewCard.svelte';
 
 const bridge = vi.hoisted(() => ({ clients: [] as BridgeClientInfo[] }));
 vi.mock('#lib/state/foundry.svelte.ts', () => ({
@@ -38,10 +40,17 @@ vi.mock('#lib/state/foundry.svelte.ts', () => ({
     },
   },
 }));
+const findFoundryCopies = vi.hoisted(() => vi.fn());
+const openInFoundry = vi.hoisted(() => vi.fn());
+vi.mock('#lib/api/index.ts', async (original) => ({
+  ...(await original<object>()),
+  findFoundryCopies,
+  openInFoundry,
+}));
 
 const world = (
   id: string,
-  features: string[] = [BRIDGE_FEATURES.packLayout],
+  features: string[] = [BRIDGE_FEATURES.packLayout, BRIDGE_FEATURES.findCopies],
 ): BridgeClientInfo => ({
   clientId: id,
   world: id,
@@ -127,6 +136,11 @@ function pageOf(): SendPage {
     waitingOf: () => [],
     linksOutOf: () => [],
     compendiaOf: () => [{ key: 'class', label: 'Classes' }],
+    documentOf: (r: SendRow) => ({
+      name: r.name,
+      documentName: 'Item',
+      type: 'subclass',
+    }),
     prepared: () => 'ready',
     inWorld: () => there,
     checkWorld: async () => {},
@@ -147,7 +161,9 @@ function pageOf(): SendPage {
   return Object.assign(page, state) as unknown as SendPage;
 }
 
-async function tabOf(open: 'prepare' | 'send'): Promise<FoundryTab> {
+async function tabOf(
+  open: 'prepare' | 'send' | 'view' | null,
+): Promise<FoundryTab> {
   const tab = new FoundryTab({ page: pageOf(), saveFirst: async () => '' });
   await tab.read(1);
   tab.follow({ prop: 'subclass', entity: FURY, dirty: false });
@@ -161,6 +177,8 @@ const prepareCard = (tab: FoundryTab) =>
   clean(render(PrepareCard, { props: { tab } }).body);
 const sendCard = (tab: FoundryTab) =>
   clean(render(SendCard, { props: { tab } }).body);
+const viewCard = (tab: FoundryTab) =>
+  clean(render(ViewCard, { props: { tab } }).body);
 
 beforeEach(() => {
   bridge.clients = [world('greyhollow')];
@@ -540,6 +558,312 @@ describe('Send', () => {
     await tab.send();
     expect(sendCard(tab)).toContain('Writing Classes: Foundry closed.');
     expect(sent).not.toHaveBeenCalled();
+  });
+});
+
+describe('View', () => {
+  const SENT_ID = 'Compendium.world.classes.Item.a';
+  const LINE = {
+    at: `${new Date().getFullYear()}-12-20T12:00:00Z`,
+    hash: 'v1',
+    docs: [SENT_ID],
+  };
+  const copy = (uuid: string, more: Partial<FoundCopy> = {}): FoundCopy => ({
+    uuid,
+    name: 'Guild of Fury',
+    type: 'subclass',
+    where: { kind: 'world', label: 'World items', folder: 'Testing' },
+    ours: false,
+    neptunium: false,
+    ...more,
+  });
+  const OWN = copy(SENT_ID, {
+    where: { kind: 'compendium', label: 'Classes', packageType: 'world' },
+    ours: true,
+  });
+  const LOOSE = copy('Item.b', { book: 'TTR' });
+
+  /** The world answers when told to, one look after another. */
+  let looks: {
+    client: string;
+    name: string;
+    answer: (copies: FoundCopy[]) => Promise<void>;
+    fail: (why: string) => Promise<void>;
+  }[];
+  const REST = 500;
+  /** The pane is on screen, and the cursor rests. */
+  const rest = async (tab: FoundryTab, ms = REST) => {
+    const callOff = tab.lookSoon();
+    await vi.advanceTimersByTimeAsync(ms);
+    return callOff;
+  };
+  const line = (tab: FoundryTab) => tab.cards.find((c) => c.id === 'view')!;
+  const goTo = (tab: FoundryTab, entity: Record<string, unknown>) =>
+    tab.follow({ prop: 'subclass', entity, dirty: false });
+  /** A tab that has found these. */
+  const found = async (...copies: FoundCopy[]) => {
+    const tab = await tabOf(null);
+    await rest(tab);
+    await looks[0].answer(copies);
+    return tab;
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    looks = [];
+    openInFoundry.mockReset().mockResolvedValue({ ok: true });
+    findFoundryCopies.mockReset().mockImplementation(
+      (client: string, [{ name }]: { name: string }[]) =>
+        new Promise((resolve, reject) => {
+          const settle = async () =>
+            void (await vi.advanceTimersByTimeAsync(0));
+          looks.push({
+            client,
+            name,
+            answer: (copies) => (resolve(copies), settle()),
+            fail: (why) => (reject(new Error(why)), settle()),
+          });
+        }),
+    );
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it('looks once the cursor has rested, and once for an entry', async () => {
+    const tab = await tabOf(null);
+    const callOff = await rest(tab, REST - 1);
+    expect(looks).toHaveLength(0);
+    callOff();
+    await vi.advanceTimersByTimeAsync(REST);
+    expect(looks).toHaveLength(0);
+    await rest(tab);
+    expect(looks).toHaveLength(1);
+    expect(findFoundryCopies).toHaveBeenCalledWith('greyhollow', [
+      { name: 'Guild of Fury', documentName: 'Item', type: 'subclass' },
+    ]);
+    expect(line(tab).line).toBe('Looking in greyhollow…');
+    // Still under way, then answered: not asked again.
+    await rest(tab);
+    await looks[0].answer([OWN, LOOSE, copy('Item.c')]);
+    await rest(tab);
+    expect(looks).toHaveLength(1);
+    expect(line(tab)).toMatchObject({
+      line: '3 found in greyhollow',
+      off: false,
+    });
+    goTo(tab, EMBER);
+    await rest(tab);
+    await looks[1].answer([]);
+    expect(line(tab).line).toBe('Not in greyhollow');
+    goTo(tab, FURY);
+    await rest(tab);
+    expect(line(tab).line).toBe('3 found in greyhollow');
+    expect(looks).toHaveLength(2);
+  });
+
+  it('lists each copy with where and what it is, the one sent from here first', async () => {
+    state = { lineOf: () => LINE };
+    const tab = await found(LOOSE, OWN);
+    tab.open = 'view';
+    const body = viewCard(tab);
+    expect(actionTags(body, 'open-copy')).toHaveLength(2);
+    const order = [
+      'The Tallow Road › Classes',
+      'Sent from here, Dec 20',
+      'World items › Testing',
+      'Same name, from TTR',
+    ].map((text) => body.indexOf(text));
+    expect(order).not.toContain(-1);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+  });
+
+  it('a click opens that uuid', async () => {
+    const tab = await found(OWN, LOOSE);
+    tab.open = 'view';
+    await tab.openCopy(tab.copies![1]);
+    expect(openInFoundry.mock.calls).toEqual([['greyhollow', 'Item.b']]);
+    expect(tab.openProblem).toBe('');
+  });
+
+  it('an older bridge says it needs updating', async () => {
+    bridge.clients = [world('greyhollow', [BRIDGE_FEATURES.packLayout])];
+    const tab = await tabOf(null);
+    expect(line(tab)).toMatchObject({
+      line: 'The module in this world needs updating',
+      off: true,
+    });
+    await rest(tab);
+    tab.open = 'view';
+    const body = viewCard(tab);
+    expect(body).toContain('too old');
+    expect(hasAction(body, 'open-copy')).toBe(false);
+    expect(looks).toHaveLength(0);
+  });
+
+  it('is off with no world open or chosen', async () => {
+    bridge.clients = [];
+    const tab = await tabOf(null);
+    expect(line(tab)).toMatchObject({ line: 'No world is open', off: true });
+    bridge.clients = [world('greyhollow'), world('saltmarsh')];
+    expect(line(tab)).toMatchObject({
+      line: 'Choose a world first',
+      off: true,
+    });
+    await rest(tab);
+    expect(looks).toHaveLength(0);
+  });
+
+  it("a late answer for another entry isn't shown", async () => {
+    const tab = await tabOf(null);
+    await rest(tab);
+    goTo(tab, EMBER);
+    await looks[0].answer([OWN]);
+    expect(line(tab).line).toBe('Looking in greyhollow…');
+    // Nor after that one has been asked about.
+    goTo(tab, FURY);
+    await rest(tab);
+    goTo(tab, EMBER);
+    await rest(tab);
+    await looks[2].answer([]);
+    await looks[1].answer([OWN]);
+    expect(looks.map((l) => l.name)).toEqual([
+      'Guild of Fury',
+      'Guild of Fury',
+      'Guild of Embers',
+    ]);
+    expect(line(tab).line).toBe('Not in greyhollow');
+  });
+
+  it('asks a world of its own, and drops what another one says late', async () => {
+    bridge.clients = [world('greyhollow'), world('saltmarsh')];
+    const tab = await tabOf(null);
+    tab.page!.world.choose(bridge.clients[0]);
+    await rest(tab);
+    tab.page!.world.choose(bridge.clients[1]);
+    await looks[0].answer([OWN]);
+    expect(line(tab).line).toBe('Looking in saltmarsh…');
+    await rest(tab);
+    expect(looks[1].client).toBe('saltmarsh');
+    await looks[1].answer([LOOSE]);
+    expect(line(tab).line).toBe('1 found in saltmarsh');
+  });
+
+  it('asks again when the entry is renamed, though it keeps its row', async () => {
+    const rows = [...ROWS];
+    state = { rows };
+    const tab = await found(OWN);
+    const was = tab.toFind;
+    rows[0] = { ...ROWS[0], name: 'Guild of Wrath' };
+    expect(tab.toFind).not.toBe(was);
+    expect(line(tab).line).toBe('Looking in greyhollow…');
+    await rest(tab);
+    expect(looks[1].name).toBe('Guild of Wrath');
+  });
+
+  it('asks again after a send, also one that failed, showing the earlier list meanwhile', async () => {
+    const tab = await found(LOOSE);
+    for (const outcome of ['sent', 'failed']) {
+      if (outcome === 'failed') sendOnly.mockRejectedValue(new Error('no'));
+      const was = tab.toFind;
+      const n = looks.length;
+      tab.open = 'send';
+      await tab.send();
+      // What the pane follows.
+      expect(tab.toFind).not.toBe(was);
+      expect(line(tab).line).toBe(`${n} found in greyhollow`);
+      await rest(tab);
+      expect(looks).toHaveLength(n + 1);
+      await looks[n].answer([OWN, LOOSE]);
+      expect(line(tab).line).toBe('2 found in greyhollow');
+    }
+  });
+
+  it('works while the entry is being sent, and drops an answer from before the send was done', async () => {
+    let done!: (v: unknown) => void;
+    sendOnly.mockImplementation(() => new Promise((r) => (done = r)));
+    const tab = await tabOf('send');
+    const run = tab.send();
+    await vi.advanceTimersByTimeAsync(0);
+    tab.open = 'view';
+    await looks[0].answer([LOOSE]);
+    expect(actionTags(viewCard(tab), 'open-copy')).toHaveLength(1);
+    expect(isDisabled(actionTag(viewCard(tab), 'open-copy'))).toBe(false);
+    void tab.look();
+    done({ packs: [], failed: [], warnings: [] });
+    await run;
+    await looks[1].answer([]);
+    expect(tab.copies).toHaveLength(1);
+    await rest(tab);
+    expect(looks).toHaveLength(3);
+  });
+
+  it('asks again each time the card is opened, with the earlier list up meanwhile', async () => {
+    const tab = await found(OWN, LOOSE);
+    tab.open = 'view';
+    expect(looks).toHaveLength(2);
+    const body = viewCard(tab);
+    expect(actionTags(body, 'open-copy')).toHaveLength(2);
+    expect(body).toContain('Looking again…');
+    await looks[1].answer([OWN]);
+    expect(actionTags(viewCard(tab), 'open-copy')).toHaveLength(1);
+    expect(viewCard(tab)).not.toContain('Looking again…');
+    // Opened twice: the first answer comes last, and is older.
+    tab.open = null;
+    tab.open = 'view';
+    void tab.look();
+    await looks[3].answer([OWN]);
+    await looks[2].answer([]);
+    expect(tab.copies).toHaveLength(1);
+    // The cursor moves; the card stays on its entry.
+    goTo(tab, EMBER);
+    expect(tab.copies).toHaveLength(1);
+  });
+
+  it('says a look failed, not that there are none, and tries again', async () => {
+    const tab = await tabOf('view');
+    await looks[0].fail('Foundry went away.');
+    expect(line(tab)).toMatchObject({
+      line: "Couldn't look in greyhollow",
+      tone: 'warning',
+      off: false,
+    });
+    const body = viewCard(tab);
+    expect(body).toContain('Foundry went away.');
+    expect(body).not.toContain('Not in greyhollow');
+    expect(hasAction(body, 'look-again')).toBe(true);
+    void tab.look();
+    await looks[1].answer([]);
+    const after = viewCard(tab);
+    expect(after).toContain('Not in greyhollow');
+    expect(after).not.toContain('Foundry went away.');
+    expect(hasAction(after, 'look-again')).toBe(false);
+  });
+
+  it('says so when the copy to open is gone, and lists what is left', async () => {
+    const tab = await found(OWN, LOOSE);
+    tab.open = 'view';
+    await looks[1].answer([OWN, LOOSE]);
+    openInFoundry.mockRejectedValue(new Error('Nothing has the id Item.b.'));
+    const loose = tab.copies![1];
+    const open = () => tab.openCopy(loose);
+    const gone = open();
+    await vi.advanceTimersByTimeAsync(0);
+    await looks[2].answer([OWN]);
+    await gone;
+    const body = viewCard(tab);
+    expect(body).toContain(
+      "The copy in World items › Testing isn't there any more.",
+    );
+    expect(actionTags(body, 'open-copy')).toHaveLength(1);
+
+    // Still there: Foundry's own reason.
+    const refused = open();
+    await vi.advanceTimersByTimeAsync(0);
+    await looks[3].answer([OWN, LOOSE]);
+    await refused;
+    expect(tab.openProblem).toBe('Nothing has the id Item.b.');
+    tab.open = null;
+    tab.open = 'view';
+    expect(tab.openProblem).toBe('');
   });
 });
 

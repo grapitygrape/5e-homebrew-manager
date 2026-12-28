@@ -37,7 +37,7 @@ import {
 import type { Present, SentLine, WorldLog } from '#lib/engine/foundry/send-log.ts';
 import type { SentCopy } from '#lib/engine/foundry/sent-copies.ts';
 import { docKey, goingDocuments, missingLinks, reachOf, sendRows, versionHash, type Reach, type SendRow } from '#lib/engine/foundry/send-rows.ts';
-import { BRIDGE_FEATURES, type BridgeClientInfo } from '#lib/engine/foundry/types.ts';
+import { BRIDGE_FEATURES, type BridgeClientInfo, type WantedCopy } from '#lib/engine/foundry/types.ts';
 import { brewFamilies } from '#lib/engine/intake/families.ts';
 import { applyIntakeOverlay, emptyOverlay, type IntakeOverlay } from '#lib/engine/intake/overlay.ts';
 import { resolveFile } from '#lib/engine/json-renderer/api/index.ts';
@@ -116,6 +116,20 @@ export function compendiaFor(book: SendBook, overlay: IntakeOverlay, ticked: Rea
     .filter((p) => p.documents.some((d) => going.has(docKey(p.key, d.data._id))))
     .filter((p) => !FOUNDRY_TYPES.find((w) => w.key === p.key)?.partOf)
     .map(({ key, label }) => ({ key, label }));
+}
+
+/** What to look for in a world to find an entry's own document. Its translation can make an item another type. */
+export function wantedCopy(book: SendBook, overlay: IntakeOverlay, row: SendRow): WantedCopy | undefined {
+  const find = (o: IntakeOverlay): WantedCopy | undefined => {
+    for (const { key, documentName, documents } of book.translated(o).packs) {
+      const doc = documents.find((d) => docKey(key, d.data._id) === row.docs[0]);
+      if (doc) return { name: doc.name, documentName, ...(typeof doc.data.type === 'string' && { type: doc.data.type }) };
+    }
+    return undefined;
+  };
+  // A build takes seconds for a large book, so only for an entry whose translation names a type.
+  const retyped = row.records.some((id) => typeof overlay.records[id]?.side?.entry.type === 'string');
+  return (retyped ? find(overlay) : undefined) ?? find(emptyOverlay());
 }
 
 /** Its module can't be sent to: it can't lay out the compendia. */

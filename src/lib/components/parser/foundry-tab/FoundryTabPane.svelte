@@ -2,12 +2,13 @@
   FoundryTabPane - the Homebrew Builder's Foundry tab: the entry under the
   cursor, the world it's about, and its cards (CardList), or one of them opened
   over the list with Back: Image (IconPickerPane, in dev builds that found
-  Foundry's icons, `index`), PrepareCard or SendCard.
+  Foundry's icons, `index`), PrepareCard, SendCard or ViewCard.
   The state is lib/state/foundry-tab.svelte.ts, kept by OutlinePane so an open
   card is still open after a look at another tab. While this is on screen it
   tells that state where the cursor is, when the file was saved, and to look
-  again at what a coding agent did (also while another tab was shown), and the
-  world's line reads what the world has, as on the Send to Foundry page.
+  again at what a coding agent did (also while another tab was shown). It has
+  it look for the entry's copies in the world, and the world's line reads what
+  the world has, as on the Send to Foundry page.
 -->
 <script lang="ts">
   import { onMount, tick, untrack } from 'svelte';
@@ -27,6 +28,7 @@
   import CardList, { CARDS } from './CardList.svelte';
   import PrepareCard from './PrepareCard.svelte';
   import SendCard from './SendCard.svelte';
+  import ViewCard from './ViewCard.svelte';
 
   let {
     ctl,
@@ -42,7 +44,7 @@
   const cards = $derived(tab.cards.filter((c) => c.id !== 'image' || index));
   const heading = $derived(tab.heading);
   const open = $derived(tab.open === 'image' && !index ? null : tab.open);
-  /** An open Prepare or Send isn't about what is being typed. */
+  /** An open Prepare, Send or View isn't about what is being typed. */
   const held = $derived(!!open && open !== 'image');
 
   $effect(() => {
@@ -60,6 +62,13 @@
     // A save made while the page is busy is read when it's done.
     void page?.busy;
     untrack(() => void tab.read(saved));
+  });
+
+  // Derived first: the bridge is polled, and only another question is news.
+  const toFind = $derived(tab.toFind);
+  $effect(() => {
+    void toFind;
+    return untrack(() => tab.lookSoon());
   });
 
   // A coding agent ran a step on this file (lib/intake-agent.ts), now or while
@@ -159,6 +168,8 @@
         <PrepareCard {tab} />
       {:else if open === 'send'}
         <SendCard {tab} {installs} />
+      {:else if open === 'view'}
+        <ViewCard {tab} />
       {/if}
     {:else if cards.length}
       <CardList {cards} onopen={(card) => void show(card)} />

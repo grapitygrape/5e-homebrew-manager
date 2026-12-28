@@ -27,12 +27,27 @@
  *   goes once it has been seen and its card is left or opened again, or when the
  *   entry has another version.
  *
+ * VIEW
+ *   The entry's copies in the chosen world are kept by entry and world, for as
+ *   long as this tab is. The world is asked when the pane has shown an entry for
+ *   a moment (`lookSoon`), again when `toFind` is another (the entry was renamed
+ *   or sent, the world reloaded), and each time the card opens, as they come and
+ *   go in Foundry. Meanwhile the earlier list stays. An answer to what isn't
+ *   asked any more is dropped. Nothing here writes, so none of it goes through
+ *   `act` or waits for a run or a send.
+ *
  * REUSE NOTES
  *   - Getters, not $derived: a card asks for them a few times a draw, and the
  *     page's own values are already derived.
  *   - Nothing here ticks an entry or moves the page's step; the page's first
  *     `open` picks a step, whichever view calls it.
  */
+import { findFoundryCopies, openInFoundry } from '#lib/api/index.ts';
+import {
+  copyPlace,
+  labelCopies,
+  type LabelledCopy,
+} from '#lib/engine/foundry/found-copies.ts';
 import { iconSlots } from '#lib/engine/foundry/icon-edit.ts';
 import { inWorldText, sentOn } from '#lib/engine/foundry/send-log.ts';
 import {
@@ -42,7 +57,11 @@ import {
 } from '#lib/engine/foundry/send-rows.ts';
 import { worldLabel } from '#lib/engine/foundry/world-label.ts';
 import type { FoundryInstall } from '#lib/data/config.ts';
-import type { BridgeClientInfo } from '#lib/engine/foundry/types.ts';
+import {
+  BRIDGE_FEATURES,
+  type BridgeClientInfo,
+  type FoundCopy,
+} from '#lib/engine/foundry/types.ts';
 import type { ExportOutcome, ExportProgress } from '#lib/foundry-export.ts';
 import { tooOldToSend } from '#lib/foundry-send.ts';
 import { foundry } from '#lib/state/foundry.svelte.ts';
@@ -119,6 +138,8 @@ interface Sent {
 class Sends {
   progress = $state.raw<ExportProgress | null>(null);
   last = $state.raw<Sent | null>(null);
+  /** How many sends of an entry to a world have ended, well or not, by `targetOf`. */
+  ended = $state.raw<Record<string, number>>({});
 }
 
 const sends = new WeakMap<SendPage, Sends>();
@@ -137,6 +158,20 @@ export type RunState = '' | 'preparing' | 'sending' | 'other' | 'reading';
 /** Whether it's known if an entry is in the world: the log or the world says, or neither does yet, or the world can't be read. */
 export type Presence = 'known' | 'reading' | 'unread';
 
+/** An entry in a world. */
+const targetOf = (row: SendRow, world: BridgeClientInfo): string =>
+  `${row.id}\n${worldKey(world)}`;
+
+/** What the world is asked for View. */
+interface Question {
+  row: SendRow;
+  world: BridgeClientInfo;
+  /** The entry and world, which its answer is kept by. */
+  about: string;
+  /** Another one when an earlier answer may not hold any more. */
+  id: string;
+}
+
 /** A part that is the entry itself: a creature's own record beside its traits. */
 const isWhole = (row: SendRow, part: RowPart): boolean =>
   part.id.startsWith(`${row.prop.toLowerCase()}|`);
@@ -144,6 +179,8 @@ const isWhole = (row: SendRow, part: RowPart): boolean =>
 const BUSY =
   "Send to Foundry is working on this book. Try again when it's done.";
 const GONE = "This entry isn't in the saved file any more.";
+/** How long the cursor rests in an entry before the world is asked about it. */
+const REST_MS = 500;
 /** Stands that leave Prepare something to do. */
 const TODO: ReadonlySet<Prepared> = new Set(['look', 'changed', 'new']);
 
@@ -171,6 +208,14 @@ export class FoundryTab {
   /** The entry and world Replace was asked about. */
   #replacing = $state('');
   readonly #sends: Sends | null;
+  /** The copies found, by `Question.about`, with the `id` they were asked by. */
+  #found = $state.raw<Record<string, { id: string; copies: FoundCopy[] }>>({});
+  /** The `id` of the question the world is on; '' for none. */
+  #looking = $state('');
+  #looks = 0;
+  /** Why the last look, or the last press on a copy, failed, by the question it was for. */
+  #lookFailed = $state.raw<{ id: string; why: string } | null>(null);
+  #openFailed = $state.raw<{ id: string; why: string } | null>(null);
 
   /** `saveFirst`: saves unsaved edits; '' when saved, else why not. */
   constructor(deps: {
@@ -210,7 +255,9 @@ export class FoundryTab {
     this.#open = card;
     this.#turns++;
     this.#replacing = '';
+    this.#openFailed = null;
     this.#say('');
+    if (card === 'view') void this.look();
   }
 
   get #heldRow(): SendRow | undefined {
@@ -298,6 +345,7 @@ export class FoundryTab {
       this.#image(),
       this.#prepare(row, parts, !ready),
       this.#send(page, row, ready),
+      this.#view(),
     ];
   }
 
@@ -387,14 +435,7 @@ export class FoundryTab {
       off: false,
       next: false,
     } as const;
-    if (!page.worldOpen)
-      return {
-        ...card,
-        line: foundry.status.clients.length
-          ? 'Choose a world first'
-          : 'No world is open',
-        off: true,
-      };
+    if (!page.worldOpen) return { ...card, line: this.#noWorld, off: true };
     const { presence } = this;
     if (presence === 'reading')
       return { ...card, line: 'Reading what the world has…' };
@@ -408,6 +449,42 @@ export class FoundryTab {
       tone:
         there.is === 'removed' || there.is === 'links' ? 'warning' : 'plain',
       next: ready && (there.is === 'not-sent' || there.is === 'removed'),
+    };
+  }
+
+  get #noWorld(): string {
+    return foundry.status.clients.length
+      ? 'Choose a world first'
+      : 'No world is open';
+  }
+
+  #view(): CardLine {
+    const card = {
+      id: 'view',
+      tone: 'plain',
+      off: false,
+      next: false,
+    } as const;
+    const { world, copies } = this;
+    if (!world) return { ...card, line: this.#noWorld, off: true };
+    if (this.tooOldToView)
+      return {
+        ...card,
+        line: 'The module in this world needs updating',
+        off: true,
+      };
+    if (this.lookProblem && !this.looking)
+      return {
+        ...card,
+        line: `Couldn't look in ${world.world}`,
+        tone: 'warning',
+      };
+    if (!copies) return { ...card, line: `Looking in ${world.world}…` };
+    return {
+      ...card,
+      line: copies.length
+        ? `${formatNumber(copies.length)} found in ${world.world}`
+        : `Not in ${world.world}`,
     };
   }
 
@@ -490,7 +567,7 @@ export class FoundryTab {
 
   get #target(): string {
     const { row, world } = this;
-    return row && world ? `${row.id}\n${worldKey(world)}` : '';
+    return row && world ? targetOf(row, world) : '';
   }
 
   /**
@@ -537,6 +614,11 @@ export class FoundryTab {
         version ||= page.versionOf(row);
         sends.last = { ...about, version, outcome: null, error };
       }
+      const target = targetOf(row, to);
+      sends.ended = {
+        ...sends.ended,
+        [target]: (sends.ended[target] ?? 0) + 1,
+      };
     });
   }
 
@@ -572,6 +654,117 @@ export class FoundryTab {
 
   clearOutcome(): void {
     if (this.#sends) this.#sends.last = null;
+  }
+
+  // ---- view ----
+
+  /** The chosen world's bridge can't look for copies. */
+  get tooOldToView(): boolean {
+    const { world } = this;
+    return (
+      !!world && !(world.features ?? []).includes(BRIDGE_FEATURES.findCopies)
+    );
+  }
+
+  get #question(): Question | null {
+    const { row, world } = this;
+    if (!row || !world || this.tooOldToView) return null;
+    const target = targetOf(row, world);
+    // A renamed entry can keep its row's id.
+    const about = [target, row.name, row.docs[0]].join('\n');
+    const ended = this.#sends?.ended[target] ?? 0;
+    return {
+      row,
+      world,
+      about,
+      id: [about, world.clientId, ended].join('\n'),
+    };
+  }
+
+  /** What there is to look for; '' for nothing. When it's another, call `lookSoon`. */
+  get toFind(): string {
+    return this.#question?.id ?? '';
+  }
+
+  /** Look for the entry's copies in a moment, unless that's done or under way by then. Returns what calls it off. */
+  lookSoon(): () => void {
+    const timer = setTimeout(() => {
+      const q = this.#question;
+      if (q && this.#looking !== q.id && this.#found[q.about]?.id !== q.id)
+        void this.look();
+    }, REST_MS);
+    return () => clearTimeout(timer);
+  }
+
+  /** Ask the world for the entry's copies now. */
+  async look(): Promise<void> {
+    const q = this.#question;
+    if (!q) return;
+    const turn = ++this.#looks;
+    const asked = () => turn === this.#looks && q.id === this.toFind;
+    this.#looking = q.id;
+    try {
+      const wanted = this.page!.documentOf(q.row);
+      if (!wanted) throw new Error(GONE);
+      const copies = await findFoundryCopies(q.world.clientId, [wanted]);
+      if (!asked()) return;
+      this.#found = { ...this.#found, [q.about]: { id: q.id, copies } };
+      this.#lookFailed = null;
+    } catch (e) {
+      if (asked()) this.#lookFailed = { id: q.id, why: errorText(e) };
+    } finally {
+      if (turn === this.#looks) this.#looking = '';
+    }
+  }
+
+  /** The world is being asked about this entry. */
+  get looking(): boolean {
+    return !!this.#looking && this.#looking === this.toFind;
+  }
+
+  /** Why the last look for this entry failed, or ''. */
+  get lookProblem(): string {
+    const failed = this.#lookFailed;
+    return failed?.id === this.toFind ? failed.why : '';
+  }
+
+  /** The entry's copies as last found; null before the first answer. */
+  get copies(): LabelledCopy[] | null {
+    const q = this.#question;
+    const found = q && this.#found[q.about];
+    return found ? labelCopies(found.copies, this.page!.lineOf(q.row)) : null;
+  }
+
+  /** What the book is called where it's sent. */
+  get bookTitle(): string {
+    return this.page?.title || this.page?.file || '';
+  }
+
+  /** Open a copy in Foundry. When that fails, look again: it may be gone. */
+  async openCopy(copy: LabelledCopy): Promise<void> {
+    const q = this.#question;
+    if (!q) return;
+    this.#openFailed = null;
+    try {
+      await openInFoundry(q.world.clientId, copy.uuid);
+    } catch (e) {
+      if (q.id !== this.toFind) return;
+      await this.look();
+      const gone =
+        !this.lookProblem && !this.copies?.some((c) => c.uuid === copy.uuid);
+      this.#openFailed = {
+        id: q.id,
+        why: gone
+          ? `The copy in ${copyPlace(copy, this.bookTitle)} isn't there any more.`
+          : errorText(e),
+      };
+    }
+  }
+
+  /** Why the last press on a copy opened nothing, or ''. */
+  get openProblem(): string {
+    const failed = this.#openFailed;
+    return failed?.id === this.toFind ? failed.why : '';
   }
 
   // ---- the saved file ----

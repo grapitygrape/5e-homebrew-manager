@@ -147,13 +147,16 @@ export function inWorld(row: SendRow, version: string, line: SentLine | undefine
   return { is: present && line.unlinked?.some((id) => present.ids.has(id)) ? 'links' : 'sent', at: line.at };
 }
 
-/** "Sent Dec 20", with the year when it isn't this one. */
-export function sentOn(at: string | undefined): string {
+/** "Dec 20", with the year when it isn't this one; '' for no date. */
+export function shortDay(at: string | undefined): string {
   const d = new Date(at ?? '');
-  if (Number.isNaN(d.getTime())) return 'Sent';
+  if (Number.isNaN(d.getTime())) return '';
   const year = d.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' as const };
-  return `Sent ${d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...year })}`;
+  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...year });
 }
+
+/** "Sent Dec 20". */
+export const sentOn = (at: string | undefined): string => `Sent ${shortDay(at)}`.trimEnd();
 
 export function inWorldText(w: InWorld): string {
   if (w.is === 'sent') return sentOn(w.at);

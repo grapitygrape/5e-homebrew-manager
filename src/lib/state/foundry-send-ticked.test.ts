@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { emptySendLog, inWorld, withSent, type SendLog, type SentUpdate } from '../engine/foundry/send-log.ts';
 import { withCopies, type CopiesUpdate, type PackCopies } from '../engine/foundry/sent-copies.ts';
 import { versionHash } from '../engine/foundry/send-rows.ts';
-import { emptyOverlay } from '../engine/intake/overlay.ts';
+import { emptyOverlay, type IntakeOverlay } from '../engine/intake/overlay.ts';
 import type { ExportIo } from '../foundry-export.ts';
 import type { Obj } from '../util.ts';
 
@@ -42,7 +42,7 @@ vi.mock('#lib/api/index.ts', () => ({
 }));
 
 const { runModuleExport } = await import('../foundry-module-export.ts');
-const { linksLeftOut, readPresent, sendBook, sendTicked } = await import('../foundry-send.ts');
+const { linksLeftOut, readPresent, sendBook, sendTicked, wantedCopy } = await import('../foundry-send.ts');
 const { runFoundryExport } = await import('../foundry-export.ts');
 
 const S = 'TestBook';
@@ -538,6 +538,32 @@ describe('links to entries that stay behind', () => {
     expect(out([idOf('Ember Wisp')])).toEqual([['Spark', ['Ember Wisp']]]);
     expect(out([idOf('Ember Wisp'), spark.id])).toEqual([]);
     expect(out([idOf('Ember Wisp')], [spark.docs[0].split('|')[1]])).toEqual([]);
+  });
+});
+
+describe('what an entry is looked for by', () => {
+  it("is its own document's name and types, not the row's", () => {
+    const of = { source: S, className: 'Chandler', classSource: S };
+    const brew = {
+      ...book(),
+      subclass: [{ ...of, name: 'Guild of Fury', shortName: 'Fury', subclassFeatures: [`Hot Wax|Chandler|${S}|Fury|${S}|3`] }],
+      subclassFeature: [{ ...of, name: 'Hot Wax', subclassShortName: 'Fury', subclassSource: S, level: 3, entries: ['You drip.'] }],
+    };
+    const b = sendBook(brew, []);
+    const wanted = (prop: string) => wantedCopy(b, emptyOverlay(), b.rows.find((r) => r.prop === prop)!);
+    expect(wanted('subclass')).toEqual({ name: 'Guild of Fury', documentName: 'Item', type: 'subclass' });
+    expect(wanted('monster')).toEqual({ name: 'Ember Wisp', documentName: 'Actor', type: 'npc' });
+  });
+
+  it('has the type its translation gives it', () => {
+    const staff = { name: 'Wick Staff', source: S, rarity: 'uncommon', wondrous: true, entries: ['You can wield it as a quarterstaff.'] };
+    const b = sendBook({ ...book(), item: [staff] }, []);
+    const row = b.rows.find((r) => r.name === 'Wick Staff')!;
+    const [id] = row.records;
+    const side = { array: 'foundryItem', entry: { name: staff.name, source: S, type: 'weapon' } };
+    const overlay = { ...emptyOverlay(), records: { [id]: { id, key: { prop: 'item', name: staff.name, source: S }, hash: '', side } } } as unknown as IntakeOverlay;
+    expect(wantedCopy(b, emptyOverlay(), row)?.type).not.toBe('weapon');
+    expect(wantedCopy(b, overlay, row)?.type).toBe('weapon');
   });
 });
 

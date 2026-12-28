@@ -71,9 +71,9 @@ import {
 import { emptySendLog, inWorld, lastWorld, type InWorld, type Present, type SendLog, type SentLine, type WorldLog } from '#lib/engine/foundry/send-log.ts';
 import { leftOutOf } from '#lib/engine/foundry/left-out.ts';
 import { SEND_GROUPS, versionHash, type SendGroup, type SendRow } from '#lib/engine/foundry/send-rows.ts';
-import type { BridgeClientInfo } from '#lib/engine/foundry/types.ts';
+import type { BridgeClientInfo, WantedCopy } from '#lib/engine/foundry/types.ts';
 import type { ExportOutcome } from '#lib/foundry-export.ts';
-import { compendiaFor, linksLeftOut, readPresent, readSendBook, sendTicked, type SendBook, type TickedSend } from '#lib/foundry-send.ts';
+import { compendiaFor, linksLeftOut, readPresent, readSendBook, sendTicked, wantedCopy, type SendBook, type TickedSend } from '#lib/foundry-send.ts';
 import { sendTarget, type SendProvider } from '#lib/intake-send.ts';
 import {
   acceptReady,
@@ -471,6 +471,11 @@ export class SendPage {
   /** The compendia it goes to by itself. */
   compendiaOf(row: SendRow): { key: string; label: string }[] {
     return this.#compendiaFor(new Set([row.id]));
+  }
+
+  /** What to look for in a world to find copies of it. */
+  documentOf(row: SendRow): WantedCopy | undefined {
+    return this.#book && this.files ? wantedCopy(this.#book, this.files.overlay, row) : undefined;
   }
 
   /** Of its text and translation: what a send of it now would send. */
