@@ -796,6 +796,28 @@ describe('View', () => {
     expect(looks[2].client).toBe('reloaded');
   });
 
+  it('nor for a card that was closed while a slow world answered', async () => {
+    const documentOf = vi.fn(() => ({
+      name: 'Guild of Fury',
+      documentName: 'Item',
+      type: 'consumable',
+    }));
+    state = {
+      documentOf,
+      copyNeedsBuild: (r: SendRow) => r.id === 'ember',
+    };
+    const tab = await tabOf('view');
+    tab.open = null;
+    goTo(tab, EMBER);
+    tab.open = 'view';
+    tab.open = null;
+    documentOf.mockClear();
+    await looks[0].answer([]);
+    expect(documentOf).not.toHaveBeenCalled();
+    expect(looks).toHaveLength(1);
+    expect(line(tab).line).toBe('Open to look in greyhollow');
+  });
+
   it('asks a world of its own, and drops what another one says late', async () => {
     bridge.clients = [world('greyhollow'), world('saltmarsh')];
     const tab = await tabOf(null);

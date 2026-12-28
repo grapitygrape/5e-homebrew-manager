@@ -723,11 +723,16 @@ export class FoundryTab {
       if (!q) return;
       const looked = this.#looked[q.about];
       if (looked?.id === q.id && !looked.problem) return;
-      if (this.open !== 'view' && this.page!.copyNeedsBuild(q.row))
-        this.#unasked = q.id;
-      else void this.look();
+      if (!this.#leftToCard(q)) void this.look();
     }, REST_MS);
     return () => clearTimeout(timer);
+  }
+
+  /** Nobody pressed for this, and it would build the book: the card asks once it's opened. */
+  #leftToCard(q: Question): boolean {
+    const left = this.open !== 'view' && this.page!.copyNeedsBuild(q.row);
+    if (left) this.#unasked = q.id;
+    return left;
   }
 
   /**
@@ -745,7 +750,9 @@ export class FoundryTab {
       this.#waiting = q.id;
       return now.done.then(() => {
         if (this.#waiting === q.id) this.#waiting = '';
-        return q.id === this.toFind ? this.look() : undefined;
+        // The card may have been closed since.
+        if (q.id !== this.toFind || this.#leftToCard(q)) return undefined;
+        return this.look();
       });
     }
     const done = this.#ask(q).finally(() => {
