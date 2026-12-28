@@ -15,12 +15,14 @@ import {
   type SentUpdate,
 } from '../engine/foundry/send-log.ts';
 import {
+  parseCopies,
   withCopies,
   type CopiesUpdate,
   type PackCopies,
 } from '../engine/foundry/sent-copies.ts';
 import type { ExportIo } from '../foundry-export.ts';
 import {
+  parseUndo,
   withUndo,
   type EntryUndo,
   type UndoUpdate,
@@ -70,9 +72,9 @@ export const fakeApi = {
     disk.copies[at] = withCopies(disk.copies[at] ?? {}, u);
   },
   getSentCopies: async (_file: string, w: string, pack: string) =>
-    structuredClone(disk.copies[`${w} ${pack}`] ?? {}),
+    parseCopies(JSON.stringify(disk.copies[`${w} ${pack}`] ?? {})),
   getEntryUndo: async (_file: string, w: string, row: string) =>
-    structuredClone(disk.undo[`${w} ${row}`] ?? null),
+    parseUndo(JSON.stringify(disk.undo[`${w} ${row}`] ?? null)),
   saveEntryUndo: async (_file: string, u: UndoUpdate) => {
     if (disk.noUndo) throw new Error(FULL);
     const at = `${u.world} ${u.row}`;
@@ -169,7 +171,7 @@ const wired = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 /** Every text in `value` as Foundry's server tidies it. */
 function tidied(value: unknown): unknown {
   if (typeof value === 'string')
-    return value.replaceAll('&nbsp;', '\u00a0').replaceAll('<hr/>', '<hr>');
+    return value.replaceAll('&nbsp;', '\u00a0').replace(/<(hr|br)>/g, '<$1 />');
   if (Array.isArray(value)) return value.map(tidied);
   return isObj(value)
     ? Object.fromEntries(Object.entries(value).map(([k, v]) => [k, tidied(v)]))
@@ -203,6 +205,10 @@ export function readableWorld(brew: Obj) {
   const hooks = {
     before: (_action: 'open' | 'read' | 'write', _pack: string): void =>
       undefined,
+    /** Between a write's delete and its create. */
+    deleted: (_pack: string): void => undefined,
+    /** Once a write is done, before it's answered: closed here, only the answer is lost. */
+    written: (_pack: string): void => undefined,
   };
   const enter = (action: 'open' | 'read' | 'write', pack: string): void => {
     hooks.before(action, pack);
@@ -286,8 +292,12 @@ export function readableWorld(brew: Obj) {
           was.forEach((d) => old.add(d));
           return was;
         },
-        remove: async (ids) => drop(ids),
+        remove: async (ids) => {
+          drop(ids);
+          hooks.deleted(pack);
+        },
         create: async (all) => {
+          if (state.closed) throw new Error('Foundry went away.');
           const bad = all.find((d: Obj) =>
             old.has(d) ? isIn(lost, d) : isIn(refuse, d),
           );
@@ -307,6 +317,7 @@ export function readableWorld(brew: Obj) {
           return all.map((d: Obj) => String(d._id));
         },
       });
+      if (state.closed) throw new Error('Foundry went away.');
       const index = {
         has: (id: string) => docs.has(`${pack}/${id}`),
         get: (id: string) => docs.get(`${pack}/${id}`),
@@ -322,6 +333,8 @@ export function readableWorld(brew: Obj) {
           if (kept.length) throw new Error('It is locked.');
         },
       });
+      hooks.written(pack);
+      if (state.closed) throw new Error('Foundry went away.');
       return {
         written: result.written,
         replaced: result.replaced,

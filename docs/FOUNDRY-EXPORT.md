@@ -98,17 +98,35 @@ on a sheet, and refuses an entry that was last sent to a module.
 - `updateEntry` compares again. When anything differs from the list it was
   given, it writes nothing and returns the new one. Else it writes Foundry's own
   documents with only the picked differences changed, so their folder,
-  ownership and other modules' flags stay. A document edited while it runs is
-  left alone and named.
+  ownership and other modules' flags stay. Each batch is read once more just
+  before it's written: a document edited while the update runs is left alone and
+  named. A new document left out is offered again, not picked.
 - What it replaces is saved first, in `foundry-sent/<world>/undo/`; when that
   can't be saved, the update doesn't start. `undoUpdate` puts back the
   documents, the copies and the log line, also after an update that stopped
-  halfway, and can be tried again itself. When Foundry changed since, it says so
-  and does nothing unless told to. A compendium the update made stays, empty.
+  halfway, and can be tried again itself. When a document was edited since, or it
+  or the entry was sent again, it says so and does nothing unless told to. Told
+  to, it keeps what that send logged and deletes nothing an entry was sent with.
+- An update that writes nothing isn't one to undo: Undo is still of the one
+  before it.
+- The bridge replaces a document by deleting it first, so one can be lost: the
+  world closes in between, or Foundry takes neither version. `compareEntry` names
+  it in `lost`, later updates leave it alone, and their undo files carry its only
+  copy along until Undo puts it back or the entry is sent again.
 
-A link into a part of another document, such as a deck's table to a card's
-page, follows Foundry's id for that part within the entry. One from another
-entry doesn't: send that entry again.
+What it can't do:
+
+- Undo leaves the compendia and folders an update made, empty.
+- Undo can't put anything back into a compendium that was deleted since. Sending
+  the entry again makes the compendium anew, with the file's version.
+- A picture from Foundry's compendium art reads as the document's own, on both
+  sides, so the list can't say that's where it's from.
+- A link into a part of another document, such as a deck's table to a card's
+  page, follows Foundry's id for that part within the entry. One from another
+  entry waits for that entry's next send.
+- After an update that stopped, what it wrote before its copies were saved counts
+  as edited in Foundry once the file changes there again, so Foundry's version
+  is picked.
 
 ## Tables
 

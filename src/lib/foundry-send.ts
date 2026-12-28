@@ -279,20 +279,11 @@ async function keepCopies(file: string, world: string, { pack, emptied }: Writte
 /**
  * What a compendium took of a merge, by id with what it has of each now. Refused
  * is one that's gone, or named and still as it was: another by the same name may
- * be the one that was refused. When it can't be read back, one that wasn't named
- * is taken to be as it was written.
+ * be the one that was refused. When it couldn't be read back, one that wasn't
+ * named is taken to be as it was written.
  */
-async function settleMerge(
-  clientId: string,
-  { pack, refused, notRemoved = [] }: WrittenPack,
-  merged: MergedPack,
-  readPack: ExportIo['readPack'],
-): Promise<{ took: Map<string, Obj | null>; whole: boolean }> {
-  const { write, remove, sent, absent, before } = merged;
+function settleMerge({ write, sent, absent, before, now }: MergedPack, refused: string[]): Map<string, Obj | null> {
   const written = new Map(write.map((d) => [String(d._id), d]));
-  const read = readPack && write.length ? await readStored(clientId, pack, write.map((data) => ({ name: String(data.name), data })), readPack) : undefined;
-  const whole = !write.length || !!read?.whole;
-  const now = new Map<string, Obj | null>(remove.filter((id) => !notRemoved.includes(id)).map((id) => [id, null]));
   const took = new Map<string, Obj | null>(absent.map((id) => [id, null]));
   for (const id of Object.keys(sent).filter((i) => !took.has(i))) {
     const doc = written.get(id);
@@ -301,12 +292,10 @@ async function settleMerge(
       continue;
     }
     const named = refused.includes(String(doc.name));
-    const has = read?.stored.get(id) ?? (whole ? null : named ? undefined : doc);
-    if (has !== undefined) now.set(id, has);
+    const has = now.has(id) ? now.get(id) : named ? undefined : doc;
     if (has && !(named && stampOf(has) === stampOf(before[id]))) took.set(id, has);
   }
-  await merged.onWritten?.(now);
-  return { took, whole };
+  return took;
 }
 
 /** Send the ticked entries, log each one Foundry took whole, and keep what went. */
@@ -347,7 +336,7 @@ export async function sendTicked(req: TickedSend, io: ExportIo = apiIo): Promise
   };
   /** The uuids of the documents taken, by `docKey`; null: kept out by choice. */
   const taken = new Map<string, string | null>();
-  /** Those that left the file and that Foundry wouldn't delete: their entry's line keeps them, so it's asked again. */
+  /** Those that left the file and are still in Foundry against the pick: their entry's line keeps them, so it's asked again. */
   const stuck: string[] = [];
   const done = new Set<string>();
   let uncopied = false;
@@ -377,16 +366,15 @@ export async function sendTicked(req: TickedSend, io: ExportIo = apiIo): Promise
     const uuidOf = (id: string) => `Compendium.${w.pack}.${type}.${id}`;
     const { merged } = w;
     if (merged) {
-      const { took, whole } = await settleMerge(req.clientId, w, merged, readPack);
-      if (!whole) readPack = undefined;
+      const took = settleMerge(merged, w.refused);
       const { notRemoved = [] } = w;
       const copies: CopyOf[] = [
-        ...[...took].map(([id, now]): CopyOf => [id, { at, sent: merged.sent[id], stored: merged.stored(id, now) }]),
+        ...[...took].map(([id, now]): CopyOf => [id, { at, sent: merged.sent[id], stored: merged.stored(id, now), ...(merged.declined.includes(id) && { declined: true }) }]),
         ...merged.left.filter((id) => !notRemoved.includes(id)).map((id): CopyOf => [id, null]),
       ];
       await keepCopies(req.file, world.key, w, copies, copySlice).catch(() => (uncopied = true));
       for (const [id, now] of took) taken.set(docKey(w.key, id), now && uuidOf(id));
-      stuck.push(...notRemoved.map(uuidOf));
+      stuck.push(...[...notRemoved, ...merged.stays].map(uuidOf));
       return logTaken(w, took.size > merged.absent.length);
     }
     for (const d of takenBy(w)) taken.set(docKey(w.key, d.id), uuidOf(d.id));

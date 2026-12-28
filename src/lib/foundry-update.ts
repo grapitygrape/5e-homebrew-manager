@@ -11,12 +11,17 @@
  * WHAT HOLDS
  *   - Nothing is written that wasn't listed: a difference is only taken when
  *     its two values are the ones that were shown.
- *   - Each compendium is read once more right before it's written. A document
- *     edited since is left alone, and named.
+ *   - Each batch's documents are read once more right before it's written. One
+ *     edited since is left alone, and named. What's left is the moment between
+ *     that read and the write, where an edit is written over, and the one
+ *     between the write and the read after it, where an edit is taken for what
+ *     Foundry made of the write.
+ *   - A document an earlier update lost is left alone, and its only copy is
+ *     carried along in the new undo.
  *   - Only the world's own compendia are written. An update opens none, as that
  *     would name and place it again; it makes one when a new document or link needs it.
- *   - Stopped halfway, what was written has its new copies and the rest its old
- *     ones, so both a new comparison and Undo work.
+ *   - Stopped halfway, a finished compendium has its new copies and the rest its
+ *     old ones, so both a new comparison and Undo work.
  *
  * The caller sees to it that one update, undo or send runs at a time in the app
  * (`SendPage.sending`), and that the file is saved first. Nothing here checks.
@@ -32,7 +37,12 @@ import {
   mergeDoc,
   type Settled,
 } from '#lib/engine/foundry/entry-merge.ts';
-import { stampOf, type EntryUndo } from '#lib/engine/foundry/entry-undo.ts';
+import {
+  isNewer,
+  looseStamp,
+  stampOf,
+  type EntryUndo,
+} from '#lib/engine/foundry/entry-undo.ts';
 import { docKey } from '#lib/engine/foundry/send-rows.ts';
 import {
   byType,
@@ -53,13 +63,24 @@ import {
 import { sendTicked } from '#lib/foundry-send.ts';
 import type { Obj } from '#lib/util.ts';
 
-/** `io` that reads the file, the app and what the world supports once, so what's written is built from what was compared. */
+/**
+ * `io` that reads the file, the app and what the world supports once, so what's
+ * written is built from what was compared. Once for each thing asked: the site
+ * files of the prepared file aren't those of the file as it was read.
+ */
 function readOnce(io: ExportIo): ExportIo {
   const once = <A extends unknown[], R>(
     read: ((...ask: A) => R) | undefined,
   ) => {
-    let got: { value: R } | undefined;
-    return read && ((...ask: A): R => (got ??= { value: read(...ask) }).value);
+    const got = new Map<string, R>();
+    return (
+      read &&
+      ((...ask: A): R => {
+        const asked = JSON.stringify(ask);
+        if (!got.has(asked)) got.set(asked, read(...ask));
+        return got.get(asked)!;
+      })
+    );
   };
   return {
     ...io,
@@ -137,19 +158,37 @@ export async function updateEntry(
 
   const at = new Date().toISOString();
   const { file, world, row, clientId } = target;
+  const { undo: last } = now;
   const undo: EntryUndo = {
     at,
+    later: [],
     packs: {},
     before: Object.fromEntries(
       [...touched].map((key) => [key, versionsOf(key).foundry]),
     ),
+    wrote: {},
     after: {},
     copies: now.copies,
     line: now.line ?? null,
     sentAt: now.log?.at ?? '',
+    lost: now.lost,
+    ...(last && {
+      was: {
+        ...last,
+        later: [...last.later, at],
+        // The line and the copies get this update's time, which would hide it.
+        sentSince:
+          last.sentSince ||
+          isNewer(last, now.line?.at, last.line?.at) ||
+          Object.keys(last.wrote).some((key) =>
+            isNewer(last, now.copies[key]?.at, last.copies[key]?.at),
+          ),
+      },
+    }),
   };
   await saveEntryUndo(file, { world: world.key, row, undo });
 
+  let canReadBack = true;
   /** The compendia made now, by type. */
   const made: Record<string, string> = {};
   /** What was listed, with links into those as they are now. */
@@ -217,35 +256,84 @@ export async function updateEntry(
     const { differences, files } = compareDocs(docs);
 
     const stored = new Map<string, MergedPack['stored']>();
+    const has = new Map<string, Obj | null>();
     const out: MergedPack = {
       write: [],
       remove: [],
       sent: {},
       stored: (id, has) => stored.get(id)!(id, has),
       absent: [],
+      declined: [],
       left: [],
+      stays: [],
       skipped: [],
       before: Object.fromEntries(read.has),
       folders: [],
-      onWritten: async (has) => {
-        const after = Object.fromEntries(
-          [...has].map(([id, doc]) => [docKey(type, id), stampOf(doc)]),
+      now: has,
+      still: async (asked) => {
+        const there = (await readPack(held, clientId, pack, asked, [])).has;
+        const edited = asked.filter(
+          (id) => stampOf(there.get(id)) !== stampOf(read.has.get(id)),
         );
-        // Without it, Undo asks before it puts these back.
-        await saveEntryUndo(file, { world: world.key, row, after }).catch(
-          () => undefined,
-        );
+        for (const id of edited) skip(id);
+        if (edited.length)
+          await saveEntryUndo(file, {
+            world: world.key,
+            row,
+            skipped: edited.map((id) => docKey(type, id)),
+          });
+        return new Set(asked.filter((id) => !edited.includes(id)));
+      },
+      landed: async (written, removed) => {
+        for (const id of removed) has.set(id, null);
+        if (canReadBack && written.length)
+          try {
+            const got = await readPack(held, clientId, pack, written, []);
+            for (const id of written) has.set(id, got.has.get(id) ?? null);
+          } catch {
+            // One that hung once would hold up every batch after it.
+            canReadBack = false;
+          }
+        const after: EntryUndo['after'] = {};
+        /** Refused, and put back. */
+        const skipped: string[] = [];
+        for (const id of [...written, ...removed]) {
+          if (!has.has(id)) continue;
+          const stamp = stampOf(has.get(id));
+          if (stamp && stamp === stampOf(read.has.get(id)))
+            skipped.push(docKey(type, id));
+          else after[docKey(type, id)] = stamp;
+        }
+        await saveEntryUndo(file, {
+          world: world.key,
+          row,
+          skipped,
+          ...(Object.keys(after).length && { after }),
+        }).catch(() => undefined);
       },
     };
+    /** Left as it is, and asked again. */
+    const skip = (id: string): void => {
+      out.skipped.push({
+        name: now.docs[docKey(type, id)].name,
+        error: MEANWHILE,
+      });
+      delete out.sent[id];
+      out.write = out.write.filter((d) => d._id !== id);
+      out.remove = out.remove.filter((i) => i !== id);
+      out.left = out.left.filter((i) => i !== id);
+      if (!files[docKey(type, id)]) out.stays.push(id);
+    };
     const fresh: Obj[] = [];
-    /** One left alone is as it is now: Undo has nothing to put back there. */
-    const before: EntryUndo['before'] = {};
     for (const [i, key] of keys.entries()) {
       const id = ids[i];
+      if (now.lost[key]) {
+        out.stays.push(id);
+        continue;
+      }
       const { foundry } = versionsOf(key);
       if (stampOf(read.has.get(id)) !== stampOf(foundry)) {
-        out.skipped.push({ name: now.docs[key].name, error: MEANWHILE });
-        if (touched.has(key)) before[key] = read.has.get(id) ?? null;
+        skip(id);
         continue;
       }
       const its = settle(differences.filter((d) => d.doc === key));
@@ -257,7 +345,10 @@ export async function updateEntry(
         out.sent[id] = doc;
         stored.set(id, (_, has) => has ?? doc);
         if (its.take.length) fresh.push(doc);
-        else out.absent.push(id);
+        else {
+          out.absent.push(id);
+          if (!versionsOf(key).sent) out.declined.push(id);
+        }
       } else {
         // As it is now, not as it was compared: what isn't compared may have changed.
         const merged = mergeDoc(
@@ -276,7 +367,10 @@ export async function updateEntry(
       world: world.key,
       row,
       packs: { [type]: pack },
-      before,
+      wrote: Object.fromEntries([
+        ...out.write.map((d) => [docKey(type, String(d._id)), looseStamp(d)]),
+        ...out.remove.map((id) => [docKey(type, id), null]),
+      ]),
     });
     out.folders = foldersInUse(
       folders,

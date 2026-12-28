@@ -249,15 +249,18 @@ describe('the log of what was sent', () => {
 });
 
 describe('what undoes an update', () => {
-  const undo = { at: '2026-12-27T10:00:00Z', packs: {}, before: { 'spell|one': { _id: 'one', name: 'Spark' } }, after: {}, copies: { 'spell|one': null }, line: null, sentAt: '' };
+  const undo = { at: '2026-12-27T10:00:00Z', later: [], packs: {}, before: { 'spell|one': { _id: 'one', name: 'Spark' }, 'spell|two': null }, wrote: {}, after: {}, copies: { 'spell|one': null }, line: null, sentAt: '', lost: {} };
   const save = (file: string, update: object, row = 'spell:x', world = 'a') => saveEntryUndo(file, { world, row, ...update });
   const get = (file: string, row = 'spell:x', world = 'a') => getEntryUndo(file, world, row);
 
   it('is kept per world and entry, added to as the update goes on, and dropped once done', async () => {
     await save('Undone.json', { undo });
     await save('Undone.json', { undo: { ...undo, at: 'other' } }, 'spell:y');
-    await Promise.all([save('Undone.json', { packs: { spell: 'world.spells' } }), save('Undone.json', { after: { 'spell|one': 'h' } })]);
-    expect(await get('Undone.json')).toEqual({ ...undo, packs: { spell: 'world.spells' }, after: { 'spell|one': 'h' } });
+    const wrote = { 'spell|one': 'w', 'spell|two': 'w' };
+    await Promise.all([save('Undone.json', { packs: { spell: 'world.spells' }, wrote }), save('Undone.json', { after: { 'spell|one': 'h' } })]);
+    await save('Undone.json', { skipped: ['spell|two'] });
+    const { 'spell|one': one } = undo.before;
+    expect(await get('Undone.json')).toEqual({ ...undo, packs: { spell: 'world.spells' }, before: { 'spell|one': one }, wrote: { 'spell|one': 'w' }, after: { 'spell|one': 'h' } });
     expect((await get('Undone.json', 'spell:y'))!.at).toBe('other');
     expect(await get('Undone.json', 'spell:x', 'b')).toBeNull();
     await save('Undone.json', { undo: null });
@@ -267,10 +270,13 @@ describe('what undoes an update', () => {
     expect(await get('Undone.json')).toBeNull();
   });
 
-  it('a new one takes the place of the last', async () => {
-    await save('Replaced.json', { undo: { ...undo, packs: { spell: 'world.spells' }, after: { 'spell|one': 'h' } } });
-    await save('Replaced.json', { undo });
-    expect(await get('Replaced.json')).toEqual(undo);
+  it('a new one keeps the last until it has written', async () => {
+    const was = { ...undo, at: 'before', wrote: { 'spell|one': 'w' } };
+    await save('Replaced.json', { undo: { ...undo, was } });
+    await save('Replaced.json', { wrote: { 'spell|two': 'w' } });
+    expect((await get('Replaced.json'))!.was).toEqual(was);
+    await save('Replaced.json', { after: { 'spell|two': 'h' } });
+    expect((await get('Replaced.json'))!.was).toBeUndefined();
   });
 
   it('a damaged file reads as none', async () => {
@@ -285,7 +291,7 @@ describe('what undoes an update', () => {
 
 describe('the copies of what was sent', () => {
   const copy = (name: string) => ({ at: '2026-12-27T10:00:00Z', sent: { _id: 'aaaaaaaaaaaaaaaa', name } });
-  const save = (file: string, world: string, pack: string, docs: Record<string, ReturnType<typeof copy> | null>, emptied?: boolean) =>
+  const save = (file: string, world: string, pack: string, docs: Record<string, (ReturnType<typeof copy> & { declined?: true }) | null>, emptied?: boolean) =>
     saveSentCopies(file, { world, pack, docs, ...(emptied && { emptied }) });
 
   it('keeps copies per world and compendium', async () => {
@@ -299,6 +305,8 @@ describe('the copies of what was sent', () => {
     expect(await getSentCopies('Copies.json', 'a', 'world.spells')).toEqual({ one: copy('Spark'), two: copy('Gust') });
     expect(await getSentCopies('Copies.json', 'a', 'world.items')).toEqual({ one: copy('Boots') });
     expect(await getSentCopies('Copies.json', 'b', 'world.spells')).toEqual({ one: copy('Echo') });
+    await save('Copies.json', 'a', 'world.items', { two: { ...copy('Hat'), declined: true } });
+    expect((await getSentCopies('Copies.json', 'a', 'world.items')).two).toEqual({ ...copy('Hat'), declined: true });
     await save('Copies.json', 'a', 'world.spells', { one: null });
     expect(await getSentCopies('Copies.json', 'a', 'world.spells')).toEqual({ two: copy('Gust') });
   });

@@ -270,18 +270,25 @@ export interface MergedPack {
   sent: Record<string, Obj>;
   /** What to keep as `stored`; `now`: what Foundry has after writing, null for one it hasn't. */
   stored: (id: string, now: Obj | null) => Obj;
-  /** Kept out of the world by choice. */
+  /** Kept out of the world by choice; `declined` are those it never had. */
   absent: string[];
+  declined: string[];
   /** Ids of documents that left the file: their copies go. */
   left: string[];
+  /** Not in the file any more, and still in Foundry: the entry's line keeps them. */
+  stays: string[];
   /** Not written, as they changed in Foundry meanwhile. */
   skipped: { name: string; error: string }[];
   /** Foundry's documents as they were just before, which tell a refused one from one it took. */
   before: Record<string, Obj>;
   /** The folders its new documents need. One of Foundry's isn't sent: that would undo a GM's name for it. */
   folders: PackFolder[];
-  /** After writing: what Foundry has of each one written or deleted. */
-  onWritten?: (now: ReadonlyMap<string, Obj | null>) => Promise<void>;
+  /** Asked just before each batch: which of its documents, and of those to delete, are still as `before` has them. The others it takes out of all this, into `skipped`. */
+  still: (ids: string[]) => Promise<ReadonlySet<string>>;
+  /** After each batch: what was written, and what was deleted. */
+  landed: (written: string[], removed: string[]) => Promise<void>;
+  /** What Foundry had of each right after its batch, filled in by `landed`; null: none. One that couldn't be read back isn't here. */
+  now: ReadonlyMap<string, Obj | null>;
 }
 
 /** What one compendium was asked to take, and what it refused. */
@@ -660,7 +667,7 @@ export async function runFoundryExport(
       documents: documents.length,
       written: 0,
       replaced: 0,
-      failed: [...(merged?.skipped ?? [])],
+      failed: [],
       notes: exported.documents
         .filter((d) => d.notes.length)
         .map((d) => ({ name: d.name, notes: d.notes })),
@@ -668,16 +675,25 @@ export async function runFoundryExport(
       folders: folders.length,
       ...(pack.reload ? { reload: true } : {}),
     };
-    const remove = merged?.remove ?? [];
+    const remove = [...(merged?.remove ?? [])];
     const batches = writeBatches(documents);
     if (remove.length && !batches.length) batches.push([]);
     const notRemoved: NonNullable<PackWriteResult['notRemoved']> = [];
-    for (const [i, batch] of batches.entries()) {
+    for (const [i, all] of batches.entries()) {
       progress(
         `Writing ${exported.label.toLowerCase()} into ${pack.label}`,
         done,
         total,
       );
+      let batch = all;
+      // Last, when what replaces them is there.
+      let removing = i === batches.length - 1 ? remove : [];
+      if (merged) {
+        const still = await merged.still([...batch.map((d) => d.data._id), ...removing]);
+        batch = batch.filter((d) => still.has(d.data._id));
+        removing = removing.filter((id) => still.has(id));
+        if (!batch.length && !removing.length) continue;
+      }
       const result = await io.writePack(
         req.clientId,
         pack.pack,
@@ -685,8 +701,7 @@ export async function runFoundryExport(
         folders.length
           ? (folders as unknown as Record<string, unknown>[])
           : undefined,
-        // Last, when what replaces them is there.
-        remove.length && i === batches.length - 1 ? remove : undefined,
+        removing.length ? removing : undefined,
       );
       folders = [];
       outcome.written += result.written;
@@ -694,7 +709,10 @@ export async function runFoundryExport(
       outcome.failed.push(...result.failed);
       notRemoved.push(...(result.notRemoved ?? []));
       done += batch.length;
+      const stayed = new Set(result.notRemoved?.map((n) => n.id));
+      await merged?.landed(batch.map((d) => d.data._id), removing.filter((id) => !stayed.has(id)));
     }
+    if (merged) outcome.failed.unshift(...merged.skipped);
     if (notRemoved.length) outcome.notRemoved = notRemoved.map(({ name, error }) => ({ name, error }));
     packs.push(outcome);
     await req

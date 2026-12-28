@@ -18,6 +18,8 @@ export interface SentCopy {
   at: string;
   sent: Obj;
   stored?: Obj;
+  /** New in an update and left out by choice: Foundry never had it. */
+  declined?: true;
 }
 
 /** One compendium's copies, by document id. */
@@ -49,6 +51,7 @@ export function parseCopies(text: string): PackCopies {
         at: c.at,
         sent: c.sent,
         ...(isObj(c.stored) && { stored: c.stored }),
+        ...(c.declined === true && { declined: true as const }),
       };
   return copies;
 }
