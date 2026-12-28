@@ -80,6 +80,14 @@ const ID = /^[a-zA-Z0-9]{16}$/;
 
 const UNREADABLE = "Foundry can't read the one it has, so that was left alone. Open it in Foundry or delete it there, then try again";
 
+const KEPT = ' (the earlier one was kept)';
+
+/** Whether it's the same document, whenever it was written; `a` undefined: none. */
+const isSame = (a, b) => {
+  const text = (d) => JSON.stringify({ ...d, _stats: undefined });
+  return !!a && text(a) === text(b);
+};
+
 /**
  * Sort an export into what replaces a document already in the pack and what's new.
  * A document with no usable id is refused: ids are what make a second export
@@ -153,7 +161,8 @@ export async function readDocuments(ids, { index, load }) {
  * as nothing could be put back. Foundry skips an invalid document without an
  * error, so what was made is compared with what was asked for.
  * `failed` names each by id; `lost`: the old one was deleted, and couldn't be
- * put back.
+ * put back. A delete that fails may have taken some all the same, so what's
+ * there is looked at again; when that can't be done, neither is claimed.
  * @param {{ replace: any[], create: any[] }} plan from `planWrite`
  * @param {object} pack the compendium
  * @param {(ids: string[]) => Promise<any[]>} pack.load the data of those it can read
@@ -167,9 +176,18 @@ export async function writeDocuments(plan, { load, remove, create, problem }) {
   const before = new Map();
   if (ids.length) {
     for (const old of await load(ids)) before.set(old._id, old);
-    if (before.size) await remove([...before.keys()]);
   }
-  const all = [...plan.replace.filter((d) => before.has(d._id)), ...plan.create];
+  let undeleted = '';
+  const still = new Set();
+  if (before.size)
+    try {
+      await remove([...before.keys()]);
+    } catch (err) {
+      undeleted = err?.message ?? String(err);
+      // Unread, they're all tried: Foundry won't make one whose id is there.
+      for (const old of await load([...before.keys()]).catch(() => [])) still.add(old._id);
+    }
+  const all = [...plan.replace.filter((d) => before.has(d._id) && !still.has(d._id)), ...plan.create];
   const made = new Set();
   const errors = new Map();
   const write = async (docs) => {
@@ -187,6 +205,8 @@ export async function writeDocuments(plan, { load, remove, create, problem }) {
   const failed = plan.replace
     .filter((d) => !before.has(d._id))
     .map((d) => ({ id: d._id, name: String(d.name ?? '?'), error: UNREADABLE }));
+  for (const doc of plan.replace)
+    if (still.has(doc._id)) failed.push({ id: doc._id, name: String(doc.name ?? '?'), error: undeleted + KEPT });
   for (const doc of all) {
     if (made.has(doc._id)) continue;
     let error =
@@ -196,10 +216,13 @@ export async function writeDocuments(plan, { load, remove, create, problem }) {
     if (old) {
       const back = await create([old]).catch(() => []);
       // A module can stop the delete: then the old one is there, and can't be made again.
-      lost = !back.length && !(await load([doc._id]).catch(() => [])).length;
+      const there = back.length ? old : await load([doc._id]).then(([d]) => d, () => null);
+      lost = there !== null && !isSame(there, old);
       error += lost
         ? " (the earlier one couldn't be put back)"
-        : ' (the earlier one was kept)';
+        : there
+          ? KEPT
+          : " (it isn't known whether the earlier one is still there)";
     }
     failed.push({ id: doc._id, name: String(doc.name ?? '?'), error, ...(lost && { lost }) });
   }

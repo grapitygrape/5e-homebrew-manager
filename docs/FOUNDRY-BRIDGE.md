@@ -140,7 +140,10 @@ refuses, as an old `packWrite` would ignore `remove` without a word.
   them, and `notRemoved` lists the ones still there, by id, name and reason.
   `failed` is only for documents and folders it was refused. A document there
   has its `id`, so of two by one name it's clear which, and `lost: true` when the
-  one it was to replace is gone: deleted, and Foundry wouldn't take it back. A
+  one it was to replace is gone: deleted, and Foundry wouldn't take it back.
+  When it can't look whether the old one is still there, the reason says that
+  isn't known, and there's no `lost`. A delete that ends in an error may have
+  gone through: what it left in place is in `failed`, the rest is written. A
   folder has no `id`, nor has a document without a usable one of its own, and an
   older bridge gives none: then the manager goes by name. A compendium
   `packWrite` finds locked is locked again when it's done; an export's was
