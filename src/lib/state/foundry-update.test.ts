@@ -2136,6 +2136,72 @@ describe('Undo after something was sent', () => {
     expect(got).toEqual({ kept: ['Spell Lists'] });
     expect(said((await compare(calm)).differences)).toEqual([]);
   });
+
+  describe('the journal of spell lists an update of another entry found there', () => {
+    const CALM = 'Guild of Calm (Chandler)';
+    /** The Fury's update makes the journal, and the Calm's finds it there. */
+    async function found() {
+      list(brew, 'subclass').push({
+        ...of,
+        name: 'Guild of Calm',
+        shortName: 'Calm',
+        subclassFeatures: [`Hush|Chandler|${S}|Calm|${S}|3`],
+      });
+      const hush = {
+        ...feature('Hush', 3),
+        subclassShortName: 'Calm',
+        entries: ['You hush.'],
+      };
+      list(brew, 'subclassFeature').push(hush);
+      await send(FURY, CALM);
+      for (const s of list(brew, 'subclass'))
+        s.additionalSpells = [{ expanded: { s1: [`spark|${S}`] } }];
+      await update(FURY);
+      // Something of its own to write, so there's an update of it to undo.
+      hush.entries = ['You whisper.'];
+      await update(CALM);
+    }
+    const journals = () => w.named('Spell Lists').length;
+
+    it("stays when the Fury's update is undone first, and the Calm's after it", async () => {
+      await found();
+      expect(await undoUpdate(target(FURY), {}, w.io)).toBe('changed');
+      expect(
+        await undoUpdate(target(FURY), { evenIfChanged: true }, w.io),
+      ).toEqual({ kept: ['Spell Lists'] });
+      expect(journals()).toBe(1);
+      expect(said((await compare(CALM)).differences)).toEqual([]);
+      expect(await undoUpdate(target(CALM), {}, w.io)).toBe('done');
+      expect(journals()).toBe(1);
+    });
+
+    it("stays when the Fury's next update wrote nothing", async () => {
+      await found();
+      await update(FURY);
+      expect(await undoUpdate(target(FURY), {}, w.io)).toBe('changed');
+      expect(
+        await undoUpdate(target(FURY), { evenIfChanged: true }, w.io),
+      ).toEqual({ kept: ['Spell Lists'] });
+    });
+
+    it("goes once the Calm's update is undone first", async () => {
+      await found();
+      expect(await undoUpdate(target(CALM), {}, w.io)).toBe('done');
+      expect(await undoUpdate(target(FURY), {}, w.io)).toBe('done');
+      expect(journals()).toBe(0);
+    });
+  });
+
+  it("an entry updated since that hasn't the journal doesn't hold it", async () => {
+    await send(FURY, 'Spark');
+    list(brew, 'subclass')[0].additionalSpells = [
+      { expanded: { s1: [`spark|${S}`] } },
+    ];
+    await update(FURY);
+    await update('Spark');
+    expect(await undoUpdate(target(FURY), {}, w.io)).toBe('done');
+    expect(w.named('Spell Lists')).toEqual([]);
+  });
 });
 
 describe('an update of more than one write', () => {

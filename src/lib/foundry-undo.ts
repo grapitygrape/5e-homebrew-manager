@@ -14,6 +14,8 @@
  *     someone's edit.
  *   - Told to go on after a later send: that keeps its copies and its line, and
  *     what it or another entry was sent with isn't deleted, but named.
+ *   - What the update made stays, and is named, once another entry that has it
+ *     was updated or sent since, though that didn't write it.
  *   - A document that's missing because an update of another entry lost it later
  *     is left to that one's undo, which has it as it was last. That's named too.
  *   - The undo is dropped once all it holds is back, or named so. It stays when
@@ -52,6 +54,7 @@ import {
   type SentCopy,
 } from '#lib/engine/foundry/sent-copies.ts';
 import { emptyOverlay } from '#lib/engine/intake/overlay.ts';
+import { textHash } from '#lib/engine/intake/state.ts';
 import {
   writeBatches,
   type ExportedDocument,
@@ -67,11 +70,14 @@ import { apiIo, type ExportIo } from '#lib/foundry-export.ts';
 import { sendBook } from '#lib/foundry-send.ts';
 import type { Obj } from '#lib/util.ts';
 
-/** `mayBeUnread` for the file as it is now; anything may be, when that can't be read either. */
-async function unreadIn(
+/**
+ * Whether a document may be one of these entries' (`hashes`: `textHash` of row
+ * ids), as the file has them now; any may, when that can't be read.
+ */
+async function heldBy(
   { file }: EntryTarget,
   io: ExportIo,
-  unread: string[],
+  hashes: string[],
   log: WorldLog | undefined,
 ): Promise<ReturnType<typeof mayBeUnread>> {
   try {
@@ -84,7 +90,7 @@ async function unreadIn(
     const { rows, packs } = book.translated(
       (await io.intake?.(file)) ?? emptyOverlay(),
     );
-    return mayBeUnread(unread, rows, packs, log);
+    return mayBeUnread(hashes, rows, packs, log);
   } catch {
     return () => true;
   }
@@ -110,7 +116,7 @@ interface Todo {
  * copies and the log line. When one of the documents isn't as the update left
  * it, or it or the entry was sent again since, nothing is done, unless
  * `evenIfChanged`. `kept`: the names of documents that are as they were then:
- * made by the update, but sent again since or with another entry; or lost by a
+ * made by the update, but sent again since, or another entry's too; or lost by a
  * later update of another entry, whose Undo puts them back. When that isn't sure,
  * as its undo file can't be read, this one can be tried again.
  */
@@ -177,8 +183,22 @@ export async function undoUpdate(
     if (later) return 'yes';
     const unread = Object.keys(losses.unread);
     if (!unread.length) return undefined;
-    isUnread ??= await unreadIn(t, io, unread, log);
+    isUnread ??= await heldBy(t, io, unread, log);
     return isUnread(pack, key) ? 'maybe' : undefined;
+  };
+
+  let isShared: ReturnType<typeof mayBeUnread> | undefined;
+  /**
+   * Whether an entry updated or sent since has this one too. For one that's in
+   * no line, as the journal of spell lists is, nothing else tells.
+   */
+  const wentSince = async (pack: string, key: string): Promise<boolean> => {
+    const later = Object.entries(log?.rows ?? {}).flatMap(([id, l]) =>
+      id !== row && l.at > undo.at ? [textHash(id)] : [],
+    );
+    if (!later.length) return false;
+    isShared ??= await heldBy(t, io, later, log);
+    return isShared(pack, key);
   };
 
   const todo = new Map<string, Todo>();
@@ -216,18 +236,18 @@ export async function undoUpdate(
         before && !now ? await isTheirs(pack, key, undo.at) : undefined;
       const sentSince =
         lastWent(copyNow(pack, key), now ? lines : []) > undo.at;
+      // It made this one, and another entry has counted on it since.
+      const relied =
+        !before &&
+        (lines.some((l) => l.at > undo.at) || (await wentSince(pack, key)));
       changed ||=
-        sentSince ||
-        isEdited(undo, key, now ?? null) ||
-        !!other ||
-        // It made this one, and another entry has counted on it since.
-        (!before && lines.some((l) => l.at > undo.at));
+        sentSince || isEdited(undo, key, now ?? null) || !!other || relied;
       if (before) {
         if (other) leaveOut(key, before, other);
         else putBack(pack, key, before, now);
         for (const d of undo.line?.docs ?? [])
           if (isUuidOf(d, pack, key)) uuids.add(d);
-      } else if (opts.evenIfChanged && (lines.length || sentSince))
+      } else if (opts.evenIfChanged && (lines.length || sentSince || relied))
         leave.set(key, String(now?.name));
       else {
         const its = inPack(pack);
