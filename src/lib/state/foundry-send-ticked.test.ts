@@ -11,8 +11,10 @@ import type { ExportIo } from '../foundry-export.ts';
 import type { Obj } from '../util.ts';
 
 let log: SendLog;
-/** The copies kept, by world and compendium, and whether the next save fails. */
+/** The copies kept, by world and compendium, and the saves asked for. `failing`: which of the next ones fail; `noCopies`: all. */
 let copies: Record<string, PackCopies>;
+let saves: CopiesUpdate[];
+let failing: boolean[];
 let noCopies: boolean;
 /** What the open world answers about its compendia; each `world()` puts itself here. */
 const catalog = vi.hoisted(() => ({ packs: vi.fn(), rows: vi.fn() }));
@@ -22,7 +24,8 @@ vi.mock('#lib/api/index.ts', () => ({
     log = withSent(log, u);
   },
   saveSentCopies: async (_file: string, u: CopiesUpdate) => {
-    if (noCopies) throw new Error('The disk is full.');
+    saves.push(u);
+    if (failing.shift() || noCopies) throw new Error('The disk is full.');
     const at = `${u.world} ${u.pack}`;
     copies[at] = withCopies(copies[at] ?? {}, u);
   },
@@ -118,6 +121,8 @@ const stands = async (id: string, brew = book()): Promise<string> => {
 beforeEach(() => {
   log = emptySendLog();
   copies = {};
+  saves = [];
+  failing = [];
   noCopies = false;
 });
 
@@ -363,13 +368,51 @@ describe('the copies of what was sent', () => {
     expect(Object.values(kept('world.spell')).map((c) => c.sent.name)).toEqual(['Spark']);
   });
 
-  it('keeps them a slice at a time', async () => {
-    const many = (): Obj => ({ ...book(), monster: [], spell: Array.from({ length: 30 }, (_, i) => spell(`Spark ${i}`)) });
-    const w = world(many());
-    await sendTicked(req('all', { clear: true }), w.io);
-    // Emptied again: only the first slice may empty.
-    await sendTicked(req('all', { clear: true }), w.io);
-    expect(Object.keys(kept('world.spell'))).toHaveLength(30);
+  it('keeps them a slice at a time, and only the first one empties', async () => {
+    const w = world();
+    await sendTicked(req('all'), w.io);
+    saves = [];
+    // Each document is over this size, so is a slice of its own.
+    await sendTicked(req('all', { clear: true, copySlice: 1 }), w.io);
+    expect(saves.filter((u) => u.pack === 'world.spell').map((u) => [Object.keys(u.docs).length, !!u.emptied])).toEqual([
+      [1, true], [1, false], [1, false], [1, false],
+    ]);
+    expect(Object.keys(kept('world.spell'))).toHaveLength(4);
+  });
+
+  it('a save that fails drops the older copy', async () => {
+    const w = world();
+    await sendTicked(req([idOf('Spark')]), w.io);
+    (w.file.brew.spell as Obj[])[0].entries = ['Another text.'];
+    failing = [true];
+    await sendTicked(req([idOf('Spark')]), w.io);
+    expect(kept('world.spell')).toEqual({});
+  });
+
+  it('a save that fails drops the older copies of what it was to keep, and of no others', async () => {
+    const w = world();
+    const ticked = [idOf('Spark'), idOf('Gust'), idOf('Echo')];
+    await sendTicked(req(ticked), w.io);
+    const old = Object.values(kept('world.spell')).map((c) => c.sent.name);
+    expect(old).toEqual(['Spark', 'Gust', 'Echo']);
+    for (const s of w.file.brew.spell as Obj[]) s.entries = ['Another text.'];
+    // The second slice of three: the first is kept, the third is never tried.
+    failing = [false, true];
+    const out = await sendTicked(req(ticked, { copySlice: 1 }), w.io);
+    expect(out.warnings).toEqual([UNKEPT]);
+    expect(Object.values(kept('world.spell')).map((c) => c.sent.name)).toEqual(['Spark']);
+    expect(JSON.stringify(sentAs('world.spell', 'Spark'))).toContain('Another text.');
+  });
+
+  it('a failed save after "Empty first" leaves none of the copies from before', async () => {
+    const w = world();
+    await sendTicked(req('all'), w.io);
+    // The spells' first save.
+    failing = [true];
+    const out = await sendTicked(req('all', { clear: true }), w.io);
+    expect(out.warnings).toEqual([UNKEPT]);
+    expect(kept('world.spell')).toEqual({});
+    expect(Object.keys(kept('world.monster'))).toHaveLength(1);
   });
 
   it.each([

@@ -44,8 +44,6 @@ import {
   exportForFoundry,
   FOUNDRY_TYPES,
   showTables,
-  writeBatches,
-  type ExportedDocument,
   type ExportedPack,
 } from '#lib/engine/json-renderer/foundry/index.ts';
 import { errorText, type Obj } from '#lib/util.ts';
@@ -138,6 +136,8 @@ export interface TickedSend extends Omit<ExportRequest, 'choose' | 'knownPacks' 
   run?: (req: ExportRequest, io: ExportIo) => Promise<ExportOutcome>;
   /** Into a module: other worlds have it too, so it links to nothing of this one's. */
   module?: boolean;
+  /** About how much JSON one save of the copies holds; default `COPY_SLICE`. */
+  copySlice?: number;
 }
 
 /**
@@ -162,25 +162,50 @@ function packsIn(present: Present, logged: Record<string, string>, packs: Export
 
 const UNCOPIED = "Couldn't keep a copy of what was sent, so Update will list every difference for these entries.";
 
-/** Keep the documents a compendium took, in the slices they were written in, so no request is larger than theirs. */
-async function keepCopies(file: string, world: string, at: string, { pack, emptied, documents, refused }: WrittenPack): Promise<void> {
-  const taken = documents.filter((d) => !refused.includes(d.name));
-  // It reads only their data.
-  const slices = writeBatches(taken as unknown as ExportedDocument[]) as unknown as (typeof taken)[];
+/** A compendium's copies are one file, rewritten by each save, so the slices are large; still far under the web app's body limit. */
+const COPY_SLICE = 5_000_000;
+
+/** In slices of about `most` characters of JSON; a document larger than that is one of its own. */
+function bySize<T extends { data: Obj }>(documents: T[], most: number): T[][] {
+  const slices: T[][] = [];
+  let size = 0;
+  for (const d of documents) {
+    const own = JSON.stringify(d.data).length;
+    if (!slices.length || size + own > most) {
+      slices.push([]);
+      size = 0;
+    }
+    slices[slices.length - 1].push(d);
+    size += own;
+  }
+  return slices;
+}
+
+/**
+ * Keep the documents a compendium took. When a save fails, the copies an earlier
+ * send left of what wasn't saved are dropped, if that much can be written: they
+ * aren't what Foundry has now.
+ */
+async function keepCopies(file: string, world: string, at: string, { pack, emptied, documents, refused }: WrittenPack, most: number): Promise<void> {
+  const slices = bySize(documents.filter((d) => !refused.includes(d.name)), most);
   // Emptied, its old copies go even when it took nothing.
   if (emptied && !slices.length) slices.push([]);
-  for (const [i, slice] of slices.entries())
-    await saveSentCopies(file, {
-      world,
-      pack,
-      ...(emptied && i === 0 && { emptied }),
-      docs: Object.fromEntries(slice.map((d) => [d.id, { at, sent: d.data }])),
-    });
+  for (const [i, slice] of slices.entries()) {
+    // Until the first save is through, the old copies are all there.
+    const update = { world, pack, ...(emptied && i === 0 && { emptied }) };
+    try {
+      await saveSentCopies(file, { ...update, docs: Object.fromEntries(slice.map((d) => [d.id, { at, sent: d.data }])) });
+    } catch (e) {
+      const unsaved = slices.slice(i).flat();
+      await saveSentCopies(file, { ...update, docs: Object.fromEntries(unsaved.map((d) => [d.id, null])) }).catch(() => undefined);
+      throw e;
+    }
+  }
 }
 
 /** Send the ticked entries, log each one Foundry took whole, and keep what went. */
 export async function sendTicked(req: TickedSend, io: ExportIo = apiIo): Promise<ExportOutcome> {
-  const { ticked, world, run = runFoundryExport, module = false, packs, ...rest } = req;
+  const { ticked, world, run = runFoundryExport, module = false, packs, copySlice = COPY_SLICE, ...rest } = req;
   if (rest.clear && ticked !== 'all') throw new Error('Empty first needs the whole book ticked.');
   const [brew, results, log] = await Promise.all([io.read(req.file), io.intake?.(req.file) ?? null, getSendLog(req.file)]);
   const overlay = results ?? emptyOverlay();
@@ -231,7 +256,7 @@ export async function sendTicked(req: TickedSend, io: ExportIo = apiIo): Promise
       done.add(id);
     }
     // The line is logged whether or not the copies could be kept.
-    await keepCopies(req.file, world.key, at, w).catch(() => (uncopied = true));
+    await keepCopies(req.file, world.key, at, w, copySlice).catch(() => (uncopied = true));
     await recordSent(req.file, {
       world: world.key,
       name: world.name,
