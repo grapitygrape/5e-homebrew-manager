@@ -3,43 +3,14 @@
  * log says of each afterwards. The world keeps documents by id, as Foundry does.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { emptySendLog, inWorld, withSent, type SendLog, type SentUpdate } from '../engine/foundry/send-log.ts';
-import { withCopies, type CopiesUpdate, type PackCopies } from '../engine/foundry/sent-copies.ts';
+import { emptySendLog, inWorld, withSent } from '../engine/foundry/send-log.ts';
 import { versionHash } from '../engine/foundry/send-rows.ts';
 import { emptyOverlay, type IntakeOverlay } from '../engine/intake/overlay.ts';
 import type { ExportIo } from '../foundry-export.ts';
 import type { Obj } from '../util.ts';
+import { catalog, disk, resetDisk, world as fakeWorld } from './fake-world.ts';
 
-let log: SendLog;
-/** The copies kept, by world and compendium, and the saves asked for. `failing`: which of the next ones fail; `noCopies`: all. */
-let copies: Record<string, PackCopies>;
-let saves: CopiesUpdate[];
-let failing: boolean[];
-let noCopies: boolean;
-let noLog: boolean;
-/** What the open world answers about its compendia; each `world()` puts itself here. */
-const catalog = vi.hoisted(() => ({ packs: vi.fn(), rows: vi.fn() }));
-vi.mock('#lib/api/index.ts', () => ({
-  getSendLog: async () => log,
-  recordSent: async (_file: string, u: SentUpdate) => {
-    if (noLog) throw new Error('The disk is full.');
-    log = withSent(log, u);
-  },
-  saveSentCopies: async (_file: string, u: CopiesUpdate) => {
-    saves.push(u);
-    if (failing.shift() || noCopies) throw new Error('The disk is full.');
-    const at = `${u.world} ${u.pack}`;
-    copies[at] = withCopies(copies[at] ?? {}, u);
-  },
-  getFoundryCatalogPacks: catalog.packs,
-  getFoundryCatalogRows: catalog.rows,
-  getFoundryWorldInfo: vi.fn(),
-  getItemPrices: vi.fn(),
-  openFoundryPack: vi.fn(),
-  readHomebrewFile: vi.fn(),
-  writeFoundryPack: vi.fn(),
-  readFoundryPack: vi.fn(),
-}));
+vi.mock('#lib/api/index.ts', async () => (await import('./fake-world.ts')).fakeApi);
 
 const { runModuleExport } = await import('../foundry-module-export.ts');
 const { copyNeedsBuild, linksLeftOut, readPresent, sendBook, sendTicked, wantedCopy } = await import('../foundry-send.ts');
@@ -66,69 +37,19 @@ const idOf = (name: string, source = S): string => {
   if (!row) throw new Error(`no row ${name}`);
   return row.id;
 };
-const lines = () => log.worlds[WORLD.key]?.rows ?? {};
+const lines = () => disk.log.worlds[WORLD.key]?.rows ?? {};
 
-/** A world whose compendia are `<prefix>.<type>`. `refuse`: names it won't take. */
-function world(brew: Obj = book(), prefix = 'world') {
-  const docs = new Map<string, Obj>();
-  const refuse = new Set<string>();
-  const kinds = new Map<string, string>();
-  const file = { brew };
-  const inPack = (pack: string) => [...docs.keys()].filter((k) => k.startsWith(`${pack}/`)).map((k) => k.slice(pack.length + 1));
-  catalog.packs.mockImplementation(async () =>
-    [...kinds.keys()].map((collection) => ({ collection, packageType: prefix === 'world' ? 'world' : 'module', count: inPack(collection).length })),
-  );
-  catalog.rows.mockImplementation(async (_c: string, pack: string) => ({
-    rows: inPack(pack).map((id) => ({ uuid: `Compendium.${pack}.${kinds.get(pack)}.${id}` })),
-  }));
-  const io = {
-    read: async () => structuredClone(file.brew),
-    worldInfo: async () => ({ spellProperties: ['vocal'], statuses: [] }),
-    openPack: async (_c: string, label: string, kind: string, clear: boolean, _f: unknown, o: { key: string }) => {
-      const pack = `${prefix}.${o.key}`;
-      kinds.set(pack, kind);
-      const there = [...docs.keys()].filter((k) => k.startsWith(`${pack}/`));
-      if (clear) for (const k of there) docs.delete(k);
-      return { pack, label, existed: there.length > 0, cleared: clear ? there.length : 0 };
-    },
-    writePack: async (_c: string, pack: string, documents: Obj[]) => {
-      const failed = documents.filter((d) => refuse.has(String(d.name))).map((d) => ({ name: String(d.name), error: 'no' }));
-      for (const d of documents) if (!refuse.has(String(d.name))) docs.set(`${pack}/${String(d._id)}`, d);
-      return { written: documents.length - failed.length, replaced: 0, failed };
-    },
-  } as unknown as ExportIo;
-  return {
-    io, docs, refuse, file,
-    named: (name: string) => [...docs.values()].filter((d) => d.name === name),
-    /** A compendium deleted in Foundry. */
-    drop(pack: string) {
-      for (const id of inPack(pack)) docs.delete(`${pack}/${id}`);
-      kinds.delete(pack);
-    },
-    /** One the GM duplicated, with some of the same documents. */
-    duplicate(pack: string, as: string, some: number) {
-      kinds.set(as, kinds.get(pack)!);
-      for (const id of inPack(pack).slice(0, some)) docs.set(`${as}/${id}`, docs.get(`${pack}/${id}`)!);
-    },
-  };
-}
+const world = (brew: Obj = book(), prefix?: string) => fakeWorld(brew, prefix);
 const req = (ticked: string[] | 'all', extra: Obj = {}) => ({
   file: 'f', clientId: 'c', clear: false, world: WORLD, ...extra, ticked: ticked === 'all' ? ticked : new Set(ticked),
 });
 /** How an entry stands in the open world now. */
 const stands = async (id: string, brew = book()): Promise<string> => {
   const row = sendBook(brew, []).rows.find((r) => r.id === id)!;
-  return inWorld(row, versionHash(row, emptyOverlay()), lines()[id], await readPresent('c', log.worlds[WORLD.key])).is;
+  return inWorld(row, versionHash(row, emptyOverlay()), lines()[id], await readPresent('c', disk.log.worlds[WORLD.key])).is;
 };
 
-beforeEach(() => {
-  log = emptySendLog();
-  copies = {};
-  saves = [];
-  failing = [];
-  noCopies = false;
-  noLog = false;
-});
+beforeEach(resetDisk);
 
 describe('sending the ticked entries', () => {
   it('logs a ticked row with its uuids and version, and no other row', async () => {
@@ -140,7 +61,7 @@ describe('sending the ticked entries', () => {
       hash: versionHash(row, emptyOverlay()),
       docs: [`Compendium.world.spell.Item.${String(w.named('Spark')[0]._id)}`],
     });
-    expect(log.worlds[WORLD.key]).toMatchObject({ name: 'Greyhollow', packs: { spell: 'world.spell' } });
+    expect(disk.log.worlds[WORLD.key]).toMatchObject({ name: 'Greyhollow', packs: { spell: 'world.spell' } });
   });
 
   it('sending one row leaves the others in Foundry as they were', async () => {
@@ -212,7 +133,7 @@ describe('sending the ticked entries', () => {
     const linked = JSON.stringify(w.named('Ember Wisp'));
     expect(linked).toContain('Compendium.world.spell.Item.');
     w.duplicate('world.spell', 'world.a-spell-copy', 2);
-    log = emptySendLog();
+    disk.log = emptySendLog();
     await sendTicked(req([idOf('Ember Wisp')]), w.io);
     expect(JSON.stringify(w.named('Ember Wisp'))).toBe(linked);
   });
@@ -288,7 +209,7 @@ describe('sending the ticked entries', () => {
       m.io,
     );
     expect(asked).toEqual([{ monster: 'Creatures' }]);
-    expect(log.worlds[WORLD.key].packs).toEqual({ spell: 'world.spell' });
+    expect(disk.log.worlds[WORLD.key].packs).toEqual({ spell: 'world.spell' });
     expect(lines()[idOf('Ember Wisp')].docs[0]).toMatch(/^Compendium\.test-book\.monster\.Actor\./);
     expect(JSON.stringify(m.named('Ember Wisp'))).not.toContain('world.spell');
   });
@@ -329,7 +250,7 @@ describe('sending the ticked entries', () => {
 });
 
 describe('the copies of what was sent', () => {
-  const kept = (pack: string) => copies[`${WORLD.key} ${pack}`] ?? {};
+  const kept = (pack: string) => disk.copies[`${WORLD.key} ${pack}`] ?? {};
   const sentAs = (pack: string, name: string) => Object.values(kept(pack)).find((c) => c.sent.name === name)?.sent;
   const UNKEPT = "Couldn't keep a copy of what was sent, so Update will list every difference for these entries.";
   const ringBrew = (): Obj => ({
@@ -350,7 +271,7 @@ describe('the copies of what was sent', () => {
     await sendTicked(req('all'), io);
     const [ring] = w.named('Moss Ring');
     expect(ring.img).toMatch(/^assets\/item-imports\/moss-/);
-    expect(kept('world.item')[String(ring._id)]).toEqual({ at: log.worlds[WORLD.key].at, sent: ring });
+    expect(kept('world.item')[String(ring._id)]).toEqual({ at: disk.log.worlds[WORLD.key].at, sent: ring });
   });
 
   /** A world that can be read back, and fills in a field when it takes a document. `down`: which reads fail. */
@@ -361,7 +282,7 @@ describe('the copies of what was sent', () => {
       readPack: async (_c, pack, ids) => {
         reads.push(ids);
         // Nothing is kept yet: a read comes right after the write.
-        expect(saves.some((u) => u.pack === pack)).toBe(false);
+        expect(disk.saves.some((u) => u.pack === pack)).toBe(false);
         if (down(reads.length)) throw new Error('It took too long.');
         return { stored: ids.map((id) => ({ ...w.docs.get(`${pack}/${id}`)!, filledIn: true })), missing: [], forms: [] };
       },
@@ -377,7 +298,7 @@ describe('the copies of what was sent', () => {
     const [spark] = w.named('Spark');
     expect(spark).not.toHaveProperty('filledIn');
     expect(Object.values(kept('world.spell'))).toEqual([
-      { at: log.worlds[WORLD.key].at, sent: spark, stored: { ...spark, filledIn: true } },
+      { at: disk.log.worlds[WORLD.key].at, sent: spark, stored: { ...spark, filledIn: true } },
     ]);
     // Not the one it refused.
     expect(reads).toEqual([[spark._id]]);
@@ -387,7 +308,7 @@ describe('the copies of what was sent', () => {
     const w = world();
     const out = await sendTicked(req([idOf('Spark')]), w.io);
     expect(out.warnings).toEqual([]);
-    expect(Object.values(kept('world.spell'))).toEqual([{ at: log.worlds[WORLD.key].at, sent: w.named('Spark')[0] }]);
+    expect(Object.values(kept('world.spell'))).toEqual([{ at: disk.log.worlds[WORLD.key].at, sent: w.named('Spark')[0] }]);
   });
 
   it("a read that fails partway leaves out only what it didn't get, and says nothing", async () => {
@@ -418,7 +339,7 @@ describe('the copies of what was sent', () => {
     expect(Object.values(kept('world.spell')).every((c) => c.at >= at && c.stored)).toBe(true);
     // Unlogged, what went is still kept: the older copy isn't what Foundry has now.
     (w.file.brew.spell as Obj[])[0].entries = ['Another text.'];
-    noLog = true;
+    disk.noLog = true;
     await sendTicked(req([idOf('Spark')]), w.io);
     expect(JSON.stringify(sentAs('world.spell', 'Spark'))).toContain('Another text.');
   });
@@ -455,10 +376,10 @@ describe('the copies of what was sent', () => {
   it('keeps them a slice at a time, and only the first one empties', async () => {
     const w = world();
     await sendTicked(req('all'), w.io);
-    saves = [];
+    disk.saves = [];
     // Each document is over this size, so is a slice of its own.
     await sendTicked(req('all', { clear: true, copySlice: 1 }), w.io);
-    expect(saves.filter((u) => u.pack === 'world.spell').map((u) => [Object.keys(u.docs).length, !!u.emptied])).toEqual([
+    expect(disk.saves.filter((u) => u.pack === 'world.spell').map((u) => [Object.keys(u.docs).length, !!u.emptied])).toEqual([
       [1, true], [1, false], [1, false], [1, false],
     ]);
     expect(Object.keys(kept('world.spell'))).toHaveLength(4);
@@ -468,7 +389,7 @@ describe('the copies of what was sent', () => {
     const w = world();
     await sendTicked(req([idOf('Spark')]), w.io);
     (w.file.brew.spell as Obj[])[0].entries = ['Another text.'];
-    failing = [true];
+    disk.failing = [true];
     await sendTicked(req([idOf('Spark')]), w.io);
     expect(kept('world.spell')).toEqual({});
   });
@@ -481,7 +402,7 @@ describe('the copies of what was sent', () => {
     expect(old).toEqual(['Spark', 'Gust', 'Echo']);
     for (const s of w.file.brew.spell as Obj[]) s.entries = ['Another text.'];
     // The second slice of three: the first is kept, the third is never tried.
-    failing = [false, true];
+    disk.failing = [false, true];
     const out = await sendTicked(req(ticked, { copySlice: 1 }), w.io);
     expect(out.warnings).toEqual([UNKEPT]);
     expect(Object.values(kept('world.spell')).map((c) => c.sent.name)).toEqual(['Spark']);
@@ -492,7 +413,7 @@ describe('the copies of what was sent', () => {
     const w = world();
     await sendTicked(req('all'), w.io);
     // The spells' first save.
-    failing = [true];
+    disk.failing = [true];
     const out = await sendTicked(req('all', { clear: true }), w.io);
     expect(out.warnings).toEqual([UNKEPT]);
     expect(kept('world.spell')).toEqual({});
@@ -504,7 +425,7 @@ describe('the copies of what was sent', () => {
     ['the whole book', 'all' as const],
   ])("copies that can't be saved are a warning, and the entry still reads sent: %s", async (_what, ticked) => {
     const w = world();
-    noCopies = true;
+    disk.noCopies = true;
     const out = await sendTicked(req(ticked), w.io);
     expect(out.warnings).toEqual([UNKEPT]);
     expect(await stands(idOf('Spark'))).toBe('sent');
@@ -602,8 +523,8 @@ describe('what a world has', () => {
       const { count } = packs.find((x) => x.collection === p)!;
       return { total: count, rows: Array.from({ length: Math.min(limit, count - offset) }, (_, i) => ({ uuid: `Compendium.${p}.Item.${offset + i}` })) };
     });
-    log = withSent(log, { world: 'w', name: 'W', at: 'now', packs: {}, rows: { x: { at: 'now', hash: 'h', docs: ['Compendium.test-book.creatures.Actor.0'] } } });
-    const got = await readPresent('c', log.worlds.w);
+    disk.log = withSent(disk.log, { world: 'w', name: 'W', at: 'now', packs: {}, rows: { x: { at: 'now', hash: 'h', docs: ['Compendium.test-book.creatures.Actor.0'] } } });
+    const got = await readPresent('c', disk.log.worlds.w);
     expect(got.uuids.size).toBe(2301);
     expect(got.uuids.has('Compendium.world.spells.Item.2299')).toBe(true);
     expect(got.ids.has('2299')).toBe(true);
