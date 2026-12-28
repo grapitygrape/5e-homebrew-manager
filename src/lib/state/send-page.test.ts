@@ -762,3 +762,167 @@ describe('asking a failed answer again', () => {
     expect(disk.calls).toHaveLength(before.length + 1);
   });
 });
+
+describe('one entry at a time', () => {
+  const WARD = { ...SPARK, name: 'Wax Ward', entries: ['The target takes {@damage 1d4} cold damage.'] };
+  const KEEP = { verdict: 'keep', why: 'Right as it is.' };
+  const client = { clientId: 'c1', world: 'Greyhollow', worldId: 'greyhollow', origin: 'http://localhost:30000' } as BridgeClientInfo;
+  const spells = () => {
+    disk.brew.spell = [SPARK, WARD];
+    answers['Tallow Spark'] = KEEP;
+    answers['Wax Ward'] = KEEP;
+  };
+  const recordOf = (page: Page, name: string) => (disk.state as IntakeState).records[rowOf(page, name).records[0]];
+
+  it('prepares one entry and leaves the ticks', async () => {
+    spells();
+    const page = await reopened();
+    tick(page, ['Tallow Spark']);
+    await page.prepareOnly(rowOf(page, 'Wax Ward'));
+    expect(page.problem).toBe('');
+    expect(asked).toEqual(['Wax Ward', 'read']);
+    expect(status()).toEqual({ 'Wax Ward': 'kept' });
+    expect((disk.log as SendLog).ticked).toEqual([rowOf(page, 'Tallow Spark').id]);
+    expect(page.tickedRows.map((r) => r.name)).toEqual(['Tallow Spark']);
+    expect(page.step).toBe(0);
+  });
+
+  it('prepares again as the first time', async () => {
+    spells();
+    const page = await reopened();
+    const ward = rowOf(page, 'Wax Ward');
+    await page.prepareOnly(ward);
+    asked = [];
+    await page.prepareOnly(ward);
+    expect(asked).toEqual([]);
+    await page.prepareOnly(ward, { again: true });
+    expect(asked).toEqual(['Wax Ward', 'read']);
+    expect(status()).toEqual({ 'Wax Ward': 'kept' });
+  });
+
+  it('leaves a waiting request of a ticked entry alone', async () => {
+    spells();
+    refused = ['Tallow Spark'];
+    const page = await reopened();
+    tick(page, ['Tallow Spark']);
+    await page.start();
+    expect(page.waiting).toHaveLength(1);
+    refused = [];
+    asked = [];
+    await page.prepareOnly(rowOf(page, 'Fenwalker Boots'));
+    expect(asked).toEqual(['Fenwalker Boots', 'read']);
+    expect(status()['Tallow Spark']).toBe('sent');
+    // The run is over, so the ticks count again.
+    expect(page.waiting.flatMap((c) => c.records.map((r) => r.key.name))).toEqual(['Tallow Spark']);
+  });
+
+  it('leaves what the second read has not seen of other entries for later', async () => {
+    spells();
+    const page = await reopened();
+    tick(page, ['Tallow Spark']);
+    await page.start();
+    disk.overlay = emptyOverlay();
+    answers['Tallow Spark'] = answers['Cinderwax Candle'];
+    Object.assign(recordOf(page, 'Tallow Spark'), { status: 'proposed', second: undefined });
+    const again = await reopened();
+    asked = [];
+    await again.prepareOnly(rowOf(again, 'Wax Ward'));
+    expect(asked).toEqual(['Wax Ward', 'read']);
+    expect(recordOf(again, 'Tallow Spark').second).toBeUndefined();
+  });
+
+  it('takes an ask again made while it prepares another into the same run', async () => {
+    spells();
+    const page = await reopened();
+    const [boots, ward] = ['Fenwalker Boots', 'Wax Ward'].map((n) => rowOf(page, n));
+    await page.prepareOnly(boots);
+    asked = [];
+    const run = page.prepareOnly(ward);
+    await page.askAgain(boots.records[0], 'Again');
+    // Asked by the run under way, not by one of its own.
+    await run;
+    expect(asked.filter((a) => a === 'Fenwalker Boots')).toHaveLength(1);
+  });
+
+  it("tells a row's parts, and its open request also when it isn't ticked", async () => {
+    disk.brew.race = [{ name: 'Waxborn', source: 'TTR', size: ['M'], speed: 30, entries: [{ type: 'entries', name: 'Slow Melt', entries: ['You have resistance to cold damage.'] }] }];
+    const agent = new AgentPick({
+      agent: async () => null,
+      setAgent: async () => undefined,
+      options: async () => [],
+      ask: async () => ({ text: '', stopReason: 'end_turn' }),
+      stop: async () => undefined,
+      end: async () => undefined,
+    });
+    await agent.load();
+    const page = new SendPage('Tallow.json', { files: getIntakeFiles as () => Promise<IntakeFiles>, context: (f) => readIntakeContext(f) }, agent);
+    await page.open();
+    const boots = rowOf(page, 'Fenwalker Boots');
+    tick(page, ['Cinderwax Candle']);
+    expect(page.partsOf(boots).map((p) => [p.name, p.stand])).toEqual([['Fenwalker Boots', 'new']]);
+    await page.prepareOnly(boots);
+    expect(page.waitingOf(boots)).toHaveLength(1);
+    expect(page.waitingOf(rowOf(page, 'Cinderwax Candle'))).toEqual([]);
+
+    // A paste for an entry that isn't ticked leaves the step where it is.
+    const [call] = page.waitingOf(boots);
+    const reply = fenced({ records: [{ key: { prop: 'item', name: 'Fenwalker Boots', source: 'TTR' }, ...(answers['Fenwalker Boots'] as object) }] });
+    page.step = 0;
+    tick(page, ['Cinderwax Candle'], false);
+    await page.savePaste(call.id, reply);
+    expect(page.problem).toBe('');
+    expect(page.waitingOf(boots)).toEqual([]);
+    expect(page.step).toBe(0);
+    expect(page.partsOf(boots)).toMatchObject([{ id: boots.records[0], stand: 'ready' }]);
+    expect(page.partsOf(boots)[0].parts).toContainEqual({ label: 'Fenwalker', value: 'Resistance to poison, always on' });
+  });
+
+  it('says why a part needs a look', async () => {
+    verdicts['Fenwalker Boots'] = { verdict: 'wrong', why: 'It gives acid resistance.' };
+    const page = await reopened();
+    const boots = rowOf(page, 'Fenwalker Boots');
+    await page.prepareOnly(boots);
+    expect(page.partsOf(boots)).toMatchObject([{ stand: 'look', why: 'It gives acid resistance.' }]);
+  });
+
+  it('lists the parts of a species in the order of its row', async () => {
+    disk.brew.race = [{ name: 'Waxborn', source: 'TTR', size: ['M'], speed: 30, entries: [{ type: 'entries', name: 'Slow Melt', entries: ['You have resistance to cold damage.'] }] }];
+    const page = await reopened();
+    const row = rowOf(page, 'Waxborn');
+    expect(row.records.length).toBeGreaterThan(1);
+    expect(page.partsOf(row).map((p) => p.id)).toEqual(row.records);
+    expect(page.partsOf(row).map((p) => p.name)).toEqual(['Waxborn', 'Slow Melt']);
+  });
+
+  it('sends one entry and leaves the ticks', async () => {
+    const page = await reopened();
+    tick(page, ['Fenwalker Boots', 'Cinderwax Candle']);
+    await page.start();
+    tick(page, ['Cinderwax Candle'], false);
+    page.step = 2;
+    present = { uuids: new Set(), ids: new Set(), packs: new Set() };
+    const boots = rowOf(page, 'Fenwalker Boots');
+    expect(page.lineOf(boots)).toBeUndefined();
+    const line = { at: '2026-12-27T10:00:00Z', hash: 'h', docs: ['Compendium.world.items.Item.aaaaaaaaaaaaaaaa'] };
+    disk.log = withSent(disk.log as SendLog, { world: 'greyhollow|http://localhost:30000', name: 'Greyhollow', at: line.at, packs: {}, rows: { [boots.id]: line } });
+    await page.sendOnly(boots, client, { folderName: 'Tallow' });
+    expect(sends[0]).toMatchObject({ file: 'Tallow.json', clientId: 'c1', clear: false, folderName: 'Tallow', world: { key: 'greyhollow|http://localhost:30000', name: 'Greyhollow' } });
+    expect(sends[0].ticked).toEqual(new Set([boots.id]));
+    // The journal is replaced whole, so it has every entry's steps, ticked or not.
+    expect(sends[0].manualSteps).toEqual(page.manual);
+    expect(sends[0].manualSteps?.map((m) => m.name)).toEqual(['Cinderwax Candle']);
+    expect([page.tickedRows.map((r) => r.name), page.step]).toEqual([['Fenwalker Boots'], 2]);
+    await vi.waitFor(() => expect(page.lineOf(boots)).toEqual(line));
+  });
+
+  it('lists what one entry links to that stays behind, ticked or not', async () => {
+    (disk.brew.item as unknown[])[0] = item('Fenwalker Boots', 'They smell of a {@item Cinderwax Candle|TTR}.');
+    const page = await reopened();
+    const boots = rowOf(page, 'Fenwalker Boots');
+    expect(page.linksOutOf(boots).map((l) => [l.row.name, l.from])).toEqual([['Cinderwax Candle', ['Fenwalker Boots']]]);
+    // Sent by itself, the candle stays behind even when both are ticked.
+    page.tickAll(true);
+    expect(page.linksOutOf(boots)).toHaveLength(1);
+    expect(page.linksOutOf(rowOf(page, 'Cinderwax Candle'))).toEqual([]);
+  });
+});

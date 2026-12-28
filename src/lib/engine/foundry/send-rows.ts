@@ -16,6 +16,10 @@
  *   deck's cards, an item another entry brings) is in no row: it goes when
  *   something that goes links to it.
  *
+ * WHICH ROW AN OBJECT OF THE FILE IS IN
+ *   `rowAt`, for what is under the editor's cursor: a feature or a side-data
+ *   entry stands for the whole row.
+ *
  * REUSE NOTES
  *   - Pure. `packs` is a trial build: the whole book, no world, and a made-up
  *     id for each compendium, without which links in the text are plain text.
@@ -26,7 +30,7 @@
  */
 import { isObj, type Obj } from '../../util.ts';
 import { plainTables } from '../json-renderer/foundry/index.ts';
-import { SIDE_ARRAY, type IntakeFamily } from '../intake/families.ts';
+import { CREATURE_PARTS, SIDE_ARRAY, sourceOf, type IntakeFamily } from '../intake/families.ts';
 import { appliedHash, sameRecord, type IntakeOverlay } from '../intake/overlay.ts';
 import { recordKeyId, valueHash, type IntakeRecordKey } from '../intake/state.ts';
 
@@ -295,6 +299,43 @@ export function sendRows(brew: Obj, families: IntakeFamily[], packs: BuiltPack[]
       };
     })
     .sort((a, b) => order.indexOf(a.group) - order.indexOf(b.group));
+}
+
+/** What names a record besides its prop, name and source (`IntakeRecordKey`), by prop. */
+const NAMED_BY: Readonly<Record<string, readonly (keyof IntakeRecordKey)[]>> = {
+  classFeature: ['className', 'classSource', 'level'],
+  subclass: ['className', 'classSource'],
+  subclassFeature: ['className', 'classSource', 'level', 'subclassShortName', 'subclassSource'],
+  raceFeature: ['raceName', 'raceSource'],
+  backgroundFeature: ['backgroundName', 'backgroundSource'],
+  ...Object.fromEntries(CREATURE_PARTS.map((p) => [p, ['monsterName', 'monsterSource']])),
+};
+
+/** The record prop each side-data array is for. */
+const SIDE_OF: Readonly<Record<string, string>> = Object.fromEntries(Object.entries(SIDE_ARRAY).map(([prop, array]) => [array, prop]));
+
+/** The entry that holds a top-level object of the file; none when it goes nowhere. */
+export function rowAt(rows: SendRow[], prop: string, entity: Obj): SendRow | undefined {
+  const key = { prop, name: String(entity.name ?? ''), source: sourceOf(entity), ...Object.fromEntries((NAMED_BY[prop] ?? []).map((f) => [f, entity[f]])) };
+  const id = recordKeyId(key as IntakeRecordKey);
+  const held = rows.find((r) => r.records.includes(id));
+  if (held) return held;
+  const own = rows.find(
+    (r) =>
+      r.prop === prop &&
+      r.entity &&
+      low(entity.name) === low(r.entity.name) &&
+      low(sourceOf(entity)) === low(sourceOf(r.entity)) &&
+      (prop !== 'subclass' || (low(r.entity.className) === low(entity.className) && low(r.entity.classSource) === low(entity.classSource))),
+  );
+  if (own) return own;
+  const byId = (rowId: string) => rows.find((r) => r.id === rowId);
+  if (prop === 'card') return byId(`deck:${low(entity.set)}|${low(entity.source)}`);
+  if (SIDE_OF[prop]) return rowAt(rows, SIDE_OF[prop], entity);
+  if (prop === 'bookData' || prop === 'adventureData') return byId(`${prop.slice(0, -'Data'.length)}:${low(entity.id)}`);
+  if (['condition', 'disease', 'status', 'variantrule'].includes(prop) || (prop === 'table' && plainTables(() => [entity]).length))
+    return byId(`rule:${prop}`);
+  return undefined;
 }
 
 /** A build's documents by `docKey`, and which go along with others: those in no row that they link to, and so on. */

@@ -4,7 +4,7 @@
  * of document that names no entry of its own. Built with the real exporter.
  */
 import { describe, expect, it } from 'vitest';
-import { docKey, goingDocuments, missingLinks, sendRows, versionHash, type SendRow } from '../foundry/send-rows.ts';
+import { docKey, goingDocuments, missingLinks, rowAt, sendRows, versionHash, type SendRow } from '../foundry/send-rows.ts';
 import { brewFamilies } from '../intake/families.ts';
 import { emptyOverlay, type IntakeOverlay } from '../intake/overlay.ts';
 import { brewRules, brewSource, exportForFoundry, FOUNDRY_TYPES } from '../json-renderer/foundry/index.ts';
@@ -193,5 +193,52 @@ describe('links to what stays behind', () => {
   it('names the entry a ticked one links to, until the world has it', () => {
     expect(left(() => [])).toEqual([['Tallow Spark', ['Chandler']]]);
     expect(left((rows) => [named(rows, 'Tallow Spark').docs[0].split('|')[1]])).toEqual([]);
+  });
+});
+
+describe('the row that holds an object of the file', () => {
+  const rows = rowsOf(BREW);
+  const at = (prop: string, entity: Obj, among = rows) => rowAt(among, prop, entity)?.name;
+  const first = (prop: string) => (BREW[prop] as Obj[])[0];
+
+  it("is the one whose records have it: a feature stands for its class or subclass", () => {
+    expect(at('classFeature', first('classFeature'))).toBe('Chandler');
+    expect(at('subclassFeature', first('subclassFeature'))).toBe('Guild of Soot (Chandler)');
+    expect(at('race', first('race'))).toBe('Beeswax Waxborn');
+    expect(at('spell', first('spell'))).toBe('Tallow Spark');
+    expect(at('class', first('class'))).toBe('Chandler');
+  });
+
+  it('is else the one that is the object itself, a subclass only of its own class', () => {
+    // As a row is when nothing of it is translated.
+    const bare = rows.map((r) => ({ ...r, records: [] }));
+    expect(at('monster', first('monster'), bare)).toBe('Candle Wight');
+    expect(at('table', first('table'), bare)).toBe('Road Hazards');
+    expect(at('subclass', first('subclass'), bare)).toBe('Guild of Soot (Chandler)');
+    expect(at('subclass', { ...first('subclass'), className: 'Tanner' }, bare)).toBeUndefined();
+  });
+
+  it("is a card's deck, and a side entry's record", () => {
+    expect(at('card', first('card'))).toBe('Soot Deck');
+    expect(at('foundrySpell', { name: 'Grave Bloom', source: S })).toBe('Grave Bloom');
+    const flame = { name: 'Second Flame', source: S, className: 'Chandler', classSource: S, level: 2 };
+    expect(at('foundryClassFeature', flame)).toBe('Chandler');
+  });
+
+  it("is a book's by its id, and the one of its kind for a rule or a table without dice", () => {
+    expect(at('bookData', first('bookData'))).toBe('The Tallow Road');
+    expect(at('condition', (BREW.condition as Obj[])[1])).toBe('Conditions');
+    const prices = { name: 'Candle Prices', source: S, colLabels: ['Candle', 'Price'], rows: [['Tallow', '1 cp']] };
+    const brew = { ...copy(), table: [prices] };
+    expect(at('table', prices, rowsOf(brew))).toBe('Tables without dice');
+  });
+
+  it('is none for what goes nowhere', () => {
+    expect(at('_meta', BREW._meta as Obj)).toBeUndefined();
+    expect(at('spell', { name: 'Unwritten', source: S })).toBeUndefined();
+    expect(at('foundrySpell', { name: 'Unwritten', source: S })).toBeUndefined();
+    // A rolled table with no row isn't one of those nobody rolls on.
+    const brew = { ...copy(), table: [{ name: 'Candle Prices', source: S, colLabels: ['Candle'], rows: [['Tallow']] }] };
+    expect(at('table', first('table'), rowsOf(brew))).toBeUndefined();
   });
 });

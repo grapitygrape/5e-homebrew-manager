@@ -388,18 +388,19 @@ export interface SecondReadOutcome {
  * The second read (engine/intake/second-read.ts): a fresh session compares each
  * new answer's finished document with its text. One called wrong is noted to be
  * asked again, once; the next plan asks. A record is read once per answer.
- * `accepted`: also read these, accepted without a second read.
+ * `accepted`: also read these, accepted without a second read. `wants`: leave a record for later.
  */
 export async function secondReadRun(
   file: string,
   steps: SecondReadSteps,
-  opts: { ctx?: IntakeContext; io?: IntakeIo; accepted?: ReadonlySet<string> } = {},
+  opts: { ctx?: IntakeContext; io?: IntakeIo; accepted?: ReadonlySet<string>; wants?: (id: string) => boolean } = {},
 ): Promise<SecondReadOutcome> {
   const io = opts.io ?? apiIntakeIo;
   const out: SecondReadOutcome = { read: 0, again: 0, wrong: 0, errors: [] };
   const files = await io.files(file);
-  if (!unreadItems(files, opts.accepted).length) return out;
-  const records = unreadDocuments(opts.ctx ?? (await readIntakeContext(file, io)), files, opts.accepted);
+  const wants = opts.wants ?? (() => true);
+  if (!unreadItems(files, opts.accepted).some((i) => wants(i.id))) return out;
+  const records = unreadDocuments(opts.ctx ?? (await readIntakeContext(file, io)), files, opts.accepted).filter((r) => wants(r.id));
   const batches = secondReadBatches(records);
   let done = 0;
   // Each batch's verdicts are saved one after another: a save rewrites the state.

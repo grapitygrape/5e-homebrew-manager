@@ -9,6 +9,11 @@
  *   the log of what went to each world (engine/foundry/send-log.ts), which
  *   says how each entry stands in the one open now.
  *
+ * ONE ENTRY
+ *   `prepareOnly` and `sendOnly` do the same for one entry, ticked or not,
+ *   and leave the ticks and the step as they are. While it is prepared, only
+ *   its records count (`#only`).
+ *
  * FLOW
  *   `start` writes the requests and the picked agent answers them, a few at a
  *   time. Then a fresh session reads each finished document against its text
@@ -56,7 +61,7 @@ import {
   type ReviewItem,
   type StagedDecision,
 } from '#lib/engine/intake/index.ts';
-import { emptySendLog, inWorld, lastWorld, type InWorld, type Present, type SendLog, type WorldLog } from '#lib/engine/foundry/send-log.ts';
+import { emptySendLog, inWorld, lastWorld, type InWorld, type Present, type SendLog, type SentLine, type WorldLog } from '#lib/engine/foundry/send-log.ts';
 import { leftOutOf } from '#lib/engine/foundry/left-out.ts';
 import { SEND_GROUPS, versionHash, type SendGroup, type SendRow } from '#lib/engine/foundry/send-rows.ts';
 import type { BridgeClientInfo } from '#lib/engine/foundry/types.ts';
@@ -101,6 +106,15 @@ export interface SendEntry {
   stand: EntryStand;
   why: string;
   item: ReviewItem;
+}
+
+/** One record of an entry: how it stands, and what a player gets from it. */
+export interface RowPart {
+  id: string;
+  name: string;
+  stand: Prepared;
+  why: string;
+  parts: PlainPart[];
 }
 
 /** How far a kind's ticked entries are, while a run goes on. */
@@ -202,6 +216,8 @@ export class SendPage {
   #opened = false;
   /** Entries the creator asked for again on this page: asked even when unticked since. */
   #askedAgain = $state.raw<ReadonlySet<string>>(new Set());
+  /** The records of the one entry being prepared; null otherwise. */
+  #only = $state.raw<ReadonlySet<string> | null>(null);
   #book = $state.raw<SendBook | null>(null);
   #ticked = $state.raw<ReadonlySet<string>>(new Set());
   #saving: Promise<void> = Promise.resolve();
@@ -252,16 +268,17 @@ export class SendPage {
     new Set([...this.tickedRows.flatMap((r) => r.records), ...(this.allTicked ? (this.entries ?? []).map((e) => e.id) : [])]),
   );
   /** Whether a record is the creator's concern now. */
-  #counts = (id: string): boolean => this.#wanted.has(id) || this.#askedAgain.has(id);
+  #counts = (id: string): boolean => (this.#only ? this.#only.has(id) : this.#wanted.has(id) || this.#askedAgain.has(id));
+
+  /** The open requests that hold a record `wants` names. */
+  #requests(wants: (id: string) => boolean): IntakeCallMeta[] {
+    return (this.review?.waiting ?? []).filter((c) =>
+      c.records.some((r) => this.files?.state.records[r.id]?.call === c.id && [r.id, ...(r.twins ?? []).map((t) => t.id)].some(wants)),
+    );
+  }
 
   /** The requests to answer: those that hold something ticked, or asked again. */
-  waiting = $derived<IntakeCallMeta[]>(
-    (this.review?.waiting ?? []).filter((c) =>
-      c.records.some(
-        (r) => this.files?.state.records[r.id]?.call === c.id && [r.id, ...(r.twins ?? []).map((t) => t.id)].some(this.#counts),
-      ),
-    ),
-  );
+  waiting = $derived<IntakeCallMeta[]>(this.#requests(this.#counts));
 
   /** Every answered entry of the book. */
   #answers = $derived.by<SendEntry[]>(() => {
@@ -341,11 +358,7 @@ export class SendPage {
   present = $derived(this.#present);
 
   /** The entries ticked ones link to that neither go nor are in the world. */
-  linksOut = $derived.by(() => {
-    if (!this.#book || !this.files) return [];
-    const logged = Object.values(this.#worldLog?.rows ?? {}).flatMap((l) => l.docs.map((d) => d.slice(d.lastIndexOf('.') + 1)));
-    return linksLeftOut(this.#book, this.files.overlay, this.#tickedIds, this.#present?.ids ?? new Set(logged));
-  });
+  linksOut = $derived.by(() => this.#linksFrom(this.#tickedIds));
   /** The compendia the ticked entries go to. */
   compendia = $derived.by(() => (this.#book && this.files ? compendiaFor(this.#book, this.files.overlay, this.#tickedIds) : []));
   #tickedIds = $derived(new Set(this.tickedRows.map((r) => r.id)));
@@ -384,6 +397,41 @@ export class SendPage {
   parts(id: string): PlainPart[] {
     const doc = this.#docs.get(id);
     return doc ? plainParts(doc) : [];
+  }
+
+  #linksFrom(ids: ReadonlySet<string>): { row: SendRow; from: string[] }[] {
+    if (!this.#book || !this.files) return [];
+    const logged = Object.values(this.#worldLog?.rows ?? {}).flatMap((l) => l.docs.map((d) => d.slice(d.lastIndexOf('.') + 1)));
+    return linksLeftOut(this.#book, this.files.overlay, ids, this.#present?.ids ?? new Set(logged));
+  }
+
+  // ---- one entry ----
+
+  /** Its records, in the row's order. */
+  partsOf(row: SendRow): RowPart[] {
+    return row.records.flatMap((id) => {
+      const entry = this.entries?.find((e) => e.id === id);
+      const stand = this.#stands.get(id);
+      if (!entry || !stand) return [];
+      // An answer to another text says nothing about this one.
+      const why = entry.is === 'same' ? (this.#answers.find((e) => e.id === id)?.why ?? '') : '';
+      return [{ id, name: entry.name, stand, why, parts: this.parts(id) }];
+    });
+  }
+
+  /** Its open requests, to answer by hand. */
+  waitingOf(row: SendRow): IntakeCallMeta[] {
+    return this.#requests((id) => row.records.includes(id));
+  }
+
+  /** How it last went to the chosen world. */
+  lineOf(row: SendRow): SentLine | undefined {
+    return this.#worldLog?.rows[row.id];
+  }
+
+  /** What it links to that stays behind when it goes by itself. */
+  linksOutOf(row: SendRow): { row: SendRow; from: string[] }[] {
+    return this.#linksFrom(new Set([row.id]));
   }
 
   // ---- picking ----
@@ -532,17 +580,31 @@ export class SendPage {
       await this.#translate();
     });
 
-  async #translate(readAccepted = false): Promise<void> {
+  /** `start` for one entry; `again`: as if for the first time. */
+  prepareOnly(row: SendRow, { again = false }: { again?: boolean } = {}): Promise<void> {
+    return this.#run(async () => {
+      this.#only = new Set(row.records);
+      // So a request answered by hand later still counts.
+      this.#askedAgain = new Set([...this.#askedAgain, ...row.records]);
+      if (again) {
+        await this.#alone(() => startOver(this.file, this.#only!));
+        this.#saved(false);
+      }
+      await this.#translate(false, false);
+    });
+  }
+
+  async #translate(readAccepted = false, move = true): Promise<void> {
     this.phase = 'reading-file';
     const ctx = await this.#context(true);
     await this.#alone(async () => {
       // Answers kept when the app closed before they were checked.
       await checkIntakeReplies(this.file, { ctx });
-      await planIntakeRun(this.file, { ctx, only: new Set([...this.#wanted, ...this.#askedAgain]) });
+      await planIntakeRun(this.file, { ctx, only: this.#only ?? new Set([...this.#wanted, ...this.#askedAgain]) });
     });
     await this.load();
     this.#look(ctx);
-    await this.#work(ctx, true, readAccepted);
+    await this.#work(ctx, move, readAccepted);
   }
 
   /**
@@ -649,7 +711,7 @@ export class SendPage {
         alone: this.#alone,
         onProgress: (done, total) => (this.secondRead = total ? { done, total } : null),
       },
-      { ctx, ...(readAccepted && { accepted: this.#unread }) },
+      { ctx, ...(readAccepted && { accepted: this.#unread }), ...(this.#only && { wants: this.#counts }) },
     );
     this.secondRead = null;
     if (out.read) this.#saved(false);
@@ -685,6 +747,7 @@ export class SendPage {
       this.problem = errorText(e);
       await this.load();
     } finally {
+      this.#only = null;
       this.phase = '';
       this.stopping = false;
       this.asking = {};
@@ -745,8 +808,12 @@ export class SendPage {
       const { [call]: _kept, ...rest } = this.pasteError;
       this.pasteError = rest;
       this.note = '';
+      // A request with nothing ticked in it is one entry's own, and leaves the step alone.
+      const ticked = this.files?.calls
+        .find((c) => c.id === call)
+        ?.records.some((r) => [r.id, ...(r.twins ?? []).map((t) => t.id)].some((id) => this.#wanted.has(id)));
       await this.#check(ctx, call);
-      await this.#work(ctx, true);
+      await this.#work(ctx, !!ticked);
     });
 
   // ---- looking over ----
@@ -783,6 +850,8 @@ export class SendPage {
   /** Ask for one again with what to change; the agent starts on it while the creator goes on. */
   async askAgain(id: string, note: string): Promise<void> {
     this.#askedAgain = new Set([...this.#askedAgain, id]);
+    // Also into the run that is preparing another entry.
+    if (this.#only) this.#only = new Set([...this.#only, id]);
     await this.#decide(id, { decision: 'redo', note });
     // A run under way picks it up when it gets there.
     if (this.busy) return;
@@ -803,7 +872,14 @@ export class SendPage {
     });
 
   /** Send the ticked entries to a world. How they stand there is read after it, also when it stopped halfway. */
-  send = async (to: BridgeClientInfo, options: SendOptions = {}): Promise<ExportOutcome> => {
+  send = (to: BridgeClientInfo, options: SendOptions = {}): Promise<ExportOutcome> => this.#send(to, options);
+
+  /** `send` for one entry, ticked or not. */
+  sendOnly(row: SendRow, to: BridgeClientInfo, options: SendOptions = {}): Promise<ExportOutcome> {
+    return this.#send(to, options, row.id);
+  }
+
+  async #send(to: BridgeClientInfo, options: SendOptions, only?: string): Promise<ExportOutcome> {
     await this.settle();
     try {
       return await this.#io.send({
@@ -811,7 +887,7 @@ export class SendPage {
         ...options,
         file: this.file,
         clientId: to.clientId,
-        ticked: this.allTicked ? 'all' : this.#tickedIds,
+        ticked: only !== undefined ? new Set([only]) : this.allTicked ? 'all' : this.#tickedIds,
         world: { key: worldKey(to), name: to.world },
         // A module holds the book; what a GM does by hand is this world's.
         ...(!options.module && { manualSteps: this.manual }),
@@ -819,7 +895,7 @@ export class SendPage {
     } finally {
       void this.checkWorld(to);
     }
-  };
+  }
 
   /** The book went to a world: one built here notes it on its run, for Build New Source and the Dashboard. */
   async sent(world: string): Promise<void> {
