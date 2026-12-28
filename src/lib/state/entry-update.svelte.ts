@@ -143,15 +143,33 @@ export class EntryUpdate {
     return !!line && inModule(line);
   }
 
+  /** Text that's new, changed or needs a look. */
+  get #hasTodo(): boolean {
+    const { page, row } = this.#tab;
+    return !!page && !!row && TODO.has(page.prepared(row));
+  }
+
+  /** It has some beside what was prepared: comparing now would list activities that Prepare brings back. */
+  get #isHalfPrepared(): boolean {
+    const { page, row } = this.#tab;
+    return this.#hasTodo && page!.hasPrepared(row!);
+  }
+
   /**
-   * It has text that's new, changed or needs a look, beside what was prepared:
-   * an update would take the activities of that text away. With nothing prepared
-   * it's compared as text, as it was sent.
+   * An update would take away activities or effects it was sent with, as its
+   * text isn't prepared. With nothing prepared only a comparison tells: what was
+   * is dropped when no answer passes. One sent as text has none to lose.
    */
   get needsPreparing(): boolean {
-    const { page, row } = this.#tab;
+    if (this.#isHalfPrepared) return true;
     return (
-      !!page && !!row && TODO.has(page.prepared(row)) && page.hasPrepared(row)
+      this.#hasTodo &&
+      !!this.#current?.comparison?.differences.some(
+        ({ file, under, part }) =>
+          file === null &&
+          (under === 'file' || under === 'both') &&
+          ['activities', 'effects'].includes(part.at(-1)?.kind ?? ''),
+      )
     );
   }
 
@@ -215,7 +233,7 @@ export class EntryUpdate {
     if (!q || page!.sending !== null || page!.phase === 'reading-file')
       return '';
     // What a send loses is there to see before the new text is prepared.
-    if (this.needsPreparing && !sendCompares) return '';
+    if (this.#isHalfPrepared && !sendCompares) return '';
     return this.#isOutdated ? `${q.id}\nagain` : q.id;
   }
 
