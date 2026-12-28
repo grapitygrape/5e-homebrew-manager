@@ -3,14 +3,8 @@
  * document and Foundry's, who changed it, and a document with only the picked
  * differences taken. The file is compared with what was last sent and Foundry
  * with what it stored then, never one with the other, as a write changes a
- * little itself. A difference is one thing a person would name (doc-units.ts).
- *
- * WHAT ISN'T COMPARED
- *   At any depth: a part's own id, sort order, permissions, folder, version
- *   stamps (the exporter's in our own flag too) and other modules' flags. None
- *   of them is written over either. Text is compared as Foundry's server would
- *   tidy it (html-tidy.ts), and an id in a list only when it's a part's (a
- *   summon profile's is made from its activity's).
+ * little itself. A difference is one thing a person would name (doc-units.ts);
+ * doc-values.ts says what isn't compared, and works out the values shown.
  *
  * WHOSE A PART IS
  *   Foundry never changes a part's id, so once something was sent, only the id
@@ -38,17 +32,17 @@ import {
   type DocPart,
   type PartKind,
 } from './doc-parts.ts';
+import { isProse, partNames, shownPart, unitOf, valueAt } from './doc-units.ts';
 import {
-  fieldsOf,
-  hasWords,
-  isProse,
-  partNames,
-  shownPart,
-  shownUnit,
-  unitOf,
-  valueAt,
-} from './doc-units.ts';
-import { sourcesIn, tidyHtml } from './html-tidy.ts';
+  compared,
+  HELD,
+  HELD_PATHS,
+  plainValue,
+  putAt,
+  same,
+  valuesOf,
+  withoutParts,
+} from './doc-values.ts';
 
 export type Pick = 'foundry' | 'file';
 
@@ -91,23 +85,7 @@ export interface Difference {
   prose: boolean;
 }
 
-/** Where each kind of part is kept. */
-const HELD: Record<PartKind, string> = {
-  activities: 'system.activities',
-  effects: 'effects',
-  items: 'items',
-  advancement: 'system.advancement',
-  pages: 'pages',
-  results: 'results',
-};
-const HELD_PATHS = new Set(Object.values(HELD));
-
-const LEFT_OUT = new Set(['_stats', 'sort', 'ownership', 'folder']);
-/** Foundry's own flags, the game system's and the bridge's. */
-const BRIDGE = 'foundry-homebrew-bridge';
-const OUR_FLAGS = new Set(['core', 'dnd5e', BRIDGE]);
-
-// --- Values --------------------------------------------------------------------
+// --- Parts and paths -----------------------------------------------------------
 
 /** The ids of every part of these documents, and of their items. */
 function partIds(docs: (Obj | null | undefined)[]): Set<string> {
@@ -121,39 +99,6 @@ function partIds(docs: (Obj | null | undefined)[]): Set<string> {
   for (const doc of docs) if (doc) add(doc);
   return ids;
 }
-
-/** An object's fields that are compared. `field`: the one it's in. */
-const compared = (value: Obj, field: string, ids: ReadonlySet<string>) =>
-  Object.entries(value).filter(([k, v]) => {
-    if (field === 'flags') return OUR_FLAGS.has(k);
-    // Which version of the exporter wrote it.
-    if (field === BRIDGE && k === 'exporter') return false;
-    return k === '_id' ? ids.has(String(v)) : !LEFT_OUT.has(k);
-  });
-
-/** A value to compare as text: '' for none, whichever way that's written. */
-function plainValue(
-  value: unknown,
-  ids: ReadonlySet<string>,
-  field = '',
-): string {
-  if (value === null || value === undefined || value === '') return '';
-  if (typeof value === 'string')
-    return JSON.stringify(
-      /<\/?[a-z][^>]*>/i.test(value) ? tidyHtml(value) : value,
-    );
-  if (Array.isArray(value))
-    return `[${value.map((v) => plainValue(v, ids)).join()}]`;
-  if (!isObj(value)) return String(value);
-  const said = compared(value, field, ids)
-    .map(([k, v]) => [k, plainValue(v, ids, k)])
-    .filter(([, v]) => v)
-    .map(([k, v]) => `${JSON.stringify(k)}:${v}`);
-  return said.length ? `{${said.sort().join()}}` : '';
-}
-
-const same = (a: unknown, b: unknown, ids: ReadonlySet<string>): boolean =>
-  plainValue(a, ids) === plainValue(b, ids);
 
 /**
  * The paths of the values in a part, lists whole and its own parts left out.
@@ -174,20 +119,6 @@ function pathsIn(
       .flatMap(([k, v]) => walk(v, path ? `${path}.${k}` : k, k));
   };
   return walk(data, '', '');
-}
-
-function putAt(into: Obj, path: string, value: unknown): void {
-  const keys = path.split('.');
-  const last = keys.pop()!;
-  let at = into;
-  for (const key of keys) {
-    const next = at[key];
-    if (next && typeof next === 'object') at = next as Obj;
-    else if (value === undefined) return;
-    else at = at[key] = {};
-  }
-  if (value === undefined) delete at[last];
-  else at[last] = structuredClone(value);
 }
 
 /** `into`'s field made `from`'s. */
@@ -257,139 +188,6 @@ const holdsMore = (doc: Obj | undefined, before: Obj | undefined): boolean =>
     const was = partWith(before, p);
     return !was || (p.kind === 'items' && holdsMore(p.data, was));
   });
-
-/** What's inside a value that has fields of its own, by the step to it. */
-const inside = (value: unknown, ids: ReadonlySet<string>): string[] => {
-  if (isObj(value)) return compared(value, '', ids).map(([k]) => k);
-  // A list of plain values is one value.
-  return Array.isArray(value) && value.some((v) => v && typeof v === 'object')
-    ? Object.keys(value)
-    : [];
-};
-
-/** Every field at or under `path` that differs, into lists too. */
-function differing(
-  a: Obj,
-  b: Obj,
-  path: string,
-  ids: ReadonlySet<string>,
-): string[] {
-  const [x, y] = [valueAt(a, path), valueAt(b, path)];
-  if (same(x, y, ids)) return [];
-  const steps = new Set([...inside(x, ids), ...inside(y, ids)]);
-  const mixed = [x, y].some((v) => isPlain(v) && !inside(v, ids).length);
-  if (!steps.size || mixed) return [path];
-  return [...steps].flatMap((k) => differing(a, b, `${path}.${k}`, ids));
-}
-/** A value with nothing inside, rather than none. */
-const isPlain = (v: unknown): boolean =>
-  v !== null && v !== undefined && v !== '' && typeof v !== 'object';
-
-/** `at` with one field set, into lists too; undefined takes an entry out. */
-function withValue(at: Obj, path: string, value: unknown): Obj {
-  const out = structuredClone(at);
-  const cut = path.lastIndexOf('.');
-  const list = cut < 0 ? undefined : valueAt(out, path.slice(0, cut));
-  if (value === undefined && Array.isArray(list))
-    list.splice(Number(path.slice(cut + 1)), 1);
-  else putAt(out, path, value);
-  return out;
-}
-
-/**
- * The fields that differ at or under `path` and that a unit's words don't say.
- * One is said when the words of each side that has it would change with it.
- * What holds it is looked at first: an entry the words skip is skipped whole,
- * whatever else they'd make of its fields one by one.
- */
-function unsaidIn(
-  foundry: Obj,
-  file: Obj,
-  path: string,
-  words: (at: Obj) => string,
-  ids: ReadonlySet<string>,
-): string[] {
-  const leaves = differing(foundry, file, path, ids);
-  if (!leaves.length) return [];
-  const isNone = (v: unknown) => ['', '[]'].includes(plainValue(v, ids));
-  const sides = [
-    [foundry, valueAt(file, path)],
-    [file, valueAt(foundry, path)],
-  ] as const;
-  const having = sides.filter(([at]) => !isNone(valueAt(at, path)));
-  const said = ([at, other]: (typeof sides)[number]): boolean => {
-    const own = valueAt(at, path);
-    // With nothing to swap it for, taking it away tells, or making a number
-    // another. Not so for a recovery's type: "all back" is said of one that has
-    // none too.
-    const recovery = /\brecovery\.\d+\.type$/.test(path);
-    const others = !isNone(other)
-      ? [other]
-      : [
-          undefined,
-          ...(typeof own === 'boolean' ? [!own] : []),
-          ...(recovery ? ['loseAll'] : []),
-          // The words may leave out a 0 and still say a 1.
-          ...(/^[1-9]\d*$/.test(String(own)) ? [String(Number(own) + 1)] : []),
-        ];
-    return others.some((v) => words(withValue(at, path, v)) !== words(at));
-  };
-  if (!having.length || !having.every(said)) return leaves;
-  if (leaves.length === 1 && leaves[0] === path) return [];
-  const steps = new Set(
-    sides.flatMap(([at]) => inside(valueAt(at, path), ids)),
-  );
-  return [...steps].flatMap((k) =>
-    unsaidIn(foundry, file, `${path}.${k}`, words, ids),
-  );
-}
-
-/** `data` without its parts, which no unit's words need. */
-function withoutParts(data: Obj): Obj {
-  const out = { ...data };
-  if (isObj(data.system)) out.system = { ...data.system };
-  for (const path of HELD_PATHS) putAt(out, path, undefined);
-  return out;
-}
-
-/**
- * A unit's two values. A field its words don't say is added as it is, and so
- * is every one when they'd read the same: nothing is taken that isn't said.
- */
-function valuesOf(
-  foundry: Obj,
-  file: Obj,
-  key: string,
-  paths: string[],
-  ids: ReadonlySet<string>,
-): { foundry: string | null; file: string | null } {
-  const words = (at: Obj) => shownUnit(at, key, []);
-  const [theirs, ours] = [foundry, file].map(withoutParts);
-  const alike = words(theirs) === words(ours);
-  let value: (at: Obj) => string;
-  if (!hasWords(key) || (alike && isProse(key)))
-    value = (at) => fieldsOf(at, paths, true);
-  else if (isProse(key)) {
-    // Its text leaves out where an image or a link goes.
-    const [path] = paths;
-    const sources = (at: Obj) =>
-      sourcesIn(String(valueAt(at, path) ?? '')).join(', ');
-    const moved = sources(theirs) !== sources(ours);
-    value = (at) =>
-      moved
-        ? `${words(at)}\nImages and links: ${sources(at) || 'none'}`
-        : words(at);
-  } else {
-    const unsaid = paths.flatMap((path) =>
-      alike
-        ? differing(theirs, ours, path, ids)
-        : unsaidIn(theirs, ours, path, words, ids),
-    );
-    value = (at) =>
-      [words(at), fieldsOf(at, unsaid, false)].filter(Boolean).join('; ');
-  }
-  return { foundry: value(foundry) || null, file: value(file) || null };
-}
 
 /** A new document that's a feature of something. */
 const isFeature = (doc: Obj): boolean =>
