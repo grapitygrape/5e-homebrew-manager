@@ -111,7 +111,7 @@ export type BuildBusy =
   | 'change'
   | 'accept-loss'
   | 'notes'
-  | 'remove'
+  | 'discard'
   | 'agent';
 
 /**
@@ -159,7 +159,7 @@ export const BUSY_TEXT: Record<Exclude<BuildBusy, ''>, string> = {
   change: 'Applying the change…',
   'accept-loss': 'Accepting the loss…',
   notes: 'Finding the records the converter’s notes are about…',
-  remove: 'Removing the build…',
+  discard: 'Discarding the build…',
   agent: 'Your agent is answering the requests…',
 };
 
@@ -784,38 +784,39 @@ export class BuildPage {
 
   /**
    * Take a run off the list: its folder is set aside whole, its homebrew file
-   * stays. One that started from a homebrew file leaves its answers in place. Refused while the run is at work, as its next save would bring part
-   * of the folder back. Resolves true once it is gone.
+   * stays. One that started from a homebrew file leaves its answers in place.
+   * Refused while the run is at work, as its next save would bring part of the
+   * folder back. Resolves true once it is gone.
    */
-  removeRun = async (file: string): Promise<boolean> => {
+  discardBuild = async (file: string): Promise<boolean> => {
     const { setAside } = this.io;
     if (!setAside) return false;
     const open = live.get(file);
     if (this.atWork || open?.atWork) {
-      this.banner = { tone: 'warn', text: 'This build is still working. Open it and press Stop, or wait for it to finish, then remove it.' };
+      this.banner = { tone: 'warn', text: 'This build is still working. Open it and press Stop, or wait for it to finish, then discard it.' };
       return false;
     }
     const listed = this.runs.find((r) => r.file === file);
     const written = open?.build?.landedAt ?? listed?.landedAt;
     const fromFile = open?.build?.fromFile ?? listed?.fromFile;
     const text = fromFile
-      ? `Remove the build of “${file}”? The homebrew file and its Foundry details stay.`
+      ? `Discard the build of “${file}”? The homebrew file and its Foundry details stay.`
       : written
-        ? `Remove the build of “${file}”? The homebrew file stays, but Foundry details kept only in the build are no longer used when you send or publish it.`
-        : `Remove the build of “${file}”? It hasn't written a homebrew file yet.`;
+        ? `Discard the build of “${file}”? The homebrew file stays, but Foundry details kept only in the build are no longer used when you send or publish it.`
+        : `Discard the build of “${file}”? It hasn't written a homebrew file yet.`;
     if (!confirm(fromFile ? text : `${text} The build's folder is kept in the app data, renamed.`)) return false;
-    let removed = false;
-    await this.#run('remove', async () => {
+    let gone = false;
+    await this.#run('discard', async () => {
       const kept = await discardRun(file, this.io);
-      removed = true;
+      gone = true;
       live.delete(file);
       // A page still showing the run lets go of it, so its address doesn't come back.
       if (open) open.files = null;
       if (this.file === file) this.files = null;
       await this.load();
-      this.banner = { tone: 'ok', text: `Removed the build of ${file}.${kept ? ` Its folder is now ${kept}` : ''}` };
+      this.banner = { tone: 'ok', text: `Discarded the build of ${file}.${kept ? ` Its folder is now ${kept}` : ''}` };
     });
-    return removed;
+    return gone;
   };
 
   /** The full check: replies kept, then the stage's next steps (the agent route's `check`). */

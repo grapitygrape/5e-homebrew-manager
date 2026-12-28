@@ -77,6 +77,10 @@
   const words = $derived(page.input.trim() ? page.input.trim().split(/\s+/).length : 0);
   /** Step 1 is open until the name is confirmed, unless Change opened it again. */
   const bookOpen = $derived(!page.build && (!page.detailsConfirmed || editingBook));
+  const stopLabel = $derived(page.dropping ? 'Stopping…' : page.stopping ? 'Stop now' : 'Stop');
+  const resumeLabel = $derived(
+    page.build?.agentRun === 'stopped' || !page.waiting.length ? 'Resume' : `Answer the ${page.waiting.length} waiting`,
+  );
   const landed = $derived(!!page.build?.landedAt);
   const percentDone = $derived(page.requests.total ? Math.round((page.requests.done / page.requests.total) * 100) : 0);
   const sharedRuns = $derived(page.shows('') ? page.runs : []);
@@ -126,8 +130,8 @@
     editingBook = false;
   }
 
-  async function removeOpenRun() {
-    if (await page.removeRun(page.file)) await goto('/build', { replace: true });
+  async function discardOpenBuild() {
+    if (await page.discardBuild(page.file)) await goto('/build', { replace: true });
   }
 
   async function changeFileName() {
@@ -243,12 +247,12 @@
             ? "Drop the answers under way too. Their requests wait for Resume."
             : 'Start no more requests; the ones under way finish'}
           onclick={() => page.stopAgent()}
-          >{page.dropping ? 'Stopping…' : page.stopping ? 'Stop now' : 'Stop'}</Button
+          >{stopLabel}</Button
         >
       {:else if page.agent && page.canAnswer}
         <!-- Only after Stop, or once an API or custom agent has what it needs: picking one is the go-ahead. -->
         <Button variant="primary" data-action="resume-agent" onclick={page.resumeAgent}
-          >{page.build.agentRun === 'stopped' || !page.waiting.length ? 'Resume' : `Answer the ${page.waiting.length} waiting`}</Button
+          >{resumeLabel}</Button
         >
       {/if}
     {/if}
@@ -308,13 +312,70 @@
   </div>
 {/snippet}
 
+<!-- The header's primary button: what the step in hand needs next. -->
+{#snippet stepAction()}
+  {#if page.step >= 3 && page.sendReady}
+    {#if foundryEnabled.on}
+      <Link variant="primary" data-action="step-action" href="/files/foundry?file={encodeURIComponent(page.file)}"
+        >Send to Foundry</Link
+      >
+    {/if}
+  {:else if page.nameProblem}
+    <Button
+      variant="primary"
+      data-action="step-action"
+      disabled={!!page.busy || !!fileNameProblem(newName)}
+      onclick={changeFileName}>Change the file name</Button
+    >
+  {:else if page.build && page.busy === 'agent'}
+    <Button variant="primary" data-action="step-action" disabled={page.dropping} onclick={() => page.stopAgent()}
+      >{stopLabel}</Button
+    >
+  {:else if page.build && page.canAnswer}
+    <Button variant="primary" data-action="step-action" onclick={page.resumeAgent}>{resumeLabel}</Button>
+  {:else if page.saveFailed}
+    <Button variant="primary" data-action="step-action" onclick={page.finishSave}>Save the Foundry version</Button>
+  {:else if page.build}
+    <Button variant="primary" data-action="step-action" disabled={!!page.busy} onclick={() => page.check()}
+      >Check replies</Button
+    >
+  {:else if page.step === 2}
+    <Button variant="primary" data-action="step-action" disabled={!page.canStart} onclick={page.start}>Start</Button>
+  {:else if page.step === 1}
+    <Button
+      variant="primary"
+      data-action="step-action"
+      disabled={!!page.busy || page.problems.length > 0}
+      onclick={confirm}>Use these details</Button
+    >
+  {:else}
+    <Button variant="primary" data-action="step-action" disabled={locked} onclick={() => picker?.click()}
+      >Open a .md file</Button
+    >
+  {/if}
+{/snippet}
+
 <View width="wide">
-  <ViewHeader>
-    <h1>Build New Source</h1>
-    <p>
-      Turn a book's text into a homebrew file, then send it to Foundry. Five steps. You can leave at any point; your
-      builds are listed here and on the Dashboard.
-    </p>
+  <ViewHeader class="build-header">
+    <div class="build-header-text">
+      <h1>Build New Source</h1>
+      <p>
+        Turn a book's text into a homebrew file, then send it to Foundry. Five steps. You can leave at any point; your
+        builds are listed here and on the Dashboard.
+      </p>
+    </div>
+    <div class="build-header-actions">
+      {#if page.build}
+        <Link variant="text" data-action="all-builds" href="/build">All builds</Link>
+        <Button
+          data-action="discard-build"
+          disabled={page.atWork}
+          title={page.atWork ? 'Stop the run, or wait for it to finish, first' : 'Take this build off the list. Its homebrew file stays.'}
+          onclick={discardOpenBuild}>Discard build</Button
+        >
+      {/if}
+      {@render stepAction()}
+    </div>
   </ViewHeader>
 
   {#if page.banner}
@@ -344,27 +405,15 @@
           <Button
             size="small"
             variant="text"
-            data-action="remove-run"
+            data-action="discard-build"
             disabled={!!page.busy}
-            aria-label="Remove the build of {r.full ?? r.file}"
-            onclick={() => page.removeRun(r.file)}>Remove</Button
+            aria-label="Discard the build of {r.full ?? r.file}"
+            onclick={() => page.discardBuild(r.file)}>Discard</Button
           >
         </div>
       {/each}
     </Panel>
     <h2 class="build-heading">Start a new build</h2>
-  {:else if page.build}
-    <p class="build-back build-row build-row-split">
-      <Link size="small" variant="text" data-action="all-builds" href="/build">All builds</Link>
-      <Button
-        size="small"
-        variant="text"
-        data-action="remove-run"
-        disabled={page.atWork}
-        title={page.atWork ? 'Stop the run, or wait for it to finish, first' : 'Take this build off the list. Its homebrew file stays.'}
-        onclick={removeOpenRun}>Remove build</Button
-      >
-    </p>
   {/if}
 
   <div class="build-steps">
@@ -905,16 +954,30 @@
 </View>
 
 <style>
+  /* ── Build - Header ────────────────────────────────────────────────────── */
+  :global(.build-header) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--space-3);
+  }
+
+  .build-header-text {
+    flex: 1 1 20rem;
+  }
+
+  .build-header-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--hm-space-1-5);
+  }
+
   /* ── Build - Layout ────────────────────────────────────────────────────── */
   .build-heading {
     margin-block: var(--space-2) var(--hm-space-2-5);
     margin-inline: 0;
     font-size: var(--text-lg);
-  }
-
-  .build-back {
-    margin-block: 0 var(--space-3);
-    margin-inline: 0;
   }
 
   .build-steps {

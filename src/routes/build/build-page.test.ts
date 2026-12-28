@@ -1175,6 +1175,8 @@ describe('starting from a homebrew file', () => {
     await page.check();
     expect([page.stage, page.banner?.text]).toEqual(['save', 'The disk is full.']);
     expect(html(page)).toContain('data-action="finish-save"');
+    // The header offers the same, not a check of replies there aren't.
+    expect(html(page)).toMatch(/data-action="step-action"[^>]*>\s*Save the Foundry version/);
 
     run.checkBuild.mockImplementationOnce(async () => {
       await move({ stage: 'done', savedAt: 't' });
@@ -1200,7 +1202,44 @@ describe('starting from a homebrew file', () => {
   });
 });
 
-describe('removing a run', () => {
+describe('the header', () => {
+  /** The step's action as the header shows it: its tag and the label after it. */
+  const headerAction = (page: BuildPage, desktop = false): string =>
+    /<(?:a|button)\b[^>]*data-action="step-action"[^>]*>[^<]*/.exec(html(page, desktop))?.[0] ?? '';
+
+  it('offers what the step in hand needs, and no discard before there is a build', () => {
+    const page = new BuildPage(fakeIo());
+    expect(headerAction(page)).toContain('Open a .md file');
+    expect(hasAction(html(page), 'discard-build')).toBe(false);
+    page.input = MARKDOWN;
+    page.guess();
+    page.setField('author', 'Tester');
+    expect(headerAction(page)).toContain('Use these details');
+    page.confirmDetails();
+    expect(headerAction(page)).toContain('Start');
+    expect(isDisabled(headerAction(page))).toBe(false);
+  });
+
+  it('a build under way: check replies by hand, or stop the agent', async () => {
+    const page = new BuildPage(fakeIo({ stage: 'sort', calls: [sent('sort-1', 'build-sort', SECTIONS)] }));
+    await page.open(SOURCE.file);
+    expect(headerAction(page)).toContain('Check replies');
+    page.busy = 'agent';
+    expect(headerAction(page)).toContain('Stop');
+    page.busy = '';
+  });
+
+  it('a saved build can be sent, also while it waits on lost text', async () => {
+    const saved = { landedAt: '2026-12-20T00:00:00Z', savedAt: '2026-12-20T00:00:00Z' };
+    for (const stage of ['save', 'done'] as const) {
+      const page = new BuildPage(fakeIo({ stage, build: saved }));
+      await page.open(SOURCE.file);
+      expect(headerAction(page)).toContain('href="/files/foundry?file=Tester%3B%20Ember%20Rods.json"');
+    }
+  });
+});
+
+describe('discarding a build', () => {
   const RUNS: BuildListing[] = [{ file: SOURCE.file, stage: 'foundry', full: SOURCE.full, landedAt: '2026-12-20T00:00:00Z' }];
   const ask = vi.fn();
   beforeEach(() => {
@@ -1225,23 +1264,23 @@ describe('removing a run', () => {
     const { io, moved } = withSetAside({ runs: RUNS });
     const page = new BuildPage(io);
     await page.load();
-    expect(hasAction(html(page), 'remove-run')).toBe(true);
+    expect(hasAction(html(page), 'discard-build')).toBe(true);
 
     ask.mockReturnValueOnce(false);
-    expect(await page.removeRun(SOURCE.file)).toBe(false);
+    expect(await page.discardBuild(SOURCE.file)).toBe(false);
     expect(moved).toEqual([]);
 
-    expect(await page.removeRun(SOURCE.file)).toBe(true);
+    expect(await page.discardBuild(SOURCE.file)).toBe(true);
     expect(moved).toEqual([SOURCE.file]);
     expect(hasAction(html(page), 'open-run')).toBe(false);
   });
 
-  it('an open run can be removed, and its address then gets a fresh page', async () => {
+  it('an open run can be discarded, and its address then gets a fresh page', async () => {
     const { io } = withSetAside({ stage: 'sort', calls: [sent('sort-1', 'build-sort', SECTIONS)], runs: RUNS });
     const page = new BuildPage(io);
     await page.open(SOURCE.file);
-    expect(isDisabled(actionTag(html(page), 'remove-run'))).toBe(false);
-    expect(await page.removeRun(page.file)).toBe(true);
+    expect(isDisabled(actionTag(html(page), 'discard-build'))).toBe(false);
+    expect(await page.discardBuild(page.file)).toBe(true);
     expect(page.address).toBe('');
     expect(buildPageFor(SOURCE.file, fakeIo())).not.toBe(page);
   });
@@ -1251,11 +1290,11 @@ describe('removing a run', () => {
     const open = new BuildPage(io);
     await open.open(SOURCE.file);
     open.busy = 'agent';
-    expect(isDisabled(actionTag(html(open), 'remove-run'))).toBe(true);
+    expect(isDisabled(actionTag(html(open), 'discard-build'))).toBe(true);
 
     const list = new BuildPage(io);
     await list.load();
-    expect(await list.removeRun(SOURCE.file)).toBe(false);
+    expect(await list.discardBuild(SOURCE.file)).toBe(false);
     expect(list.banner?.tone).toBe('warn');
     expect(ask).not.toHaveBeenCalled();
     expect(moved).toEqual([]);

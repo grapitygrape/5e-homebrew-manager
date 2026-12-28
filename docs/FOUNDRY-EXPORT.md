@@ -105,8 +105,8 @@ pages loses nothing.
   answers accepted before it.
 - **Build New Source** changes the file itself. A run from a homebrew file
   (`lib/build-run/from-file.ts`, `build.fromFile`) starts at the Foundry stage.
-  It has no source text, so nothing measures what the conversion lost. Removing
-  it leaves the answers.
+  It has no source text, so nothing measures what the conversion lost.
+  Discarding it leaves the answers.
 
 Some answers are fixes to the homebrew file's own fields. The export uses them
 from `overlay.json`. They are written into the file only when the creator asks
