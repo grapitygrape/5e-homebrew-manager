@@ -14,6 +14,7 @@ import { isObj, type Obj } from '../../util.ts';
 import type { IntakeReference } from '../json-renderer/foundry/intake/types.ts';
 import { slugify } from '../json-renderer/foundry/read/class.ts';
 import type { IntakeFamily, IntakeRecord } from './families.ts';
+import { KIT_NAMES } from './plain.ts';
 import { MODEL_GAP_KINDS, noteKind, type GateReason } from './gate.ts';
 import { readingOf, type ExportReading, type RecordDoc } from './reading.ts';
 import { untag } from './reply.ts';
@@ -31,15 +32,6 @@ const fill = (s: string, refs: IntakeReference) =>
     .replaceAll('{{FOUNDRY_VERSION}}', refs.foundry);
 
 /** Tools whose id isn't their name. */
-const KIT_NAMES: Record<string, string> = {
-  disg: 'disguise kit',
-  forg: 'forgery kit',
-  herb: 'herbalism kit',
-  navg: "navigator's tools",
-  pois: "poisoner's kit",
-  thief: "thieves' tools",
-};
-
 /** What a family of change keys takes, said only while dnd5e has the keys. */
 const KEY_NOTES: [string, string][] = [
   ['.mode', 'keys ending in .mode take 1 (advantage) or -1 (disadvantage) with mode "add"; system.rolls.attack.mode is every attack the bearer makes, system.rolls.attack.<atk>.mode one kind, system.abilities.<abl>.attack.roll.mode those made with one ability; no key covers attacks made against the bearer'],

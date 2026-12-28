@@ -133,10 +133,19 @@ function withValue(at: Obj, path: string, value: unknown): Obj {
 }
 
 /**
- * The scaling step a new damage starts with, its scaling off: it says nothing.
- * On a damage both sides have it's listed like any other.
+ * A default that a new entry starts with and that says nothing: a roll's mode
+ * of 0, an empty list of dice modifiers, or a damage's scaling step while its
+ * scaling is off. Where both sides
+ * have the entry, a scaling step is listed like any other.
  */
 function saysNothing(a: Obj, b: Obj, path: string): boolean {
+  if (path.endsWith('.roll.mode')) {
+    const [x, y] = [a, b].map((at) => valueAt(at, path) ?? '');
+    return (x === '' && y === 0) || (x === 0 && y === '');
+  }
+  // A dice column's empty list of modifiers.
+  if (path.endsWith('.modifiers'))
+    return [a, b].every((at) => !String(valueAt(at, path) ?? ''));
   const damage = /^(.*)\.scaling\.number$/.exec(path)?.[1];
   if (!damage) return false;
   const [x, y] = [a, b].map((at) => valueAt(at, damage));

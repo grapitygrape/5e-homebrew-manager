@@ -9,6 +9,7 @@ import { isObj, type Obj } from '../../util.ts';
 import { partsIn, type PartKind } from '../foundry/doc-parts.ts';
 import { compareDoc } from '../foundry/doc-merge.ts';
 import { shownPart, unitOf } from '../foundry/doc-units.ts';
+import { plainParts } from '../intake/plain.ts';
 import { BREW, build, S } from './fixtures/tallow-road.ts';
 
 /** The shared book, with the fields it has none of. */
@@ -134,7 +135,6 @@ const UNNAMED = [
   'activities type',
   'advancement configuration.identifier',
   'advancement configuration.sorting',
-  'advancement configuration.type',
   'advancement type',
   'advancement value.chosen',
   'document flags.dnd5e.position',
@@ -369,5 +369,409 @@ describe('shown values', () => {
     expect(
       shownPart('advancement', { ...grant, title: 'Wicks', level: 0 }),
     ).toBe('Wicks');
+  });
+});
+
+// --- As dnd5e 6.1.2 stores them -------------------------------------------------
+
+const ROLL = { min: null, max: null, mode: 0 };
+const roll = (bonus = '', mode = 0) => ({ roll: { ...ROLL, bonus, mode } });
+
+/** A stored creature with nothing filled in, and the same with all of it. */
+function storedCreature(filled: boolean): Obj {
+  const f = <T>(full: T, empty: T): T => (filled ? full : empty);
+  return {
+    _id: 'x',
+    type: 'npc',
+    system: {
+      abilities: {
+        str: {
+          value: f(18, 10),
+          proficient: f(1, 0),
+          max: f(20, null),
+          attack: roll('', f(1, 0)),
+          check: roll(f('1', ''), f(-1, 0)),
+          save: roll(f('2', ''), f(1, 0)),
+        },
+      },
+      // A skill the file adds comes with every default.
+      skills: filled
+        ? {
+            ste: {
+              value: 1,
+              ability: 'dex',
+              bonuses: { passive: '' },
+              ...roll(),
+            },
+            prc: {
+              value: 2,
+              ability: 'wis',
+              bonuses: { passive: '5' },
+              ...roll('1', 1),
+            },
+          }
+        : {},
+      attributes: {
+        ac: {
+          calcs: f(['natural'], ['unarmored', 'armored']),
+          flat: f(16, null),
+          formulas: f(
+            [
+              {
+                formula: '13 + @abilities.dex.mod',
+                label: '',
+                armored: false,
+                shielded: null,
+              },
+            ],
+            [],
+          ),
+          override: null,
+        },
+        hp: {
+          value: f(30, 9),
+          max: f(30, 9),
+          temp: f(5, 0),
+          tempmax: f(2, 0),
+          formula: f('4d8', '2d8'),
+        },
+        init: {
+          ability: f('wis', ''),
+          ...roll(f('@prof * 2', '@prof'), f(1, 0)),
+        },
+        movement: {
+          speeds: {
+            walk: f('30', ''),
+            fly: f('60', ''),
+            climb: '',
+            swim: '',
+            burrow: '',
+          },
+          units: null,
+          hover: f(true, false),
+          bonus: f('10', ''),
+          special: f('leaps', ''),
+        },
+        senses: {
+          ranges: { darkvision: f(60, null), blindsight: null },
+          units: null,
+          special: f('sees ash', ''),
+        },
+        spellcasting: f('cha', ''),
+        spell: { level: f(5, 0) },
+      },
+      details: {
+        cr: f(8, 0.25),
+        type: {
+          value: f('construct', 'undead'),
+          subtype: f('Wax', ''),
+          swarm: f('tiny', ''),
+          custom: '',
+        },
+        alignment: f('Neutral', ''),
+      },
+      traits: {
+        size: f('lg', 'med'),
+        di: { value: f(['fire'], []), bypasses: [], custom: '' },
+        dr: {
+          value: f(['bludgeoning'], []),
+          bypasses: f(['mgc'], []),
+          custom: '',
+        },
+        dv: { value: [], bypasses: [], custom: f('ash', '') },
+        ci: { value: f(['charmed'], []), custom: '' },
+        languages: {
+          value: f(['cant', 'deep'], []),
+          custom: '',
+          communication: f({ telepathy: { value: 60, units: 'ft' } }, {}),
+        },
+      },
+      resources: {
+        legact: { max: f(3, 0), spent: f(1, 0) },
+        legres: { max: f(3, 0), spent: 0 },
+        lair: { value: f(true, false), initiative: f(20, null), inside: false },
+      },
+      spells: {
+        spell1: { value: f(2, 0), override: f(4, null) },
+        pact: { value: f(1, 0), override: null },
+      },
+    },
+  };
+}
+
+/** A stored class, its advancement empty and filled. */
+function storedClass(filled: boolean): Obj {
+  const f = <T>(full: T, empty: T): T => (filled ? full : empty);
+  const advancement = (type: string, _id: string, configuration: Obj) => ({
+    _id,
+    type,
+    configuration,
+  });
+  const list = [
+    advancement('Trait', 'trait', {
+      mode: f('forcedExpertise', 'default'),
+      grants: f(
+        [
+          'saves:str',
+          'armor:*',
+          'languages:*',
+          'tool:art:*',
+          'tool:thief',
+          'dr:*',
+        ],
+        [],
+      ),
+      choices: f(
+        [
+          {
+            count: 1,
+            pool: [
+              'tool:music:*',
+              'tool:game:*',
+              'tool:*',
+              'tool:disg',
+              'tool:navg',
+              'weapon:*',
+              'skills:*',
+              'languages:exotic:*',
+            ],
+          },
+        ],
+        [],
+      ),
+    }),
+    advancement('ScaleValue', 'scale', {
+      type: f('dice', 'number'),
+      identifier: 'wicks',
+      distance: { units: '' },
+      scale: { '1': f({ number: 2, faces: 6, modifiers: [] }, { value: 2 }) },
+    }),
+    advancement('ModifyItem', 'modify', {
+      changes: f([{ _id: 'e', identifiers: ['feat:breath-weapon'] }], []),
+    }),
+  ];
+  return {
+    _id: 'y',
+    type: 'class',
+    system: {
+      hd: { denomination: f('d10', 'd8'), additional: '', spent: 0 },
+      primaryAbility: { value: f(['str'], []), all: true },
+      spellcasting: {
+        progression: f('full', 'none'),
+        ability: f('cha', ''),
+        preparation: { formula: '' },
+      },
+      advancement: Object.fromEntries(list.map((a) => [a._id, a])),
+    },
+  };
+}
+
+/** The values that read as a path or a wildcard, not as words. */
+function unworded(was: Obj, now: Obj): string[] {
+  const out = new Set<string>();
+  for (const [, ...values] of changed(was, now))
+    for (const value of values) {
+      for (const [, path] of String(value).matchAll(
+        /(?:^|; )((?:[A-Za-z_]+\.)+[A-Za-z0-9_]+): /g,
+      ))
+        out.add(path);
+      if (String(value).includes('*')) out.add(String(value));
+    }
+  return [...out].sort();
+}
+
+describe('stored shapes', () => {
+  it('leave no value of a creature or a class to read as a path or a wildcard', () => {
+    // A list here is what's left without words; a new one shows up.
+    expect(unworded(storedCreature(false), storedCreature(true))).toEqual([]);
+    expect(unworded(storedCreature(true), storedCreature(false))).toEqual([]);
+    expect(unworded(storedClass(false), storedClass(true))).toEqual([]);
+  });
+
+  const creature = (system: Obj): Obj => ({ _id: 'x', type: 'npc', system });
+  const armor = (
+    calcs: string[],
+    formulas: Obj[] = [],
+    override: number | null = null,
+  ) =>
+    creature({ attributes: { ac: { calcs, flat: 16, formulas, override } } });
+
+  it('say an Armor Class by the methods dnd5e works it out by', () => {
+    expect(
+      changed(armor(['natural']), armor(['unarmored', 'armored'])),
+    ).toEqual([
+      ['Armor Class', '16 (natural armor)', 'From its armor and Dexterity'],
+    ]);
+    const formula = { formula: '13 + @abilities.dex.mod', armored: false };
+    expect(changed(armor([]), armor(['natural', 'mage'], [formula]))).toEqual([
+      [
+        'Armor Class',
+        '16',
+        'Highest of: natural armor 16, Mage Armor, 13 + Dexterity modifier without armor',
+      ],
+    ]);
+    expect(changed(armor(['natural']), armor(['natural'], [], 18))[0][2]).toBe(
+      '18',
+    );
+  });
+
+  it("read a bonus from where dnd5e moved it, initiative's proficiency too", () => {
+    const at = (bonus: string, mode: number) =>
+      creature({
+        abilities: { str: { proficient: 0, save: roll(bonus, mode) } },
+        attributes: { init: { ability: '', ...roll(bonus && '@prof', mode) } },
+        skills: { ste: { value: 0, ...roll(bonus) } },
+      });
+    expect(changed(at('', 0), at('2', 1))).toEqual([
+      [
+        'Strength save',
+        'Not proficient',
+        'Not proficient, +2 bonus, advantage',
+      ],
+      ['Initiative', null, 'Proficient, advantage'],
+      ['Stealth', 'Not proficient', 'Not proficient, +2 bonus'],
+    ]);
+  });
+
+  it("make a table column's kind and values one pick", () => {
+    expect(
+      changed(storedClass(false), storedClass(true)).filter(
+        ([what]) => what === 'Table values',
+      ),
+    ).toEqual([['Table values', 'Level 1: 2 (number)', 'Level 1: 2d6 (dice)']]);
+    expect(
+      unitOf('class', 'advancement', 'configuration.type', 'ItemChoice').label,
+    ).toBe('Choices');
+  });
+
+  it('name wildcards and tool codes', () => {
+    const [, , said] = changed(storedClass(false), storedClass(true)).find(
+      ([what]) => what === 'Choices',
+    )!;
+    expect(said).toBe(
+      "Choose 1 of Any musical instrument, Any gaming set, Any tool, Disguise kit, Navigator's tools, Any weapon, Any skill, Any exotic language",
+    );
+    const [, , granted] = changed(storedClass(false), storedClass(true)).find(
+      ([what]) => what === 'Proficiencies',
+    )!;
+    expect(granted).toBe(
+      "Expertise, proficient or not: Strength saves, All armor, Any language, Any artisan's tools, Thieves' tools, Any damage resistance",
+    );
+  });
+
+  it('read natural armor as armor on equipment, and as a weapon on a weapon', () => {
+    const item = (type: string, value: string): Obj => ({
+      _id: 'x',
+      type,
+      system: { type: { value } },
+    });
+    expect(
+      changed(item('equipment', 'light'), item('equipment', 'natural')),
+    ).toEqual([['Type', 'Light', 'Natural armor']]);
+    expect(
+      changed(item('weapon', 'improv'), item('weapon', 'natural')),
+    ).toEqual([['Type', 'Improvised weapon', 'Natural weapon']]);
+  });
+
+  it('say which damage a bypass lets through', () => {
+    const resists = (bypasses: string[]) =>
+      creature({
+        traits: {
+          dr: { value: ['bludgeoning', 'fire'], bypasses, custom: '' },
+        },
+      });
+    expect(changed(resists([]), resists(['mgc']))).toEqual([
+      [
+        'Damage resistances',
+        'Bludgeoning, Fire',
+        'Bludgeoning, Fire (physical damage from magical attacks gets through)',
+      ],
+    ]);
+  });
+
+  it('put an override of the targeting with what it overrides', () => {
+    const button = (override: boolean, size: string): Obj => ({
+      _id: 'x',
+      type: 'weapon',
+      system: {
+        activities: {
+          a: {
+            _id: 'a',
+            target: { override, template: { type: 'cone', size, units: 'm' } },
+          },
+        },
+      },
+    });
+    expect(changed(button(false, '9'), button(true, '12'))).toEqual([
+      [
+        'Area and targets',
+        '9 m cone, unless the item sets its own',
+        "12 m cone, in place of the item's",
+      ],
+    ]);
+  });
+
+  it('say only what a change of advantage does', () => {
+    const effect = (type: string, value: number): Obj => ({
+      _id: 'x',
+      type: 'weapon',
+      effects: [
+        {
+          _id: 'e',
+          name: 'Sly',
+          system: {
+            changes: [{ key: 'system.skills.ste.roll.mode', type, value }],
+          },
+        },
+      ],
+    });
+    expect(changed(effect('downgrade', 0), effect('upgrade', 0))).toEqual([
+      [
+        'Changes',
+        'No advantage on Stealth checks',
+        'No disadvantage on Stealth checks',
+      ],
+    ]);
+    expect(changed(effect('subtract', 1), effect('add', 1))[0][1]).toBe(
+      'Takes away advantage on Stealth checks',
+    );
+    // The list of a whole document reads as it did.
+    expect(plainParts(effect('downgrade', 0))[0].value).toContain(
+      'Advantage on Stealth checks',
+    );
+  });
+
+  it("don't call an attack melee, or slots left the slots there are", () => {
+    const button = (bonus: string): Obj => ({
+      _id: 'x',
+      type: 'weapon',
+      system: {
+        activities: {
+          a: {
+            _id: 'a',
+            attack: { type: { value: '', classification: bonus } },
+          },
+        },
+      },
+    });
+    expect(changed(button(''), button('spell'))).toEqual([
+      ['Attack', 'Attack', 'Spell attack'],
+    ]);
+    const slots = (value: number) =>
+      creature({ spells: { spell1: { value, override: null } } });
+    expect(changed(slots(2), slots(3))).toEqual([
+      ['Spell slots', '1st: 2 left', '1st: 3 left'],
+    ]);
+  });
+
+  it('name who is targeted', () => {
+    const who = (type: string, count: string): Obj => ({
+      _id: 'x',
+      type: 'spell',
+      system: { target: { affects: { type, count } } },
+    });
+    expect(changed(who('willing', '2'), who('creatureOrObject', '2'))).toEqual([
+      ['Targets', '2 willing creatures', '2 creatures or objects'],
+    ]);
   });
 });

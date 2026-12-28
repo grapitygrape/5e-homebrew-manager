@@ -289,7 +289,7 @@ export function compareDoc(
       const byFoundry = !at.went || !same(w, k, ids);
       // Neither: it's only how Foundry stores it.
       if (known && !byFile && !byFoundry) continue;
-      const { key, label } = unitOf(docType, kind, path);
+      const { key, label } = unitOf(docType, kind, path, ours.type);
       const unit = byKey.get(key) ?? {
         label,
         paths: [],

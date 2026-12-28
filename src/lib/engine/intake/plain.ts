@@ -44,6 +44,15 @@ const TOGETHER: [string[], string][] = [
   [[ATTACKS.mwak, ATTACKS.rwak], 'weapon attacks'],
   [[ATTACKS.msak, ATTACKS.rsak], 'spell attacks'],
 ];
+/** The tool ids that don't read as names. */
+export const KIT_NAMES: Record<string, string> = {
+  disg: 'disguise kit',
+  forg: 'forgery kit',
+  herb: 'herbalism kit',
+  navg: "navigator's tools",
+  pois: "poisoner's kit",
+  thief: "thieves' tools",
+};
 /** What a formula's variables stand for. */
 const VARIABLE: Record<string, string> = {
   '@prof': 'proficiency bonus', '@attributes.prof': 'proficiency bonus', '@mod': 'ability modifier',
@@ -177,7 +186,16 @@ function rollOf(key: string): string | undefined {
   return undefined;
 }
 
-function change(c: Obj): Said {
+/** What a change to a roll's advantage mode does, by how it's applied (dnd5e's AdvantageModeField). */
+function advantage(how: string, n: number): string {
+  if (how === 'subtract') return n > 0 ? 'takes away advantage on ' : n < 0 ? 'takes away disadvantage on ' : 'no effect on ';
+  if (how === 'multiply') return 'no effect on ';
+  if (n < 0) return how === 'upgrade' ? 'no effect on ' : 'disadvantage on ';
+  if (n > 0) return how === 'downgrade' ? 'no effect on ' : 'advantage on ';
+  return ({ downgrade: 'no advantage on ', upgrade: 'no disadvantage on ', override: 'neither advantage nor disadvantage on ' })[how] ?? 'no effect on ';
+}
+
+function change(c: Obj, exact: boolean): Said {
   const key = str(c.key).replace(/^system\./, '');
   const v = isObj(c.value) ? str(c.value.formula) : str(c.value);
   const whose = c.replacement === 'origin' ? "the user's " : '';
@@ -207,7 +225,7 @@ function change(c: Obj): Said {
 
   if (/roll\.mode$|\.mode$/.test(key)) {
     const what = rollOf(key);
-    if (what) return [Number(v) < 0 ? 'disadvantage on ' : Number(v) ? 'advantage on ' : 'neither advantage nor disadvantage on ', what, ''];
+    if (what) return [exact ? advantage(str(c.type ?? c.mode), Number(v)) : Number(v) < 0 ? 'disadvantage on ' : 'advantage on ', what, ''];
   }
   const trained = /^(skills|tools|abilities)\.(\w+)\.(?:value|proficient)$/.exec(key);
   if (trained && (trained[1] !== 'abilities' || key.endsWith('proficient'))) {
@@ -255,11 +273,15 @@ function plus(v: string, whose: string): string {
   return said === 'by formula' ? ' by formula' : ` ${v.startsWith('-') ? '-' : '+'} ${whose}${said}`;
 }
 
-/** The changes in words; those that say the same of several things are said once. */
-export function changesSaid(changes: Obj[]): string[] {
+/**
+ * The changes in words; those that say the same of several things are said once.
+ * `exact` says what a change of advantage does by how it's applied, for
+ * telling two apart.
+ */
+export function changesSaid(changes: Obj[], exact = false): string[] {
   const groups = new Map<string, { said: Said; whats: string[] }>();
   for (const c of changes) {
-    const said = change(c);
+    const said = change(c, exact);
     if (!said.join('')) continue;
     const at = said[1] ? `${said[0]}|${said[2]}` : said[2];
     const group = groups.get(at) ?? { said, whats: [] };
@@ -274,7 +296,7 @@ export function changesSaid(changes: Obj[]): string[] {
   });
 }
 
-export function effect(e: Obj): string {
+export function effect(e: Obj, exact = false): string {
   const system = obj(e.system);
   // An enchantment rewrites the item it goes on; its bonus is the part a player looks for.
   if (e.type === 'enchantment') {
@@ -283,7 +305,7 @@ export function effect(e: Obj): string {
   }
   const does = [
     ...list(e.statuses).map((s) => upper(words(str(s)))),
-    ...changesSaid(objs(system.changes ?? e.changes)),
+    ...changesSaid(objs(system.changes ?? e.changes), exact),
   ].filter(Boolean);
   const when = e.transfer ? (e.disabled ? 'switch it on when it applies' : 'always on') : duration(obj(e.duration));
   return upper([does.join(', ') || 'a marker, nothing changes on the sheet', when].filter(Boolean).join(', '));

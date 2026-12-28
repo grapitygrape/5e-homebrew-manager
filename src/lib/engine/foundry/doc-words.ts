@@ -11,6 +11,7 @@ import {
   button,
   changesSaid,
   damage,
+  KIT_NAMES,
   many,
   obj,
   objs,
@@ -45,7 +46,15 @@ const namedAll = (v: unknown, names?: Record<string, string>): string =>
 const signed = (v: unknown): string =>
   given(v) ? str(v).replace(/^(?=\d)/, '+') : '';
 const feet = (n: unknown, units: unknown): string =>
-  given(n) ? `${str(n)} ${!units || units === 'ft' ? 'feet' : str(units)}` : '';
+  given(n)
+    ? `${shown(str(n))} ${!units || units === 'ft' ? 'feet' : str(units)}`
+    : '';
+/** A number or formula added to a roll: "+2 bonus", "+ proficiency bonus". */
+const added = (v: unknown): string => {
+  const f = str(v);
+  if (!f) return '';
+  return f.includes('@') ? `+ ${shown(f)}` : `${signed(f)} bonus`;
+};
 /** "10 gp". */
 const amount = (v: Obj, unit: unknown): string =>
   str(v.value) && joined([str(v.value), str(unit)], ' ');
@@ -100,9 +109,30 @@ const ITEM_TYPE: Record<string, string> = {
   simpleR: 'Simple ranged weapon',
   martialM: 'Martial melee weapon',
   martialR: 'Martial ranged weapon',
-  natural: 'Natural weapon',
+  improv: 'Improvised weapon',
+  siege: 'Siege weapon',
   wondrous: 'Wondrous item',
+  ammo: 'Ammunition',
+  game: 'Gaming set',
+  music: 'Musical instrument',
 };
+
+/** Some codes mean another thing on another kind of item. */
+function itemType(f: Obj): string {
+  const t = obj(f.type);
+  const value = str(t.value);
+  const on = str(f.documentType);
+  const own: Record<string, string> = {
+    natural: on === 'weapon' ? 'Natural weapon' : 'Natural armor',
+    art: on === 'tool' ? "Artisan's tools" : 'Art object',
+  };
+  return joined([
+    named(value, { ...ITEM_TYPE, ...own }),
+    named(t.subtype),
+    upper(KIT_NAMES[str(t.baseItem)] ?? words(str(t.baseItem))),
+    str(t.custom),
+  ]);
+}
 const RULES_YEAR: Record<string, string> = {
   '2014': '2014 rules',
   '2024': '2024 rules',
@@ -133,11 +163,55 @@ function range(r: Obj): string {
   return inFeet ? reach({ range: { value: far } }) : `${far} ${str(r.units)}`;
 }
 
+/** dnd5e's target types, one and several. */
+const TARGET: Record<string, [string, string]> = {
+  self: ['self', 'self'],
+  ally: ['ally', 'allies'],
+  enemy: ['enemy', 'enemies'],
+  creatureOrObject: ['creature or object', 'creatures or objects'],
+  any: ['target', 'targets'],
+  willing: ['willing creature', 'willing creatures'],
+};
+
 function targets(t: Obj): string {
-  const type = words(str(t.type));
-  const n = str(t.count);
-  if (!n || !type) return upper(n || type);
-  return n === '1' ? `1 ${type}` : many(n, type).replace(/ys$/, 'ies');
+  const code = str(t.type);
+  const [one, several] = TARGET[code] ?? [words(code), `${words(code)}s`];
+  const n = shown(str(t.count));
+  if (!n || !code) return upper(n || one);
+  return `${n} ${n === '1' ? one : several}`;
+}
+
+/** A template by its size, in its own units. */
+function area(t: Obj): string {
+  const { type, size, width, units } = obj(t.template);
+  if (!type || !size) return '';
+  const inFeet = !units || units === 'ft';
+  const shape = words(str(type));
+  const said = inFeet
+    ? `${str(size)}-foot ${shape}`
+    : `${str(size)} ${str(units)} ${shape}`;
+  const wide = width ? `, ${feet(width, units)} wide` : '';
+  return said + wide;
+}
+
+/** An activity's own, which the item's replace unless it overrides them. */
+function targeting(t: Obj): string {
+  const own = joined([area(t), targets(obj(t.affects))]);
+  if (!own) return t.override ? "Replaces the item's targeting" : '';
+  const over = yesNo(
+    t.override,
+    "in place of the item's",
+    'unless the item sets its own',
+  );
+  return joined([own, over]);
+}
+
+/** A button's attack; one with no type takes its item's. */
+function attackRoll(at: unknown): string {
+  if (!isObj(at)) return '';
+  const { value, classification } = obj(at.type);
+  const spell = classification === 'spell' ? 'spell' : '';
+  return upper(joined([str(value), spell, 'attack'], ' '));
 }
 
 function damages(f: Obj): string {
@@ -174,7 +248,7 @@ function ownRoll(r: Obj): string {
       str(r.name),
       shown(str(r.formula)),
       yesNo(r.prompt, 'asks before rolling', 'rolls without asking'),
-      yesNo(r.visible, 'shown to everyone', 'no button in chat'),
+      yesNo(r.visible, 'anyone may roll it', 'only its owner may roll it'),
     ]),
   );
 }
@@ -217,7 +291,15 @@ function speed(f: Obj): string {
     const far = feet(speeds[way], m.units);
     return far && (way === 'walk' ? far : `${way} ${far}`);
   });
-  return upper(joined([...moves, m.hover ? 'can hover' : '']));
+  const bonus = added(m.bonus);
+  return upper(
+    joined([
+      ...moves,
+      m.hover ? 'can hover' : '',
+      bonus && `${bonus} to its speeds`,
+      str(m.special),
+    ]),
+  );
 }
 
 function senses(f: Obj): string {
@@ -230,17 +312,56 @@ function senses(f: Obj): string {
   return upper(joined([...each, str(s.special)]));
 }
 
+/** dnd5e's ways of working out an Armor Class, natural armor apart. */
+const AC_METHOD: Record<string, string> = {
+  armored: 'its worn armor',
+  unarmored: '10 + Dexterity',
+  mage: 'Mage Armor',
+  draconic: 'Draconic Resilience',
+  unarmoredMonk: "a Monk's Unarmored Defense",
+  unarmoredBarb: "a Barbarian's Unarmored Defense",
+  unarmoredBard: "a Bard's Unarmored Defense",
+};
+
+const gate = (needs: unknown, what: string): string =>
+  given(needs) ? `${needs ? 'with' : 'without'} ${what}` : '';
+
 /**
- * The exporter writes `calc` and `flat`; dnd5e stores `calcs`, and a set
- * number as `override`.
+ * `override` is the number, when set. Else dnd5e takes the best of the ways in
+ * `calcs` and `formulas`; `flat` counts as natural armor, or when there's none.
  */
 function armorClass(f: Obj): string {
   const ac = obj(obj(f.attributes).ac);
-  if (ac.calc === 'default') return 'From its armor and Dexterity';
-  if (ac.calc === 'custom') return shown(str(ac.formula));
-  const set = str(ac.override ?? ac.flat);
-  const natural = ac.calc === 'natural' || list(ac.calcs).includes('natural');
-  return set && `${set}${natural ? ' (natural armor)' : ''}`;
+  if (given(ac.override)) return str(ac.override);
+  const calcs = list(ac.calcs).map(str);
+  const flat = str(ac.flat);
+  const natural = calcs.includes('natural');
+  const methods = calcs
+    .filter((c) => c !== 'natural')
+    .map((c) => AC_METHOD[c] ?? words(c));
+  const formulas = objs(ac.formulas)
+    .filter((x) => str(x.formula))
+    .map((x) =>
+      joined(
+        [
+          shown(str(x.formula)),
+          gate(x.armored, 'armor'),
+          gate(x.shielded, 'a shield'),
+        ],
+        ' ',
+      ),
+    );
+  if (!methods.length && !formulas.length)
+    return flat && `${flat}${natural ? ' (natural armor)' : ''}`;
+  const plain = calcs.length === 2 && calcs.includes('armored');
+  if (plain && calcs.includes('unarmored') && !formulas.length)
+    return 'From its armor and Dexterity';
+  const ways = [
+    natural ? `natural armor ${flat}` : '',
+    ...methods,
+    ...formulas,
+  ].filter(Boolean);
+  return ways.length === 1 ? upper(ways[0]) : `Highest of: ${ways.join(', ')}`;
 }
 
 function hitPoints(f: Obj): string {
@@ -256,12 +377,18 @@ function hitPoints(f: Obj): string {
   ]);
 }
 
+/** A proficiency is kept as the bonus it adds. */
 function initiative(f: Obj): string {
   const i = obj(obj(f.attributes).init);
-  const bonus = str(i.bonus);
+  const bonus = str(obj(i.roll).bonus ?? i.bonus);
+  const trained: Record<string, string> = {
+    '@prof': 'Proficient',
+    '@prof * 2': 'Expertise',
+  };
   return upper(
     joined([
-      bonus && (bonus.includes('@') ? `+ ${shown(bonus)}` : signed(bonus)),
+      trained[bonus] ?? added(bonus),
+      rollMode(i),
       str(i.ability) && `rolled with ${abilityName(i.ability)}`,
     ]),
   );
@@ -277,13 +404,12 @@ const rollMode = (at: unknown): string => {
 function slots(f: Obj): string {
   const said = Object.entries(obj(f.spells)).map(([key, held]) => {
     const { value, override } = obj(held);
-    const n = str(override ?? value);
-    // A stored creature has all nine, most with none.
-    if (!n || (!given(override) && !Number(value))) return '';
-    const level = ORDINAL[Number(key.replace('spell', '')) - 1];
-    const left =
-      given(value) && str(value) !== n ? ` (${str(value)} left)` : '';
-    return `${level ?? upper(key)}: ${n}${left}`;
+    const level = ORDINAL[Number(key.replace('spell', '')) - 1] ?? upper(key);
+    // Without it dnd5e works the number out, and only what's left is kept.
+    if (!given(override))
+      return Number(value) ? `${level}: ${str(value)} left` : '';
+    const used = given(value) && str(value) !== str(override);
+    return `${level}: ${str(override)}${used ? ` (${str(value)} left)` : ''}`;
   });
   return joined(said) || (isObj(f.spells) ? 'None' : '');
 }
@@ -303,20 +429,32 @@ function defense(at: unknown): string {
     [namedAll(at.value), str(at.custom)].filter(Boolean),
     '; ',
   );
+  // A bypass is for bludgeoning, piercing and slashing only.
   const but = through.length
-    ? ` (${through.join(' or ')} attacks get through)`
+    ? ` (physical damage from ${through.join(' or ')} attacks gets through)`
     : '';
   return (said || 'None') + but;
 }
+
+const LANGUAGE: Record<string, string> = {
+  standard: 'All standard languages',
+  exotic: 'All exotic languages',
+  cant: "Thieves' Cant",
+  deep: 'Deep Speech',
+  sign: 'Common Sign Language',
+};
 
 function languages(f: Obj): string {
   const l = obj(obj(f.traits).languages);
   if (!Object.keys(l).length) return '';
   const speaks = Object.entries(obj(l.communication)).map(([how, at]) => {
     const { value, units } = obj(at);
-    return given(value) ? `${how} ${feet(value, units)}` : '';
+    const unit = units === 'ft' ? 'feet' : str(units);
+    return given(value) ? joined([how, str(value), unit], ' ') : '';
   });
-  return joined([namedAll(l.value), str(l.custom), ...speaks]) || 'None';
+  return (
+    joined([namedAll(l.value, LANGUAGE), str(l.custom), ...speaks]) || 'None'
+  );
 }
 
 const perRound = (r: Obj, each: string): string => {
@@ -337,22 +475,26 @@ function abilityScore(a: Obj): string {
   return joined([str(a.value), str(a.max) && `at most ${str(a.max)}`]);
 }
 
+/** dnd5e moved a roll's bonus into `roll`; the exporter writes the old place. */
 function savingThrow(a: Obj): string {
-  const bonus = signed(obj(a.bonuses).save);
-  return joined([
-    TRAINED[str(a.proficient)],
-    bonus && `${bonus} bonus`,
-    rollMode(a.save),
-  ]);
+  const bonus = obj(obj(a.save).roll).bonus ?? obj(a.bonuses).save;
+  return joined([TRAINED[str(a.proficient)], added(bonus), rollMode(a.save)]);
+}
+
+/** A kind of roll with an ability: what's added to it, and its mode. */
+function abilityRoll(a: Obj, kind: 'check' | 'attack'): string {
+  const bonus = obj(obj(a[kind]).roll).bonus ?? obj(a.bonuses)[kind];
+  return upper(joined([added(bonus), rollMode(a[kind])]));
 }
 
 function skill(s: Obj): string {
-  const { check, passive } = obj(s.bonuses);
+  const passive = signed(obj(s.bonuses).passive);
+  const bonus = obj(s.roll).bonus ?? obj(s.bonuses).check;
   return upper(
     joined([
       TRAINED[str(s.value)],
-      signed(check) && `${signed(check)} bonus`,
-      signed(passive) && `${signed(passive)} to passive`,
+      added(bonus),
+      passive && `${passive} to passive`,
       str(s.ability) && `uses ${abilityName(s.ability)}`,
       rollMode(s),
     ]),
@@ -390,45 +532,60 @@ function primaryAbility(p: Obj): string {
   return abilities.join(p.all ? ' and ' : ' or ');
 }
 
-/** The kinds a Trait advancement's keys start with. */
-const TRAIT: Record<string, (rest: string) => string> = {
-  saves: (a) => `${ABILITY[a] ?? 'any'} saves`,
-  skills: (s) => SKILL[s] ?? (s === '*' ? 'any skill' : words(s)),
-  weapon: (w) =>
-    w === '*'
-      ? 'any weapon'
-      : `${joined(w.split(':').map(weaponKind), ' ')} weapons`,
-  armor: (a) =>
-    a === 'shl' ? 'shields' : `${ARMOR[a] ?? words(a)} armor`.trim(),
-  tool: (t) => (t === '*' ? 'any tool' : words(t.split(':').at(-1)!)),
-  languages: (l) => {
-    const last = l.split(':').at(-1)!;
-    return last === '*'
-      ? `any ${words(l.split(':')[0])} language`
-      : words(last);
-  },
-  dr: (t) => `${words(t)} resistance`,
-  di: (t) => `${words(t)} immunity`,
-  dv: (t) => `${words(t)} vulnerability`,
-  ci: (t) => `immunity to being ${words(t)}`,
+/** A tool key's middle step, for all of a kind. */
+const ANY_TOOL: Record<string, string> = {
+  art: "any artisan's tools",
+  game: 'any gaming set',
+  music: 'any musical instrument',
+  '*': 'any tool',
 };
 const ARMOR: Record<string, string> = {
-  lgt: 'light',
-  med: 'medium',
-  hvy: 'heavy',
+  lgt: 'light armor',
+  med: 'medium armor',
+  hvy: 'heavy armor',
+  shl: 'shields',
+  '*': 'all armor',
 };
 const weaponKind = (w: string): string =>
-  ({ sim: 'simple', mar: 'martial', '*': '' })[w] ?? words(w);
+  ({ sim: 'simple', mar: 'martial' })[w] ?? words(w);
+const anyOr = (t: string, kind: string): string =>
+  t === '*' ? `any damage ${kind}` : `${words(t)} ${kind}`;
+
+/** A Trait advancement's key by its first step, from the rest. `*` is any. */
+const TRAIT: Record<string, (steps: string[]) => string> = {
+  saves: ([a]) => (a === '*' ? 'any saving throw' : `${abilityName(a)} saves`),
+  skills: ([s]) => (s === '*' ? 'any skill' : (SKILL[s] ?? words(s))),
+  weapon: (steps) => {
+    const kinds = steps.filter((w) => w !== '*').map(weaponKind);
+    return kinds.length ? `${kinds.join(' ')} weapons` : 'any weapon';
+  },
+  armor: ([a]) => ARMOR[a] ?? `${words(a)} armor`,
+  tool: (steps) => {
+    const [kind, last] = [steps[0], steps.at(-1)!];
+    if (last !== '*') return KIT_NAMES[last] ?? words(last);
+    return ANY_TOOL[kind] ?? `any ${words(kind)}`;
+  },
+  languages: (steps) => {
+    const last = steps.at(-1)!;
+    if (last !== '*') return LANGUAGE[last] ?? words(last);
+    const group = steps.length > 1 ? `${words(steps[0])} ` : '';
+    return `any ${group}language`;
+  },
+  dr: ([t]) => anyOr(t, 'resistance'),
+  di: ([t]) => anyOr(t, 'immunity'),
+  dv: ([t]) => anyOr(t, 'vulnerability'),
+  ci: ([t]) => `immunity to ${t === '*' ? 'any condition' : words(t)}`,
+};
 
 const traitKey = (key: unknown): string => {
-  const [kind, ...rest] = str(key).split(':');
-  const said = TRAIT[kind];
-  return upper(said ? said(rest.join(':')) : words(str(key)));
+  const [kind, ...steps] = str(key).split(':');
+  const said = steps.length ? TRAIT[kind] : undefined;
+  return upper(said ? said(steps) : words(str(key)));
 };
 
 const MODE: Record<string, string> = {
   expertise: 'Expertise',
-  forced: 'Proficiency or expertise',
+  forcedExpertise: 'Expertise, proficient or not',
   upgrade: 'Proficiency, or expertise if already proficient',
   mastery: 'Weapon mastery',
 };
@@ -493,16 +650,40 @@ function abilityIncrease(c: Obj): string {
   );
 }
 
-/** A class table's column: a number or dice from a level on. */
+const COLUMN: Record<string, string> = {
+  string: 'text',
+  cr: 'Challenge Ratings',
+  usage: 'uses',
+};
+const PER: Record<string, string> = {
+  sr: 'Short Rest',
+  lr: 'Long Rest',
+  day: 'day',
+};
+
+/** A class table's column: its kind, and a value from each level on. */
 function scale(c: Obj): string {
   const units = str(obj(c.distance).units);
   const each = Object.entries(obj(c.scale)).map(([level, at]) => {
-    const { value, number, faces } = obj(at);
+    const { value, number, faces, per } = obj(at);
     const dice = given(faces) ? `${str(number)}d${str(faces)}` : '';
-    const said = dice || (units ? feet(value, units) : str(value));
-    return `level ${level}: ${said}`;
+    const each = given(per) ? ` per ${PER[str(per)] ?? str(per)}` : '';
+    const plain = units ? feet(value, units) : str(value);
+    return `level ${level}: ${dice || plain + each}`;
   });
-  return upper(joined(each));
+  const kind = COLUMN[str(c.type)] ?? str(c.type);
+  const said = upper(joined(each));
+  if (!kind) return said;
+  return said ? `${said} (${kind})` : upper(kind);
+}
+
+/** The features a choice of lineage changes, by their identifiers. */
+function modifies(c: Obj): string {
+  if (!Array.isArray(c.changes)) return '';
+  const names = objs(c.changes)
+    .flatMap((change) => list(change.identifiers))
+    .map((id) => words(str(id).split(':').at(-1)!));
+  return upper(joined([...new Set(names)])) || 'None';
 }
 
 const config = (say: Say): Say => {
@@ -558,18 +739,14 @@ export const SAID: Record<string, Say> = {
   ),
   ...Object.fromEntries(
     Object.keys(ABILITY).flatMap((a): [string, Say][] => {
-      const checks: Say = (f) => {
-        const held = obj(obj(f.abilities)[a]);
-        const bonus = signed(obj(held.bonuses).check);
-        return upper(joined([bonus && `${bonus} bonus`, rollMode(held.check)]));
-      };
       const of = (say: (held: Obj) => string): Say => {
         return (f) => say(obj(obj(f.abilities)[a]));
       };
       return [
         [`ability-${a}`, of(abilityScore)],
         [`save-${a}`, of(savingThrow)],
-        [`check-${a}`, checks],
+        [`check-${a}`, of((held) => abilityRoll(held, 'check'))],
+        [`attack-${a}`, of((held) => abilityRoll(held, 'attack'))],
       ];
     }),
   ),
@@ -583,20 +760,15 @@ export const SAID: Record<string, Say> = {
   damage: damages,
   healing: (f) =>
     f.healing ? button({ type: 'heal', healing: f.healing }) : '',
-  attack: (f) => (f.attack ? button({ type: 'attack', attack: f.attack }) : ''),
+  attack: (f) => attackRoll(f.attack),
   save: (f) => (f.save ? button({ type: 'save', save: f.save }) : ''),
   check: (f) => (f.check ? button({ type: 'check', check: f.check }) : ''),
   range: (f) => range(obj(f.range)),
-  area: (f) => reach({ target: f.target }),
+  area: (f) => area(obj(f.target)),
   targets: (f) => targets(obj(obj(f.target).affects)),
+  target: (f) => targeting(obj(f.target)),
   targetPrompt: (f) =>
     yesNo(obj(f.target).prompt, 'Asks to place it', "Doesn't ask to place it"),
-  targetOverride: (f) =>
-    yesNo(
-      obj(f.target).override,
-      "Its own, not the item's",
-      "As the item's, where it has one",
-    ),
   activation: timing,
   duration: (f) =>
     button({ duration: f.duration }) ||
@@ -612,7 +784,11 @@ export const SAID: Record<string, Say> = {
     return effects.length ? many(String(effects.length), 'effect') : 'None';
   },
   bonus: (f) => signed(f.magicalBonus),
-  armor: (f) => str(obj(f.armor).value),
+  // A shield's is added to the wearer's.
+  armor: (f) => {
+    const value = obj(f.armor).value;
+    return obj(f.type).value === 'shield' ? signed(value) : str(value);
+  },
   attunement: (f) => upper(str(f.attunement)),
   price: (f) => amount(obj(f.price), obj(f.price).denomination),
   weight: (f) => amount(obj(f.weight), obj(f.weight).units),
@@ -626,7 +802,7 @@ export const SAID: Record<string, Say> = {
     ]);
   },
   level: (f) => str(f.level),
-  changes: (f) => upper(changesSaid(objs(f.changes)).join(', ')),
+  changes: (f) => upper(changesSaid(objs(f.changes), true).join(', ')),
   statuses: (f) => namedAll(f.statuses),
   on: (f) => {
     if (!f.transfer) return 'When something applies it';
@@ -634,15 +810,7 @@ export const SAID: Record<string, Say> = {
   },
 
   // `system.type` where there is one, which is over the document's own.
-  kind: (f) => {
-    const t = obj(f.type);
-    return joined([
-      named(t.value, ITEM_TYPE),
-      named(t.subtype),
-      named(t.baseItem),
-      str(t.custom),
-    ]);
-  },
+  kind: itemType,
   creatureType: (f) => creatureType(obj(obj(f.details).type ?? f.type)),
   equipped: (f) => yesNo(f.equipped, 'Equipped', 'Not equipped'),
   proficient: (f) => TRAINED[str(f.proficient)] ?? '',
@@ -706,6 +874,7 @@ export const SAID: Record<string, Say> = {
   granted: config(granted),
   abilityIncrease: config(abilityIncrease),
   scale: config(scale),
+  modifies: config(modifies),
   sizes: config((c) =>
     list(c.sizes)
       .map((s) => named(s, SIZE))

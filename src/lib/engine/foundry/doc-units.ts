@@ -48,6 +48,11 @@ const ABILITIES: Rule[] = Object.entries(ABILITY).flatMap(
       `check-${a}`,
       `${name} checks`,
     ],
+    [
+      new RegExp(`^system\\.abilities\\.${a}\\.attack\\.`),
+      `attack-${a}`,
+      `${name} attacks`,
+    ],
   ],
 );
 const SKILLS: Rule[] = Object.entries(SKILL).map(([s, name]): Rule => [
@@ -157,10 +162,9 @@ const ACTIVITY: Rule[] = [
   [/^save\b/, 'save', 'Save'],
   [/^check\b/, 'check', 'Check'],
   [/^range\b/, 'range', 'Range'],
-  [/^target\.template\b/, 'area', 'Area'],
-  [/^target\.affects\b/, 'targets', 'Targets'],
+  // One unit, as the override decides whether either is used at all.
+  [/^target\.(template|affects|override)\b/, 'target', 'Area and targets'],
   [/^target\.prompt$/, 'targetPrompt', 'Placing the area'],
-  [/^target\.override$/, 'targetOverride', 'Targeting'],
   [/^activation\b/, 'activation', 'Activation'],
   [/^duration\b/, 'duration', 'Duration'],
   [/^uses\b/, 'uses', 'Uses'],
@@ -183,7 +187,8 @@ const ADVANCEMENT: Rule[] = [
   [/^classRestriction$/, 'multiclass', 'Multiclassing'],
   [/^hint$/, 'hint', 'Hint'],
   [/^configuration\.(grants|mode)$/, 'proficiencies', 'Proficiencies'],
-  [/^configuration\.(choices|pool|restriction)\b/, 'choices', 'Choices'],
+  [/^configuration\.(choices|pool|restriction|type)\b/, 'choices', 'Choices'],
+  [/^configuration\.changes$/, 'modifies', 'Modifies'],
   [/^configuration\.allowReplacements$/, 'replacements', 'Replacements'],
   [/^configuration\.allowDrops$/, 'drops', 'Other picks'],
   [/^configuration\.(items|optional)$/, 'granted', 'Granted'],
@@ -223,13 +228,18 @@ const RULES: Partial<Record<PartKind, Rule[]>> = {
 /**
  * What a field belongs to. `docType` is the document's type, or that of the
  * item on a creature that holds it; `kind` the part it's in, null for the
- * document's own. No rule: key and label are the path.
+ * document's own, and `partType` that part's type. No rule: key and label are
+ * the path.
  */
 export function unitOf(
   docType: string,
   kind: PartKind | null,
   path: string,
+  partType?: unknown,
 ): { key: string; label: string } {
+  // A table column's kind goes with its values: one without the other breaks it.
+  if (partType === 'ScaleValue' && path === 'configuration.type')
+    return { key: 'scale', label: 'Table values' };
   const rules = (kind && RULES[kind]) ?? DOCUMENT;
   const [, key, label] = rules.find(([fields]) => fields.test(path)) ?? [
     0,
@@ -246,7 +256,10 @@ export function unitOf(
 /** A unit in words; '' when it has none, or no value. */
 function wordsOf(at: Obj, key: string): string {
   const system = isObj(at.system) ? at.system : {};
-  return hasWords(key) ? SAID[key]({ ...at, ...system }) : '';
+  // `system.type` covers the document's own, which some words need too.
+  return hasWords(key)
+    ? SAID[key]({ ...at, ...system, documentType: at.type })
+    : '';
 }
 
 /** What's at a path; a step into a list is its place. */
@@ -316,7 +329,7 @@ export function shownUnit(at: Obj, key: string, paths: string[]): string {
 /** A whole part, for one that's only on one side. */
 export function shownPart(kind: PartKind | null, data: Obj): string {
   if (kind === 'activities') return button(data) || 'A button, no roll';
-  if (kind === 'effects') return effect(data);
+  if (kind === 'effects') return effect(data, true);
   if (kind === 'advancement') return advancementName(data);
   if (kind === 'results') {
     const text = textOf(str(data.description)) || str(data.name);
