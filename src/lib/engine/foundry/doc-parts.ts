@@ -46,10 +46,12 @@ export function partsIn(doc: Obj): DocPart[] {
       if (!id) return [];
       // Foundry fills in an effect's type when it stores it.
       const type = String(data.type || (kind === 'effects' ? 'base' : ''));
-      // A table's result often has no name, only its text.
-      const name = String(
-        data.title || data.name || data.description || data.text || '',
-      );
+      // A table's result often has no name, only its text. A page's `title`
+      // and an activity's `description` are objects, which name nothing.
+      const name =
+        [data.title, data.name, data.description, data.text].find(
+          (v): v is string => typeof v === 'string' && v !== '',
+        ) ?? '';
       return [{ kind, id, type, name, data }];
     });
   });
@@ -61,6 +63,116 @@ const byIdTypeName: Key = (p) => JSON.stringify([p.id, p.type, p.name]);
 const byTypeName: Key = (p) => JSON.stringify([p.type, p.name]);
 const byType: Key = (p) => p.type;
 
+/**
+ * Ids, and what each is to each kind that has it: an activity and an effect
+ * can share one.
+ */
+type Index = ReadonlyMap<string, ReadonlyMap<PartKind, string>>;
+
+/** How contents name a part that's referred to. */
+const label = (p: DocPart): [DocPart, string] => [
+  p,
+  JSON.stringify([p.kind, p.type, p.name]),
+];
+
+/** `outer` with `entries` over it. */
+function layered(outer: Index, entries: [DocPart, string][]): Index {
+  const index = new Map(outer);
+  for (const [p, value] of entries)
+    if (p.id.length === 16)
+      index.set(p.id, new Map(index.get(p.id)).set(p.kind, value));
+  return index;
+}
+
+/** The kind an id in a link is, by the step before it. */
+const STEP_KINDS = new Map<string, PartKind>([
+  ['Activity', 'activities'],
+  ['ActiveEffect', 'effects'],
+  ['Item', 'items'],
+  ['Advancement', 'advancement'],
+  ['JournalEntryPage', 'pages'],
+  ['TableResult', 'results'],
+  // The same in a data path ("system.activities.<id>").
+  ['activities', 'activities'],
+  ['effects', 'effects'],
+  ['items', 'items'],
+  ['advancement', 'advancement'],
+  ['pages', 'pages'],
+  ['results', 'results'],
+]);
+
+/** The kind an id is by the last two fields that lead to it. */
+const FIELD_KINDS = new Map<string, PartKind>([
+  ['effects._id', 'effects'],
+  ['effects.id', 'effects'],
+  ['changes._id', 'effects'],
+  ['riders.activity', 'activities'],
+  ['riders.effect', 'effects'],
+  ['riders.item', 'items'],
+  ['rider.activities', 'activities'],
+  ['rider.effects', 'effects'],
+  ['forward.activity', 'activities'],
+  ['activity.id', 'activities'],
+  ['modified.change', 'effects'],
+  ['modified.effect', 'effects'],
+  ['modified.item', 'items'],
+  ['replaced.original', 'items'],
+  ['replaced.replacement', 'items'],
+]);
+
+/** The kind of the id in a field; `fields` leaves out list places and levels. */
+function kindAt(fields: string[], holder: Obj): PartKind | undefined {
+  const tail = fields.slice(-2).join('.');
+  if (tail === 'targets.target') {
+    if (holder.type === 'activityUses') return 'activities';
+    const item = holder.type === 'itemUses' || holder.type === 'material';
+    return item ? 'items' : undefined;
+  }
+  const last = fields.at(-1);
+  if (last === 'effects') return 'effects';
+  if (last === 'container') return 'items';
+  return FIELD_KINDS.get(tail);
+}
+
+/** The kind of the ids an object is keyed by, when its field says. */
+const keyKind = (fields: string[]): PartKind | undefined =>
+  fields.at(-1) === 'added' ? 'items' : undefined;
+
+const deeper = (fields: string[], key: string): string[] =>
+  /^\d+$/.test(key) ? fields : [...fields, key];
+
+/**
+ * `text` with each whole run of letters and digits put through what `start`
+ * gives for its path, along with the kind the text or its field says it is.
+ */
+function eachId(
+  text: string,
+  docId: unknown,
+  fields: string[],
+  field: PartKind | undefined,
+  start: () => (token: string, kind: PartKind | undefined) => string,
+): string {
+  return text.replace(/[\w.-]+/g, (path) => {
+    const steps = path.split('.');
+    // Compendium.package.pack.Type.id: those name a document, not a part,
+    // and another document's parts keep their ids.
+    const outside = steps[0] === 'Compendium';
+    if (outside && steps[4] !== docId) return path;
+    const swap = start();
+    // "<item>.<advancement>" has no step that says so.
+    const origin = /^advancement(Origin|Root)$/.test(fields.at(-1) ?? '');
+    return steps
+      .map((step, i) => {
+        if (outside && i < 5) return step;
+        const kind =
+          STEP_KINDS.get(steps[i - 1]) ??
+          (origin && i === 1 ? 'advancement' : field);
+        return step.replace(/[A-Za-z0-9]+/g, (token) => swap(token, kind));
+      })
+      .join('.');
+  });
+}
+
 /** Every part of `doc`, those of its items too. */
 const allParts = (doc: Obj): DocPart[] =>
   partsIn(doc).flatMap((p) =>
@@ -68,30 +180,85 @@ const allParts = (doc: Obj): DocPart[] =>
   );
 
 /**
- * A part's data as text that's equal for equal contents: no id of its own, no
- * sort or stamps, and every part id of its document reading the same.
+ * Nested ids that aren't a part's (a summon profile's). They're made from
+ * the id of what holds them, so they say nothing about contents.
  */
-function contentsOf(data: Obj, ids: ReadonlySet<string>): string {
-  const blank = (s: string) =>
-    s.replace(/[A-Za-z0-9]+/g, (token) => (ids.has(token) ? '*' : token));
-  const write = (value: unknown, own = false): string => {
-    if (typeof value === 'string') return JSON.stringify(blank(value));
-    if (Array.isArray(value)) return `[${value.map((v) => write(v)).join()}]`;
-    if (!isObj(value)) return String(JSON.stringify(value));
-    const entries = Object.entries(value)
-      .filter(([k]) => k !== 'sort' && k !== '_stats' && !(own && k === '_id'))
-      .map(([k, v]) => `${JSON.stringify(blank(k))}:${write(v)}`);
-    // Sorted as written: keys that were ids all read the same.
-    return `{${entries.sort().join()}}`;
+function looseIds(parts: DocPart[]): Set<string> {
+  const own = new Set(parts.map((p) => p.id));
+  const found = new Set<string>();
+  const walk = (value: unknown): void => {
+    if (!value || typeof value !== 'object') return;
+    const id = (value as Obj)._id;
+    if (typeof id === 'string' && id.length === 16 && !own.has(id))
+      found.add(id);
+    Object.values(value).forEach(walk);
   };
-  return write(data, true);
+  parts.forEach((p) => walk(p.data));
+  return found;
 }
 
-/** What each part of `doc` holds, for matching it by that. */
-function contentsIn(doc: Obj): [Obj, string][] {
-  const parts = allParts(doc);
-  const ids = new Set(parts.map((p) => p.id).filter((id) => id.length === 16));
-  return parts.map((p) => [p.data, contentsOf(p.data, ids)]);
+/**
+ * What each part of `doc` holds, as text that's equal for equal contents: no
+ * id of its own or loose one, no sort or stamps, and each part id reading as
+ * what it points to.
+ */
+function contentsIn(doc: Obj): Map<Obj, string> {
+  const loose = looseIds(allParts(doc));
+  const contents = new Map<Obj, string>();
+
+  function write(
+    value: unknown,
+    index: Index,
+    fields: string[],
+    holder: Obj,
+    own = false,
+  ): string {
+    const read = (text: string, field: PartKind | undefined) =>
+      eachId(
+        // A secret block's id is made from its item's.
+        text.replace(/\bsecret-[A-Za-z0-9]{16}\b/g, 'secret-~'),
+        doc._id,
+        fields,
+        field,
+        () => (token, kind) => {
+          if (loose.has(token)) return '~';
+          const found = index.get(token);
+          if (!found) return token;
+          if (kind) return found.get(kind) ?? token;
+          return [...found.values()].sort().join();
+        },
+      );
+    if (typeof value === 'string')
+      return JSON.stringify(read(value, kindAt(fields, holder)));
+    if (Array.isArray(value))
+      return `[${value.map((v) => write(v, index, fields, holder)).join()}]`;
+    if (!isObj(value)) return String(JSON.stringify(value));
+    const entries = Object.entries(value)
+      .filter(([k, v]) => {
+        if (k === '_id') return !own && !loose.has(String(v));
+        return k !== 'sort' && k !== '_stats';
+      })
+      .map(([k, v]) => {
+        const key = JSON.stringify(read(k, keyKind(fields)));
+        return `${key}:${write(v, index, deeper(fields, k), value)}`;
+      });
+    // Sorted as written: keys that were ids may now read differently.
+    return `{${entries.sort().join()}}`;
+  }
+
+  function level(holder: Obj, outer: Index): void {
+    const parts = partsIn(holder);
+    const index = layered(outer, parts.map(label));
+    for (const p of parts) {
+      if (p.kind === 'items') level(p.data, index);
+      // An item's own parts are read inside it, so it's read with them.
+      const inner =
+        p.kind === 'items' ? layered(index, partsIn(p.data).map(label)) : index;
+      contents.set(p.data, write(p.data, inner, [p.kind], p.data, true));
+    }
+  }
+  level(doc, new Map());
+  return contents;
 }
 
 /** Which of `theirs` each of `mine` is, both of one kind. */
@@ -114,13 +281,18 @@ function pairUp(
     const open = theirs.filter((p) => !taken.has(p));
     for (const p of left) {
       const k = key(p);
-      // One added or removed has shifted the ids made from position.
-      if (
-        key === byIdTypeName &&
-        left.filter((m) => byTypeName(m) === byTypeName(p)).length !==
-          open.filter((o) => byTypeName(o) === byTypeName(p)).length
-      )
-        continue;
+      // One added or removed has shifted the ids made from position, so the
+      // ids of those alike say nothing unless both sides hold the same ones.
+      if (key === byIdTypeName) {
+        const alike = (parts: DocPart[]) =>
+          JSON.stringify(
+            parts
+              .filter((m) => byTypeName(m) === byTypeName(p))
+              .map((m) => m.id)
+              .sort(),
+          );
+        if (alike(left) !== alike(open)) continue;
+      }
       const found = open.filter((o) => key(o) === k);
       // Only one of each: two alike on either side would be a guess.
       if (found.length !== 1 || left.filter((m) => key(m) === k).length !== 1)
@@ -153,26 +325,25 @@ function newIds(
   return ids;
 }
 
-/** Old id to new, for the links in one document or one item on a creature. */
-type Scope = ReadonlyMap<string, string>;
-
 /**
  * `doc` with the ids of the parts it shares with `other` made `other`'s, and
  * links to them inside following. `by` 'id': the two came from one write.
  */
 export function alignTo(doc: Obj, other: Obj, by: 'id' | 'name'): Obj {
   const renamed = new Map<Obj, string>();
-  // Items repeat each other's activity ids, so each has a scope of its own.
-  const scopeOf = new Map<Obj, Scope>();
-  const scopeOfItem = new Map<string, Scope>();
+  const given = new Set<string>();
+  // Items repeat each other's activity ids, so each has an index of its own,
+  // of old id to new.
+  const scopeOf = new Map<Obj, Index>();
+  const scopeOfItem = new Map<string, Index>();
   const contents = new Map(
     by === 'name' ? [...contentsIn(other), ...contentsIn(doc)] : [],
   );
 
-  function plan(mine: Obj, theirs: Obj | undefined, outer: Scope): Scope {
+  function plan(mine: Obj, theirs: Obj | undefined, outer: Index): Index {
     const parts = partsIn(mine);
     const others = theirs ? partsIn(theirs) : [];
-    const scope = new Map(outer);
+    const entries: [DocPart, string][] = [];
     const items: [DocPart, DocPart | undefined][] = [];
     for (const kind of new Set(parts.map((p) => p.kind))) {
       const a = parts.filter((p) => p.kind === kind);
@@ -180,11 +351,13 @@ export function alignTo(doc: Obj, other: Obj, by: 'id' | 'name'): Obj {
       const pairs = pairUp(a, b, by, contents);
       for (const [p, id] of newIds(a, b, pairs)) {
         renamed.set(p.data, id);
-        // An unchanged one is set too, to hide the same id further out.
-        if (p.id.length === 16) scope.set(p.id, id);
+        given.add(id);
+        // An unchanged one is listed too, to hide the same id further out.
+        entries.push([p, id]);
         if (kind === 'items') items.push([p, pairs.get(p)]);
       }
     }
+    const scope = layered(outer, entries);
     for (const [p, o] of items) {
       const inner = plan(p.data, o?.data, scope);
       scopeOf.set(p.data, inner);
@@ -194,37 +367,45 @@ export function alignTo(doc: Obj, other: Obj, by: 'id' | 'name'): Obj {
   }
 
   /** `text` with each whole id in it replaced, all at once. */
-  const relink = (text: string, outer: Scope): string =>
-    text.replace(/[\w.-]+/g, (path) => {
-      const steps = path.split('.');
-      // Compendium.package.pack.Type.id: those name a document, not a part,
-      // and another document's parts keep their ids.
-      const outside = steps[0] === 'Compendium';
-      if (outside && steps[4] !== doc._id) return path;
+  const relink = (
+    text: string,
+    outer: Index,
+    fields: string[],
+    field: PartKind | undefined,
+  ): string =>
+    eachId(text, doc._id, fields, field, () => {
       let scope = outer;
-      return steps
-        .map((step, i) =>
-          outside && i < 5
-            ? step
-            : step.replace(/[A-Za-z0-9]+/g, (token) => {
-                const id = scope.get(token) ?? token;
-                // What follows an item's id is that item's.
-                scope = scopeOfItem.get(token) ?? scope;
-                return id;
-              }),
-        )
-        .join('.');
+      return (token, kind) => {
+        const found = scope.get(token);
+        // What follows an item's id is that item's.
+        if (!kind || kind === 'items') scope = scopeOfItem.get(token) ?? scope;
+        if (!found) return token;
+        if (kind) return found.get(kind) ?? token;
+        const ids = [...new Set(found.values())];
+        // Nothing says which kind. Where they'd go different ways, the id
+        // stays while something still has it; else it follows the first
+        // kind (an activity before an effect).
+        return ids.length === 1 || !given.has(token) ? ids[0] : token;
+      };
     });
 
-  function rewrite(value: unknown, outer: Scope): unknown {
-    if (typeof value === 'string') return relink(value, outer);
-    if (Array.isArray(value)) return value.map((v) => rewrite(v, outer));
+  function rewrite(
+    value: unknown,
+    outer: Index,
+    fields: string[],
+    holder: Obj,
+  ): unknown {
+    if (typeof value === 'string')
+      return relink(value, outer, fields, kindAt(fields, holder));
+    if (Array.isArray(value))
+      return value.map((v) => rewrite(v, outer, fields, holder));
     if (!isObj(value)) return value;
     const scope = scopeOf.get(value) ?? outer;
     const out: Obj = Object.fromEntries(
       Object.entries(value).map(([k, v]) => [
-        (isObj(v) && renamed.get(v)) || relink(k, scope),
-        rewrite(v, scope),
+        (isObj(v) && renamed.get(v)) ||
+          relink(k, scope, fields, keyKind(fields)),
+        rewrite(v, scope, deeper(fields, k), value),
       ]),
     );
     const id = renamed.get(value);
@@ -232,5 +413,5 @@ export function alignTo(doc: Obj, other: Obj, by: 'id' | 'name'): Obj {
     return out;
   }
 
-  return rewrite(doc, plan(doc, other, new Map())) as Obj;
+  return rewrite(doc, plan(doc, other, new Map()), [], doc) as Obj;
 }

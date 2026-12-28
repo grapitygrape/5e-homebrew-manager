@@ -179,6 +179,128 @@ describe('alignTo', () => {
     ]);
   });
 
+  // A journal page's `title` says how to show it, not what it's called.
+  const page = (_id: string, name: string, text: string) => ({
+    _id,
+    type: 'text',
+    name,
+    title: { show: true, level: 1 },
+    text: { content: text },
+  });
+
+  it("names a page by its name, whatever its title's settings", () => {
+    const theirs = {
+      pages: [page(HURT, 'Towns', 'a'), page(WARD, 'Gods', 'b')],
+    };
+    const swapped = {
+      pages: [page(HURT, 'Gods', 'c'), page(WARD, 'Towns', 'd')],
+    };
+    expect(ids(alignTo(swapped, theirs, 'name'))).toEqual({
+      Gods: WARD,
+      Towns: HURT,
+    });
+    const ahead = {
+      pages: [page(HURT, 'Gods', 'c'), page(WARD, 'Towns', 'd')],
+    };
+    const out = ids(
+      alignTo(ahead, { pages: [page(HURT, 'Towns', 'a')] }, 'name'),
+    );
+    expect(out.Towns).toBe(HURT);
+    expect(out.Gods).not.toBe(HURT);
+  });
+
+  it("doesn't name an activity by its description's settings", () => {
+    const described = act(HURT, 'attack', '', {
+      description: { chatFlavor: '' },
+    });
+    expect(partsIn(item(byId(described)))[0].name).toBe('');
+  });
+
+  it('follows an id an activity and an effect share to the right one', () => {
+    const refs = {
+      riders: { activity: [HURT], effect: [HURT] },
+      consumption: { targets: [{ type: 'activityUses', target: HURT }] },
+      forward: { activity: HURT },
+      effects: [{ _id: HURT }],
+    };
+    const mine = item(byId(act(HURT, 'forward', 'Relay', refs)), {
+      effects: [{ _id: HURT, name: 'Glow' }],
+      flags: {
+        text: link(`.Activity.${HURT}`) + link(`.ActiveEffect.${HURT}`),
+        bare: HURT,
+      },
+    });
+    const theirs = item(byId(act(WARD, 'forward', 'Relay')), {
+      effects: [{ _id: GLOW, name: 'Glow' }],
+    });
+    const out = alignTo(mine, theirs, 'name');
+    expect(acts(out)[WARD]).toMatchObject({
+      riders: { activity: [WARD], effect: [GLOW] },
+      consumption: { targets: [{ type: 'activityUses', target: WARD }] },
+      forward: { activity: WARD },
+      effects: [{ _id: GLOW }],
+    });
+    expect(out.flags).toEqual({
+      text: link(`.Activity.${WARD}`) + link(`.ActiveEffect.${GLOW}`),
+      // Nothing says which, and neither keeps the old id.
+      bare: WARD,
+    });
+    // While one does, an id that could be either stays.
+    const kept = alignTo(mine, { ...theirs, effects: mine.effects }, 'name');
+    expect((kept.flags as Obj).bare).toBe(HURT);
+  });
+
+  it("doesn't trust the id when those alike don't have the same ids", () => {
+    // Foundry has the old one and one added ahead of it since.
+    const theirs = item(byId(attack(HURT, 1), attack(NEW, 2)));
+    const out = alignTo(
+      item(byId(attack(HURT, 3), attack(WARD, 4))),
+      theirs,
+      'name',
+    );
+    for (const p of list(out)) expect([HURT, NEW]).not.toContain(p.id);
+  });
+
+  it('tells two apart by which effect each applies', () => {
+    const effects = [
+      { _id: GLOW, name: 'Glow' },
+      { _id: NEW, name: 'Dim' },
+    ];
+    const applies = (_id: string, effect: string) =>
+      act(_id, 'save', '', { effects: [{ _id: effect }] });
+    const theirs = item(byId(applies(HURT, GLOW), applies(WARD, NEW)), {
+      effects,
+    });
+    const mine = item(byId(applies(HURT, NEW), applies(WARD, GLOW)), {
+      effects,
+    });
+    expect(alignTo(mine, theirs, 'name')).toEqual({
+      ...theirs,
+      system: { activities: byId(applies(WARD, NEW), applies(HURT, GLOW)) },
+    });
+  });
+
+  it('knows two summons that swapped places', () => {
+    // A profile's id is made from its activity's.
+    const summon = (_id: string, profile: string, uuid: string) =>
+      act(_id, 'summon', '', { profiles: [{ _id: profile, uuid }] });
+    const one = 'profileofhurt001';
+    const two = 'profileofward001';
+    const theirs = item(
+      byId(summon(HURT, one, 'Actor.crab'), summon(WARD, two, 'Actor.eel')),
+    );
+    const mine = item(
+      byId(summon(HURT, one, 'Actor.eel'), summon(WARD, two, 'Actor.crab')),
+    );
+    const out = alignTo(mine, theirs, 'name');
+    expect((acts(out)[HURT] as Obj).profiles).toEqual([
+      { _id: two, uuid: 'Actor.crab' },
+    ]);
+    expect((acts(out)[WARD] as Obj).profiles).toEqual([
+      { _id: one, uuid: 'Actor.eel' },
+    ]);
+  });
+
   it('pairs the only two of a type, whatever they are called', () => {
     const theirs = item(byId(act(HURT, 'heal', 'Salve')));
     const mine = item(byId(act(WARD, 'heal', 'Balm')));
