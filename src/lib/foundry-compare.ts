@@ -55,7 +55,7 @@ import {
   nextEdit,
   type SavedEdit,
 } from '#lib/engine/foundry/saved-edits.ts';
-import type { SentLine, WorldLog } from '#lib/engine/foundry/send-log.ts';
+import type { SentLine, WorldLog, WorldRef } from '#lib/engine/foundry/send-log.ts';
 import {
   docKey,
   goingDocuments,
@@ -76,8 +76,7 @@ import { plural, type Obj } from '#lib/util.ts';
 export interface EntryTarget {
   file: string;
   clientId: string;
-  /** `worldKey` and name. */
-  world: { key: string; name: string };
+  world: WorldRef;
   /** The entry's row id. */
   row: string;
 }
@@ -270,7 +269,7 @@ export async function look(target: EntryTarget, io: ExportIo): Promise<Looked> {
   const { file, clientId, world, row } = target;
   const [brew, sendLog, edits] = await Promise.all([
     io.read(file),
-    getSendLog(file),
+    getSendLog(file, world),
     io.edits?.(file) ?? [],
   ]);
   const siteFiles = (await io.siteFiles?.(brew))?.files ?? [];

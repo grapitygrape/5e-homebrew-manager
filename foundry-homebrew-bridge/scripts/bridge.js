@@ -150,6 +150,7 @@ function handshakeParams() {
   const params = new URLSearchParams({
     world: game.world?.title ?? game.world?.id ?? 'unknown',
     worldId: game.world?.id ?? '',
+    worldUid: String(setting(CONSTANTS.SETTINGS.WORLD_UID) ?? ''),
     system: game.system?.id ?? '',
     systemVersion: game.system?.version ?? '',
     foundryVersion: game.version ?? '',

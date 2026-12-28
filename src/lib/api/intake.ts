@@ -57,7 +57,7 @@ import type {
   IntakeResultFile,
   IntakeState,
 } from '#lib/engine/intake/index.ts';
-import type { SendLog, SentUpdate } from '#lib/engine/foundry/send-log.ts';
+import type { SendLog, SentUpdate, WorldRef } from '#lib/engine/foundry/send-log.ts';
 import type { SavedEdit } from '#lib/engine/foundry/saved-edits.ts';
 import type { CopiesUpdate, PackCopies } from '#lib/engine/foundry/sent-copies.ts';
 import type { EntryUndo, UndoUpdate, WorldLosses } from '#lib/engine/foundry/entry-undo.ts';
@@ -75,11 +75,20 @@ export const getIntakeOverlay = (file: string): Promise<IntakeOverlay | null> =>
     async () => (await getJson<{ overlay: IntakeOverlay | null }>(intakeUrl(file))).overlay,
   );
 
-/** What Send to Foundry has ticked for a brew, and what it sent to which world. */
-export const getSendLog = (file: string): Promise<SendLog> =>
+/**
+ * What Send to Foundry has ticked for a brew, and what it sent to which world.
+ * `world`: ask with it before reading a world's copies or undo files, as what's
+ * kept of it may first have to move to its own id.
+ */
+export const getSendLog = (file: string, world?: WorldRef): Promise<SendLog> =>
   rpc(
-    () => loadSendLog(file),
-    async () => (await getJson<{ log: SendLog }>(`${intakeUrl(file)}?sends=1`)).log,
+    () => loadSendLog(file, world),
+    async () =>
+      (
+        await (world?.was === undefined
+          ? getJson<{ log: SendLog }>(`${intakeUrl(file)}?sends=1`)
+          : postJson<{ log: SendLog }>(intakeUrl(file), { op: 'world-log', world: { key: world.key, was: world.was } }))
+      ).log,
   );
 
 /** Keep the entries ticked on Send to Foundry. */

@@ -13,6 +13,7 @@ import { invalidateIndex } from './search.js';
 import { connect, disconnect, reportState } from './bridge.js';
 import BridgeStatus from './status.js';
 import CharacterScan from './character-scan.js';
+import { connectAgain } from './world-uid.js';
 import {
   DEFAULT_MANAGER_URLS,
   LEGACY_DEFAULT_URL,
@@ -66,6 +67,15 @@ export function registerSettings() {
       if (game.settings.get(CONSTANTS.MODULE_ID, SETTINGS.AUTO_CONNECT))
         connect();
     },
+  });
+
+  // Not shown: the world's own id (world-uid.js).
+  game.settings.register(CONSTANTS.MODULE_ID, SETTINGS.WORLD_UID, {
+    scope: 'world',
+    config: false,
+    type: String,
+    default: '',
+    onChange: () => connectAgain(),
   });
 
   // Not shown: the bridge's spell list pages, which dnd5e must be told about each load.

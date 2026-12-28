@@ -2,7 +2,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, normalize } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { setFs } from '#lib/fs/index.ts';
 import { nodeFsAdapter } from '#lib/server/node-fs.ts';
 import { configProvider, setConfigProvider, type ConfigProvider } from '#lib/services/config.ts';
@@ -437,6 +437,81 @@ describe('the edits saved from Foundry', () => {
     expect((await post({ op: 'edits', remove: [value.id] })).ok).toBe(true);
     expect((await post({ op: 'edits', add: [{ id: 'x' }] })).ok).toBe(false);
     expect(await (await GET({ params, url } as never)).json()).toEqual({ edits: [wired(units)] });
+  });
+});
+
+describe('a world whose bridge says its own id', () => {
+  afterEach(() => setFs(nodeFsAdapter));
+  const at = '2026-12-27T10:00:00Z';
+  const HERE = 'greyhollow|http://localhost:30000';
+  const KEY = 'greyhollow|aB3dE6gH9jK2mN5p';
+  const now = { key: KEY, was: HERE };
+  const undo = { row: 'spell:x', at, packs: {}, before: {}, wrote: {}, after: {}, copies: {}, line: null, sentAt: '', lost: {} };
+  /** A send and an update of a book, as they were kept in a world. */
+  async function keep(book: string, world: string, name = 'Spark') {
+    await recordSent(book, { world, name: 'Greyhollow', at, packs: { spell: 'world.spells' }, rows: { 'spell:x': { at, hash: name, docs: [] } } });
+    await saveSentCopies(book, { world, pack: 'world.spells', docs: { one: { at, sent: { _id: 'one', name } } } });
+    await saveEntryUndo(book, { world, row: 'spell:x', undo: { ...undo, sentAt: name } });
+  }
+  /** What's kept of it: by the log, the copies and the undo. */
+  const kept = async (book: string, world: string) => [
+    (await loadSendLog(book)).worlds[world]?.rows['spell:x'].hash,
+    (await getSentCopies(book, world, 'world.spells')).one?.sent.name,
+    (await getEntryUndo(book, world, 'spell:x'))?.sentAt,
+  ];
+  const all = (name: string) => [name, name, name];
+  const none = [undefined, undefined, undefined];
+
+  it('keeps what was sent to its address before, and has it at any other from then on', async () => {
+    const book = 'Same address.json';
+    await keep(book, HERE);
+    const other = { key: KEY, was: 'greyhollow|https://table.example' };
+    // Another address first: there's no telling whose it was.
+    expect((await loadSendLog(book, other)).worlds[KEY]).toBeUndefined();
+    expect(Object.keys((await loadSendLog(book, now)).worlds)).toEqual([KEY]);
+    expect((await loadSendLog(book, other)).worlds[KEY].name).toBe('Greyhollow');
+    expect(await kept(book, KEY)).toEqual(all('Spark'));
+    expect(await kept(book, HERE)).toEqual(none);
+  });
+
+  it("leaves another install's alone, and never puts older ones over its own", async () => {
+    const book = 'Two installs.json';
+    const there = 'greyhollow|http://localhost:30001';
+    await keep(book, there, 'Other');
+    await keep(book, HERE, 'Older');
+    await keep(book, KEY, 'Newer');
+    await loadSendLog(book, now);
+    expect(await kept(book, KEY)).toEqual(all('Newer'));
+    expect(await kept(book, HERE)).toEqual(all('Older'));
+    expect(await kept(book, there)).toEqual(all('Other'));
+  });
+
+  it.each(['foundry-send.json', 'foundry-sent'])("one that can't be moved (%s) is said, and the next time moves it whole", async (part) => {
+    const book = `Half ${part}.json`;
+    await keep(book, HERE);
+    setFs({
+      ...nodeFsAdapter,
+      rename: async (from, to) => {
+        if (to.includes(part)) throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' });
+        return nodeFsAdapter.rename(from, to);
+      },
+    });
+    await expect(loadSendLog(book, now)).rejects.toThrow(/foundry-sen[dt].*EBUSY/);
+    setFs(nodeFsAdapter);
+    await Promise.all([loadSendLog(book, now), loadSendLog(book, now)]);
+    expect(await kept(book, KEY)).toEqual(all('Spark'));
+    expect(await kept(book, HERE)).toEqual(none);
+  });
+
+  it('the web app does the same', async () => {
+    const { POST } = await import('../../../routes/api/homebrew/files/[file]/intake/+server.ts');
+    const book = 'Web world.json';
+    await keep(book, HERE);
+    const post = (body: object) =>
+      POST({ params: { file: book }, request: new Request('http://localhost/intake', { method: 'POST', body: JSON.stringify(body) }) } as never);
+    const { log } = await (await post({ op: 'world-log', world: now })).json();
+    expect(Object.keys(log.worlds)).toEqual([KEY]);
+    expect(await kept(book, KEY)).toEqual(all('Spark'));
   });
 });
 

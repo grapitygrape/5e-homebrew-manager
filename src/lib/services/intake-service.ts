@@ -12,7 +12,9 @@
  *                         "apply to file" (`writeIntakeToFile`).
  *   foundry-send.json     what Send to Foundry has ticked, and what went to
  *                         which world (engine/foundry/send-log.ts). Undo
- *                         leaves it alone.
+ *                         leaves it alone. A world is kept under its own
+ *                         id, or its address with a bridge older than 1.20.0;
+ *                         `loadSendLog` moves what's under the address.
  *   foundry-sent/<world>/<pack>.json  each document as it last went to a
  *                         world (engine/foundry/sent-copies.ts). Undo leaves
  *                         these alone too.
@@ -47,7 +49,7 @@
  * in the webview, the web app through /api/homebrew/files/[file]/intake.
  */
 import { fs, isMissing, path, type DirEntry } from '#lib/fs/index.ts';
-import { emptySendLog, parseSendLog, sendLogText, withSent, type SendLog, type SentUpdate } from '#lib/engine/foundry/send-log.ts';
+import { emptySendLog, parseSendLog, sendLogText, withMoved, withSent, type SendLog, type SentUpdate, type WorldRef } from '#lib/engine/foundry/send-log.ts';
 import { parseCopies, withCopies, type CopiesUpdate, type PackCopies } from '#lib/engine/foundry/sent-copies.ts';
 import { lostByRow, parseUndo, withUndo, type EntryUndo, type UndoUpdate, type WorldLosses } from '#lib/engine/foundry/entry-undo.ts';
 import { changedEdits, editsText, parseEdits, type SavedEdit } from '#lib/engine/foundry/saved-edits.ts';
@@ -142,7 +144,13 @@ export async function loadIntakeOverlay(
 
 const sendLogPath = (brewFile: string): string => path.join(intakeDir(brewFile), 'foundry-send.json');
 
-export async function loadSendLog(brewFile: string): Promise<SendLog> {
+/**
+ * What was sent. `world`: the one about to be read, compared or sent to; what
+ * was kept of it under its address is kept under its own id from then on. Ask
+ * with it first: the copies and undo files are only read under its key.
+ */
+export async function loadSendLog(brewFile: string, world?: Pick<WorldRef, 'key' | 'was'>): Promise<SendLog> {
+  if (world?.was !== undefined) await moveWorld(brewFile, world.key, world.was);
   const text = await readOr(sendLogPath(brewFile));
   return text == null ? emptySendLog() : parseSendLog(text);
 }
@@ -187,6 +195,34 @@ export async function saveSentCopies(brewFile: string, update: CopiesUpdate): Pr
   const file = copiesPath(brewFile, update.world, update.pack);
   await inTurn(file, async () => writeAtomic(file, JSON.stringify(withCopies(await readCopies(file), update))));
 }
+
+/**
+ * The folder of copies and undo files moves whole, and before the log: stopped
+ * between, the log still has the world under `was`, so the next time moves the rest.
+ */
+const moveWorld = (brewFile: string, key: string, was: string): Promise<void> =>
+  inTurn(sendLogPath(brewFile), async () => {
+    const log = await loadSendLog(brewFile);
+    if (log.worlds[key]) return;
+    const [from, to] = [sentDir(brewFile, was), sentDir(brewFile, key)];
+    const moving = async (file: string, move: () => Promise<void>) => {
+      try {
+        await move();
+      } catch (e) {
+        throw new Error(`The record of earlier sends to this world couldn't be moved, so it can't be used now. ${file}: ${errorText(e)}`);
+      }
+    };
+    if (!(await fs().exists(to)))
+      await moving(from, async () => {
+        try {
+          await fs().rename(from, to);
+        } catch (e) {
+          if (!isMissing(e)) throw e;
+        }
+      });
+    const moved = withMoved(log, { key, was });
+    if (moved !== log) await moving(sendLogPath(brewFile), () => writeAtomic(sendLogPath(brewFile), sendLogText(moved)));
+  });
 
 const undoDir = (brewFile: string, world: string): string => path.join(sentDir(brewFile, world), 'undo');
 const undoPath = (brewFile: string, world: string, row: string): string => path.join(undoDir(brewFile, world), `${textHash(row)}.json`);

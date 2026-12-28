@@ -146,6 +146,20 @@ refuses, as an old `packWrite` would ignore `remove` without a word.
   `packWrite` finds locked is locked again when it's done; an export's was
   unlocked by `packOpen` and stays unlocked.
 
+**Which world it is** (module 1.20.0, `scripts/world-uid.js`). A world's id is
+its folder's name, so two installs can each have a "test". The bridge keeps a
+random id in a world setting that isn't shown (`world-uid`) and says it when it
+connects (`worldUid`). One GM's client makes it, once, before it connects; a GM
+who connected without it connects again. What the manager keeps of a world (the
+log of what was sent, the copies, the undo files) is under the world's id with
+that (`worldKey` in `state/world-pick.svelte.ts`), so it's the same at any
+address. An older bridge doesn't say it, and the world is told by its address.
+What was kept under the address moves to the new key the first time a book is
+opened, compared, undone or sent there, unless the key has a log of its own; what
+was kept at another address stays there, as it could be another install's. A
+world copied to another folder name is another world; one copied to another
+install under the same name counts as the same one.
+
 `forms` and `stored` compare field by field. Both are `toObject()` of a document
 built by the compendium's class for that compendium, which fills in defaults,
 migrates to the running dnd5e and puts compendium art on both. Building one

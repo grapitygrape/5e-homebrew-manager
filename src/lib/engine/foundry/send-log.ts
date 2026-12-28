@@ -47,6 +47,15 @@ export interface SendLog {
   worlds: Record<string, WorldLog>;
 }
 
+/** A world as its records are kept: the log here, and the copies and undo files beside it. */
+export interface WorldRef {
+  /** `worldKey` (state/world-pick.svelte.ts). */
+  key: string;
+  name: string;
+  /** Its key by address, before its bridge said its own id: what's under that moves to `key`, unless that has some. */
+  was?: string;
+}
+
 /** What a send adds to the log. */
 export interface SentUpdate {
   world: string;
@@ -107,6 +116,13 @@ export function withSent(log: SendLog, u: SentUpdate): SendLog {
       [u.world]: { name: u.name, at: u.at, packs: { ...was?.packs, ...u.packs }, rows: Object.fromEntries(rows) },
     },
   };
+}
+
+/** What was logged under a world's address, under its own key; the same log when there's nothing to move. */
+export function withMoved(log: SendLog, { key, was }: Pick<WorldRef, 'key' | 'was'>): SendLog {
+  if (was === undefined || log.worlds[key] || !log.worlds[was]) return log;
+  const { [was]: world, ...others } = log.worlds;
+  return { ...log, worlds: { ...others, [key]: world } };
 }
 
 /**

@@ -94,6 +94,8 @@ async function unreadIn(
 
 /** When the entry's last update there was, if it can be undone. */
 export async function undoOf(t: EntryTarget): Promise<{ at: string } | null> {
+  // Before the undo file, which it may have to move.
+  await getSendLog(t.file, t.world);
   const undo = inEffect(await getEntryUndo(t.file, t.world.key, t.row));
   return undo && { at: undo.at };
 }
@@ -122,6 +124,7 @@ export async function undoUpdate(
   io: ExportIo = apiIo,
 ): Promise<'done' | 'changed' | { kept: string[] }> {
   const { file, clientId, world, row } = t;
+  const log = (await getSendLog(file, world)).worlds[world.key];
   const undo = inEffect(await getEntryUndo(file, world.key, row));
   if (!undo) throw new Error('There is no update to undo.');
   const saveUndo = (next: typeof undo | null) =>
@@ -129,7 +132,6 @@ export async function undoUpdate(
   const there = new Set(
     (await getFoundryCatalogPacks(clientId)).map((p) => p.collection),
   );
-  const log = (await getSendLog(file)).worlds[world.key];
   const lineNow = log?.rows[row];
   /** Other entries' lines that name a document. */
   const theirs = (pack: string, key: string): SentLine[] =>

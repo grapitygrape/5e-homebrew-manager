@@ -1382,6 +1382,31 @@ describe("a picture that couldn't be copied", () => {
   });
 });
 
+describe('a world whose bridge says its own id', () => {
+  /** As the app asks now, of what was sent under the world's address. */
+  const known = () => ({ ...target(FURY), world: { ...WORLD, key: 'greyhollow|one', was: WORLD.key } });
+  const flows: [string, () => Promise<unknown>][] = [
+    ['a comparison', () => compareEntry(known(), w.io)],
+    ['an undo', () => undoUpdate(known(), {}, w.io)],
+    ['whether there is an undo', () => undoOf(known())],
+    ['a send', () => sendTicked({ file: 'f', clientId: 'c', clear: false, ticked: new Set([idOf('Spark')]), world: known().world }, w.io)],
+  ];
+  it.each(flows)('%s finds what was sent and updated before', async (_, flow) => {
+    await send(FURY);
+    fileDice(3);
+    await update();
+    await flow();
+    // From here on under its own id alone, as at another address.
+    disk.log.worlds = { 'greyhollow|one': disk.log.worlds['greyhollow|one'] };
+    const there = { ...known(), world: { ...WORLD, key: 'greyhollow|one' } };
+    expect((await compareEntry(there, w.io)).aside).toEqual([]);
+    const rows = disk.log.worlds['greyhollow|one'].rows;
+    expect(Object.keys(rows)).toContain(idOf(FURY));
+    expect(Object.keys(disk.copies).filter((k) => !k.startsWith('greyhollow|one '))).toEqual([]);
+    expect(Object.keys(disk.undo).filter((k) => !k.startsWith('greyhollow|one '))).toEqual([]);
+  });
+});
+
 describe("a document Foundry has but can't read", () => {
   const SAID = "Foundry has Hot Wax, but can't read it.";
 

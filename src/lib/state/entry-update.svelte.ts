@@ -52,7 +52,7 @@ import {
   type WorldQueue,
   type Written,
 } from '#lib/state/foundry-work.svelte.ts';
-import { worldKey } from '#lib/state/world-pick.svelte.ts';
+import { worldOf } from '#lib/state/world-pick.svelte.ts';
 import { errorText, formatNumber, plural } from '#lib/util.ts';
 
 /** Where the card lists a difference: 'pick' is one nobody can pick for you. */
@@ -139,7 +139,7 @@ export class EntryUpdate {
     return {
       file: this.#tab.page!.file,
       clientId: world.clientId,
-      world: { key: worldKey(world), name: world.world },
+      world: worldOf(world),
       row: row.id,
     };
   }

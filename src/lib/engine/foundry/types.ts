@@ -786,6 +786,8 @@ export interface BridgeClientInfo {
   clientId: string;
   world: string;
   worldId: string;
+  /** The id the world keeps for itself, the same at every address; absent from modules before 1.20.0. */
+  worldUid?: string;
   system: string;
   systemVersion: string;
   foundryVersion: string;

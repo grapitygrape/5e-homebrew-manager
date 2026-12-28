@@ -44,7 +44,7 @@ import {
   type MergedPack,
   type WrittenPack,
 } from '#lib/foundry-export.ts';
-import type { Present, SentLine, WorldLog } from '#lib/engine/foundry/send-log.ts';
+import type { Present, SentLine, WorldLog, WorldRef } from '#lib/engine/foundry/send-log.ts';
 import { wentAt, type SentCopy } from '#lib/engine/foundry/sent-copies.ts';
 import { stampOf } from '#lib/engine/foundry/entry-undo.ts';
 import { applyEdits, type SavedEdit } from '#lib/engine/foundry/saved-edits.ts';
@@ -211,8 +211,7 @@ export interface TickedSend extends Omit<ExportRequest, 'choose' | 'knownPacks' 
   packs?: Record<string, string>;
   /** Row ids, or the whole book. */
   ticked: ReadonlySet<string> | 'all';
-  /** `worldKey` and name. */
-  world: { key: string; name: string };
+  world: WorldRef;
   /** How it's written; the module export passes its own, and `module`. */
   run?: (req: ExportRequest, io: ExportIo) => Promise<ExportOutcome>;
   /** Into a module: other worlds have it too, so it links to nothing of this one's. */
@@ -343,7 +342,7 @@ function settleMerge({ write, sent, absent, before, now }: MergedPack, refused: 
 export async function sendTicked(req: TickedSend, io: ExportIo = apiIo): Promise<ExportOutcome> {
   const { ticked, world, run = runFoundryExport, module = false, packs, copySlice = COPY_SLICE, at = new Date().toISOString(), ...rest } = req;
   if (rest.clear && ticked !== 'all') throw new Error('Empty first needs the whole book ticked.');
-  const [brew, results, edits, log] = await Promise.all([io.read(req.file), io.intake?.(req.file) ?? null, io.edits?.(req.file) ?? [], getSendLog(req.file)]);
+  const [brew, results, edits, log] = await Promise.all([io.read(req.file), io.intake?.(req.file) ?? null, io.edits?.(req.file) ?? [], getSendLog(req.file, world)]);
   const overlay = results ?? emptyOverlay();
   const book = sendBook(brew, (await io.siteFiles?.(brew))?.files ?? [], true, edits);
   const logged = log.worlds[world.key];

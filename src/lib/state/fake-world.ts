@@ -12,9 +12,11 @@ import {
   emptySendLog,
   parseSendLog,
   sendLogText,
+  withMoved,
   withSent,
   type SendLog,
   type SentUpdate,
+  type WorldRef,
 } from '../engine/foundry/send-log.ts';
 import {
   parseCopies,
@@ -93,7 +95,21 @@ function savedEdits(): SavedEdit[] {
 }
 
 export const fakeApi = {
-  getSendLog: async () => parseSendLog(sendLogText(disk.log)),
+  getSendLog: async (_file: string, world?: WorldRef) => {
+    if (world?.was !== undefined && !disk.log.worlds[world.key]) {
+      for (const all of [disk.copies, disk.undo] as Record<string, unknown>[]) {
+        const under = (key: string) =>
+          Object.keys(all).filter((at) => at.startsWith(`${key} `));
+        if (under(world.key).length) continue;
+        for (const at of under(world.was)) {
+          all[world.key + at.slice(world.was.length)] = all[at];
+          delete all[at];
+        }
+      }
+      disk.log = withMoved(disk.log, world);
+    }
+    return parseSendLog(sendLogText(disk.log));
+  },
   recordSent: async (_file: string, u: SentUpdate) => {
     if (disk.noLog) throw new Error(FULL);
     disk.log = withSent(disk.log, u);
