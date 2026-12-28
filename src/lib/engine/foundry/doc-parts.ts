@@ -4,8 +4,9 @@
  * share the same ids before Update compares them. The exporter's ids follow
  * position and a creator's additions have their own, so ids alone don't say
  * what's the same. A pair that can't be told apart is left unpaired: a wrong
- * one would have Update write over someone's work. By name, contents are
- * matched before ids: after one is added or removed, a position-made id points
+ * one would have Update write over someone's work. Only as many on each side
+ * that hold the very same are paired in order. By name, contents are matched
+ * before ids: after one is added or removed, a position-made id points
  * at its neighbour. By type alone, two are matched only in two builds of the
  * file, or when nothing says what was sent: a GM's own effect is of the same
  * type as any other. Foundry never changes a part's id, so one it stored at the
@@ -310,11 +311,16 @@ function pairUp(
         if (alike(left) !== alike(open)) continue;
       }
       const found = open.filter((o) => key(o) === k);
-      // Only one of each: two alike on either side would be a guess.
-      if (found.length !== 1 || left.filter((m) => key(m) === k).length !== 1)
-        continue;
-      pairs.set(p, found[0]);
-      taken.add(found[0]);
+      const twins = left.filter((m) => key(m) === k);
+      // Only one of each: two alike on either side would be a guess. As many
+      // that hold the very same can go in order, as either is right; by id
+      // where those are the same ones, so links to them stay.
+      const guess = twins.length > 1 && key !== byContents;
+      if (guess || found.length !== twins.length) continue;
+      const sameIds = twins.every((m) => withId(found, m.id));
+      const o = sameIds ? withId(found, p.id)! : found[twins.indexOf(p)];
+      pairs.set(p, o);
+      taken.add(o);
     }
   }
   return pairs;

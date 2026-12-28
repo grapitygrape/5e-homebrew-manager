@@ -1076,6 +1076,30 @@ describe('takeUnits', () => {
     ]);
   });
 
+  it('two that hold the very same, with new ids, are still those two', () => {
+    const two = (a: string, b: string, more: Obj = {}) =>
+      acts({ ...bite, _id: a }, { ...bite, _id: b, ...more });
+    const file = two(SHADE, GLOW);
+    let v = all(two(SCALD, EXTRA), { file });
+    // One of them edited in Foundry.
+    const range = { value: '30', units: 'ft' };
+    let edited = { ...v, foundry: two(SCALD, EXTRA, { range }) };
+    for (let n = 0; n < 2; n++) {
+      expect(list(v)).toEqual([]);
+      v = updated(v);
+      const d = only(edited);
+      expect([d.part[0].id, d.what, d.under, d.pick]).toEqual([
+        EXTRA,
+        'Range',
+        'foundry',
+        'foundry',
+      ]);
+      const next = updated(edited);
+      expect(next.foundry).toEqual(edited.foundry);
+      edited = next as typeof edited;
+    }
+  });
+
   // An item of the file's own, and one copied from a compendium's.
   const plain = set(crab, { 'items.0._stats': {} });
   const what = (v: Versions) => list(v).map((d) => d.slice(1));

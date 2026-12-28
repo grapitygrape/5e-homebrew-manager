@@ -113,14 +113,29 @@ describe('alignTo', () => {
     const theirs = item(
       byId(act(HURT, 'damage', 'Burn'), act(WARD, 'damage', 'Burn')),
     );
-    const mine = item(
-      byId(act(MEND, 'damage', 'Burn'), act(NEW, 'damage', 'Burn')),
-    );
+    const burn = (id: string) => act(id, 'damage', 'Burn', { dice: 2 });
+    const mine = item(byId(burn(MEND), burn(NEW)));
     expect(alignTo(mine, theirs, 'name')).toEqual(mine);
+    // Nor when they hold the same, but there's one more of them.
+    const three = item(byId(burn(HURT), burn(WARD), burn(GLOW)));
+    expect(alignTo(mine, three, 'name')).toEqual(mine);
     // Nor does one keep the id of a different thing over there.
     const other = item(byId(act(HURT, 'heal', 'Salve')));
     const out = alignTo(item(byId(act(HURT, 'save', 'Gust'))), other, 'name');
     expect(ids(out).Gust).not.toBe(HURT);
+  });
+
+  it('pairs as many that hold the very same in order', () => {
+    // Safe: nothing in either differs, so whichever is taken for the other,
+    // the file says the same of it and an edit in Foundry stays with its id.
+    const burn = (id: string) => act(id, 'damage', 'Burn');
+    const theirs = item(byId(burn(HURT), burn(WARD)));
+    const mine = item(byId(burn(MEND), burn(NEW)));
+    expect(alignTo(mine, theirs, 'name')).toEqual(theirs);
+    // With the same ids in another order, each is itself, and so is a link.
+    const links = { description: link(`.Activity.${HURT}`) };
+    const turned = item(byId(burn(WARD), burn(HURT)), links);
+    expect(alignTo(turned, theirs, 'name')).toEqual(turned);
   });
 
   // Position-made ids shift when one is added or removed.

@@ -262,31 +262,6 @@ function edit(doc: Obj, make: Maker, work: Work): void {
   }
 }
 
-/**
- * Two parts of a file that hold the very same can't be told apart, and
- * `alignTo` leaves them be: they'd be listed again each time. One gets a
- * picture of its own.
- */
-function apart(file: Obj): Obj {
-  const seen = new Set<string>();
-  const all = (f: Pick<Found, 'part' | 'data'>) =>
-    values(f.data, holdsParts(f.part)).map((v) => JSON.stringify(v));
-  // Those inside first, as changing one changes what it's in.
-  for (const { part, data } of everyPart(file).reverse()) {
-    const reads = () =>
-      [
-        keyOf(part.slice(0, -1), part.at(-1)!.kind),
-        ...all({ part, data }).sort(),
-        ...(part.at(-1)!.kind === 'items' ? everyPart(data) : [])
-          .map((f) => all(f).sort().join())
-          .sort(),
-      ].join('|');
-    for (let n = 1; seen.has(reads()); n++) data.img = `twin-${n}.webp`;
-    seen.add(reads());
-  }
-  return file;
-}
-
 /** A build gives ids by place, so one added or removed moves the others'. */
 function byPlace(file: Obj): Obj {
   const out = structuredClone(file);
@@ -380,7 +355,7 @@ function checkUpdate(v: Versions, gm: Work): Versions {
 function live(seed: number): void {
   const random = randomFrom(seed);
   const make = new Maker(random);
-  const first = byPlace(apart(make.document()));
+  const first = byPlace(make.document());
   const gm = noWork();
   const numbered = random.chance(0.5);
   let v: Versions = { sent: first, stored: first, file: first, foundry: first };
@@ -388,7 +363,6 @@ function live(seed: number): void {
     const file = structuredClone(v.file!);
     const foundry = structuredClone(v.foundry!);
     for (let n = random.below(4); n > 0; n--) edit(file, make, noWork());
-    apart(file);
     for (let n = random.below(4); n > 0; n--) edit(foundry, make, gm);
     v = { ...v, file: numbered ? byPlace(file) : file, foundry };
     v = checkUpdate(v, gm);
