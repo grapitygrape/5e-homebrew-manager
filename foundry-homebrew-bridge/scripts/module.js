@@ -60,7 +60,7 @@ Hooks.once('ready', async () => {
     }, 10_000);
   }
 
-  // First, as migrating a setting connects.
+  // First, as migrating a setting connects, and what a connection says of the world stays.
   await ensureWorldUid();
   // A migrated setting reconnects through its own onChange.
   const migrated = await migrateSettings();

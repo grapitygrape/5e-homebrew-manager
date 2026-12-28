@@ -62,6 +62,8 @@ import {
  * @property {number} failures
  * @property {EventSource|null} source
  * @property {ReturnType<typeof setTimeout>|null} retryTimer
+ * @property {number} running what the manager asked for and has no answer to yet
+ * @property {string} saidUid the world's id as this stream said it
  */
 
 /** What the handshake advertises; the manager gates UI on these. */
@@ -123,6 +125,32 @@ function update(conn, patch) {
   emit();
 }
 
+/** The world's own id (world-uid.js); '' until it's known. */
+let worldUid = '';
+
+/** Say the world's id from now on. A stream that opened without it opens again. */
+export function setWorldUid(uid) {
+  if (!uid) return;
+  worldUid = uid;
+  for (const conn of connections.values()) sayAgain(conn);
+}
+
+/** Not while something runs: its answer goes by the stream's id, so the manager would never get it. */
+function sayAgain(conn) {
+  if (conn.saidUid !== worldUid && !conn.running && connections.get(conn.url) === conn) open(conn);
+}
+
+/** Do what the manager asked for. */
+async function run(conn, handle, request) {
+  conn.running++;
+  try {
+    await handle(conn, request);
+  } finally {
+    conn.running--;
+    sayAgain(conn);
+  }
+}
+
 const setting = (key) => game.settings.get(CONSTANTS.MODULE_ID, key);
 
 function bridgeToken() {
@@ -150,7 +178,7 @@ function handshakeParams() {
   const params = new URLSearchParams({
     world: game.world?.title ?? game.world?.id ?? 'unknown',
     worldId: game.world?.id ?? '',
-    worldUid: String(setting(CONSTANTS.SETTINGS.WORLD_UID) ?? ''),
+    worldUid,
     system: game.system?.id ?? '',
     systemVersion: game.system?.version ?? '',
     foundryVersion: game.version ?? '',
@@ -184,6 +212,8 @@ export function connect({ manual = false } = {}) {
       failures: 0,
       source: null,
       retryTimer: null,
+      running: 0,
+      saidUid: worldUid,
     };
     connections.set(url, conn);
     open(conn, manual);
@@ -221,6 +251,7 @@ function open(conn, manual = false) {
   teardown(conn);
   update(conn, { status: 'connecting', clientId: null });
 
+  conn.saidUid = worldUid;
   let source;
   try {
     source = new EventSource(
@@ -253,12 +284,12 @@ function open(conn, manual = false) {
 
   source.addEventListener('query', (ev) => {
     const query = parse(ev.data);
-    if (query) void handleQuery(conn, query);
+    if (query) void run(conn, handleQuery, query);
   });
 
   source.addEventListener('command', (ev) => {
     const command = parse(ev.data);
-    if (command) void handleCommand(conn, command);
+    if (command) void run(conn, handleCommand, command);
   });
 
   // EventSource errors carry no detail, so close and ask the manager why.

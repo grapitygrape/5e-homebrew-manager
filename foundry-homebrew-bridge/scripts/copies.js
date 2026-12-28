@@ -92,7 +92,7 @@ export async function findCopies({ wanted }) {
     .map((pack) => ({ pack, matches: packMatches(pack, wanted) }))
     .filter((p) => p.matches.length);
   const opened = await readTogether(packs, PACKS_AT_ONCE, openCopies);
-  // Foundry leaves out a document that isn't valid, so count them too.
+  // A document that isn't valid is given all the same, marked so; one that can't be read or described isn't here.
   const failed = packs.filter(({ matches }, i) => (opened[i]?.length ?? 0) < matches.length);
   return {
     copies: [...worldCopies(wanted), ...opened.flatMap((copies) => copies ?? [])],

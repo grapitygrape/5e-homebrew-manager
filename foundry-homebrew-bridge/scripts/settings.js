@@ -13,7 +13,7 @@ import { invalidateIndex } from './search.js';
 import { connect, disconnect, reportState } from './bridge.js';
 import BridgeStatus from './status.js';
 import CharacterScan from './character-scan.js';
-import { connectAgain } from './world-uid.js';
+import { ensureWorldUid } from './world-uid.js';
 import {
   DEFAULT_MANAGER_URLS,
   LEGACY_DEFAULT_URL,
@@ -75,7 +75,8 @@ export function registerSettings() {
     config: false,
     type: String,
     default: '',
-    onChange: () => connectAgain(),
+    // Another client made it after this one connected.
+    onChange: () => ensureWorldUid(),
   });
 
   // Not shown: the bridge's spell list pages, which dnd5e must be told about each load.
