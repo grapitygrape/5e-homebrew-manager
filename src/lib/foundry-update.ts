@@ -266,6 +266,9 @@ export async function updateEntry(
       sent: {},
       stored: (id, has) => stored.get(id)!(id, has),
       went: Object.fromEntries(keys.map((key, i) => [ids[i], now.went[key]])),
+      since: Object.fromEntries(
+        keys.map((key, i) => [ids[i], now.comparison.since[key]]),
+      ),
       absent: [],
       declined: [],
       left: [],

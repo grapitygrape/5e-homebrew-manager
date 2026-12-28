@@ -120,10 +120,13 @@ const wisp = (trait: string): Obj => ({
 });
 
 let w: ReturnType<typeof readableWorld>;
+/** Which world `w` is. */
+let here = WORLD;
 /** The file as it is now. */
 let brew: Obj;
 beforeEach(() => {
   resetDisk();
+  here = WORLD;
   w = readableWorld(book());
   brew = w.file.brew;
 });
@@ -133,7 +136,7 @@ const idOf = (name: string): string =>
 const target = (name: string) => ({
   file: 'f',
   clientId: 'c',
-  world: WORLD,
+  world: here,
   row: idOf(name),
 });
 const send = (...names: string[]) =>
@@ -142,13 +145,13 @@ const send = (...names: string[]) =>
       file: 'f',
       clientId: 'c',
       clear: false,
-      world: WORLD,
+      world: here,
       ticked: new Set(names.map(idOf)),
     },
     w.io,
   );
 const FURY = 'Guild of Fury (Chandler)';
-const line = (name = FURY) => disk.log.worlds[WORLD.key]?.rows[idOf(name)];
+const line = (name = FURY) => disk.log.worlds[here.key]?.rows[idOf(name)];
 
 const compare = (name = FURY) => compareEntry(target(name), w.io);
 const said = (ds: Difference[]) =>
@@ -806,6 +809,337 @@ describe('an edit saved in the app', () => {
     expect([contents(), kept()]).toEqual(was);
     expect(w.log).toEqual([]);
     expect(module.written).toEqual([]);
+  });
+});
+
+describe('edits saved from one of two worlds', () => {
+  type World = typeof w;
+  const first = WORLD;
+  const second = { key: 'saltmere', name: 'Saltmere' };
+  let worlds: Map<string, World>;
+  const go = (to: typeof WORLD): void => {
+    here = to;
+    w = worlds.get(to.key)!;
+    w.open();
+  };
+  beforeEach(() => {
+    const mine = w;
+    worlds = new Map([
+      [first.key, mine],
+      [second.key, readableWorld(brew)],
+    ]);
+    go(first);
+  });
+
+  const file = (...all: Obj[]) =>
+    void (list(brew, 'foundrySubclassFeature')[0].activities = all);
+  /** What the open world has: name, dice, range. */
+  const has = () =>
+    buttons(doc('Hot Wax'))
+      .map((a) => [a.name ?? '', dice(a), range(a)])
+      .sort();
+  /** The same of the next build. */
+  const built = () => {
+    const { packs } = sendBook(brew, [], true, disk.edits).translated(
+      emptyOverlay(),
+    );
+    const of = packs.flatMap((p) => p.documents).find((d) => d.name === 'Hot Wax');
+    return buttons(of!.data)
+      .map((a) => [a.name ?? '', dice(a), range(a)])
+      .sort();
+  };
+  const gm = (change: (all: Obj[]) => void) =>
+    w.edit('Hot Wax', (d) => change(buttons(d)));
+  const setRange = (name: string, feet: string) =>
+    gm((all) => void ((all.find((a) => a.name === name)!.range as Obj).value = feet));
+  const setDice = (name: string, n: number) =>
+    gm((all) => void ((((all.find((a) => a.name === name)!.damage as Obj).parts as Obj[])[0]).number = n));
+  async function save(what: string, heading = ''): Promise<SavedEdit> {
+    const c = await compare();
+    const d = [...c.differences, ...c.added].find(
+      (x) =>
+        ('what' in x ? x.what : 'Added') === what && x.heading.endsWith(heading),
+    )!;
+    const got = editFrom(c, d);
+    if ('no' in got) throw new Error(got.no);
+    await fakeApi.changeSavedEdits('f', { add: [got] });
+    return got;
+  }
+  const listed = async () => said((await compare()).differences);
+
+  const GONE = 'Not in this file any more';
+  /** The file dropped Snuff, which was the second; Foundry's is kept. A new Flare is the second now. */
+  async function keepSnuff() {
+    file(flare('Burn'));
+    await save(GONE, 'Snuff');
+    file(flare('Burn'), flare('Flare', 2, '40'));
+  }
+
+  it("a kept activity saved again doesn't take the place of the one that has its id in the file now", async () => {
+    file(flare('Burn'), flare('Snuff'));
+    await send(FURY);
+    await keepSnuff();
+    await update();
+    setRange('Snuff', '90');
+    await save('Range', 'Snuff');
+    expect(built()).toEqual([
+      ['Burn', 1, '30'],
+      ['Flare', 2, '40'],
+      ['Snuff', 1, '90'],
+    ]);
+    expect(disk.edits.map((e) => e.what)).toEqual(['Kept from Foundry']);
+    expect(await listed()).toEqual([]);
+    // That one can be saved too.
+    setDice('Flare', 5);
+    await save('Damage', 'Flare');
+    expect(built()[1]).toEqual(['Flare', 5, '40']);
+    expect(await listed()).toEqual([]);
+    await update();
+    expect(has()).toEqual(built());
+  });
+
+  it("a kept activity is a new one in a world where its id is another's", async () => {
+    file(flare('Burn'), flare('Snuff'));
+    await send(FURY);
+    file(flare('Burn'), flare('Flare', 2, '40'));
+    go(second);
+    await send(FURY);
+    setDice('Flare', 5);
+    go(first);
+    await keepSnuff();
+    go(second);
+    expect(await listed()).toEqual([
+      ['Hot Wax › Flare', 'Damage', 'foundry', 'foundry'],
+      ['Hot Wax › Snuff', 'New', 'file', 'file'],
+    ]);
+    await update();
+    expect(has()).toEqual([
+      ['Burn', 1, '30'],
+      ['Flare', 5, '40'],
+      ['Snuff', 1, '30'],
+    ]);
+  });
+
+  it('edits of two activities that had the same id stand beside each other, and the later of one activity wins', async () => {
+    file(flare('Burn'));
+    await send(FURY);
+    file(flare('Flare'), flare('Burn'));
+    go(second);
+    await send(FURY);
+    go(first);
+    setRange('Burn', '60');
+    const burn = await save('Range');
+    go(second);
+    setRange('Flare', '90');
+    const edit = await save('Range', 'Flare');
+    expect(built()).toEqual([
+      ['Burn', 1, '60'],
+      ['Flare', 1, '90'],
+    ]);
+    expect(edit.id).not.toBe(burn.id);
+    setRange('Burn', '120');
+    await save('Range', 'Burn');
+    expect(disk.edits).toHaveLength(2);
+    expect(built()[0]).toEqual(['Burn', 1, '120']);
+    expect(await listed()).toEqual([]);
+    // The first still knows which of its activities it is.
+    go(first);
+    expect(await listed()).toEqual([
+      ['Hot Wax › Burn', 'Range', 'both', 'foundry'],
+      ['Hot Wax › Flare', 'New', 'file', 'file'],
+    ]);
+  });
+
+  it("activities without a name aren't taken for each other where they were sent in another order", async () => {
+    const [near, far] = [flare('', 1, '10'), flare('', 2, '20')];
+    for (const a of [near, far]) delete a.name;
+    file(near, far);
+    await send(FURY);
+    file(far, near);
+    go(second);
+    await send(FURY);
+    go(first);
+    gm((all) => {
+      for (const a of all) (a.range as Obj).value = `1${range(a)}`;
+    });
+    await save('Range');
+    await save('Range');
+    const now = [
+      ['', 1, '110'],
+      ['', 2, '120'],
+    ];
+    expect(built()).toEqual(now);
+    expect(await listed()).toEqual([]);
+    go(second);
+    const was = Object.fromEntries(buttons(doc('Hot Wax')).map((a) => [String(a._id), dice(a)]));
+    expect((await listed()).map(([, ...rest]) => rest)).toEqual([
+      ['Range', 'file', 'file'],
+      ['Range', 'file', 'file'],
+    ]);
+    await update();
+    expect(has()).toEqual(now);
+    expect(Object.fromEntries(buttons(doc('Hot Wax')).map((a) => [String(a._id), dice(a)]))).toEqual(was);
+  });
+
+  it('a whole send gives the parts other ids, and the edits know that', async () => {
+    file(flare('Burn'));
+    await send(FURY);
+    setRange('Burn', '60');
+    await save('Range');
+    const [near, far] = [flare('Burn', 1), flare('Burn', 3, '20')];
+    file(far, near);
+    await send(FURY);
+    expect(await listed()).toEqual([]);
+    expect(has()).toEqual([
+      ['Burn', 1, '60'],
+      ['Burn', 3, '20'],
+    ]);
+  });
+
+  it('an edit is of the same activity when an update took it out and a later one put it back', async () => {
+    file(flare('Burn'), flare('Snuff'));
+    await send(FURY);
+    setRange('Snuff', '60');
+    await save('Range');
+    file(flare('Burn'));
+    await update(FURY, () => 'file');
+    expect(has()).toHaveLength(1);
+    file(flare('Burn'), flare('Snuff'));
+    await update();
+    expect(has()[1]).toEqual(['Snuff', 1, '60']);
+    expect(await listed()).toEqual([]);
+  });
+
+  /** One that only its place, type and values tell from others. */
+  const unnamed = (n: number, feet: string): Obj => {
+    const { name: _, ...rest } = flare('', n, feet);
+    return rest;
+  };
+
+  it('a kept activity without a name is the one that was sent to another world', async () => {
+    file(unnamed(1, '10'), unnamed(2, '20'));
+    await send(FURY);
+    go(second);
+    await send(FURY);
+    go(first);
+    gm(([a]) => void ((a.range as Obj).value = '110'));
+    file(unnamed(2, '20'));
+    await save(GONE);
+    go(second);
+    expect((await listed()).map(([, ...rest]) => rest)).toEqual([
+      ['Range', 'file', 'file'],
+    ]);
+  });
+
+  it('an activity that was added, kept and changed is the same one in another world', async () => {
+    file(flare('Burn'));
+    await send(FURY);
+    go(second);
+    await send(FURY);
+    go(first);
+    w.edit('Hot Wax', (d) => {
+      const id = 'gmGlare000000000';
+      (system(d).activities as Obj)[id] = { ...flare('Glare'), _id: id };
+    });
+    await save('Added', 'Glare');
+    go(second);
+    await update();
+    go(first);
+    setRange('Glare', '90');
+    await save('Range', 'Glare');
+    go(second);
+    expect(await listed()).toEqual([
+      ['Hot Wax › Glare', 'Range', 'file', 'file'],
+    ]);
+  });
+
+  it("an activity that an edit from another world removed doesn't keep the file's changes from the other", async () => {
+    file(unnamed(1, '10'), unnamed(2, '20'));
+    await send(FURY);
+    go(second);
+    await send(FURY);
+    go(first);
+    w.edit('Hot Wax', (d) => {
+      const all = system(d).activities as Obj;
+      delete all[String(buttons(d)[0]._id)];
+    });
+    await save('Removed in Foundry');
+    file(unnamed(1, '10'), unnamed(3, '20'));
+    go(second);
+    expect((await listed()).map(([, ...rest]) => rest).sort()).toEqual([
+      ['Damage', 'file', 'file'],
+      [GONE, 'file', 'file'],
+    ]);
+  });
+
+  const removeAll = () =>
+    w.edit('Hot Wax', (d) => void (system(d).activities = {}));
+  const remove = (name: string) =>
+    w.edit('Hot Wax', (d) => {
+      const all = system(d).activities as Obj;
+      delete all[String(button(name, d)._id)];
+    });
+
+  it("an id that an edit knows a part by isn't given to another one, once that part is gone", async () => {
+    file(flare('Snuff'));
+    await send(FURY);
+    remove('Snuff');
+    await save('Removed in Foundry');
+    file(flare('Flare'), flare('Snuff'));
+    await update();
+    file(flare('Burn'), flare('Flare'), flare('Snuff'));
+    await update();
+    expect(has().map(([name]) => name)).toEqual(['Burn', 'Flare']);
+    expect(await listed()).toEqual([]);
+  });
+
+  it("a new activity isn't written over one that an edit from another world removed", async () => {
+    go(second);
+    file(unnamed(1, '10'));
+    await send(FURY);
+    gm(([a]) => void ((a.range as Obj).value = '90'));
+    go(first);
+    file(unnamed(2, '10'));
+    await send(FURY);
+    removeAll();
+    await save('Removed in Foundry');
+    file(unnamed(2, '10'), unnamed(5, '50'));
+    expect(built()).toEqual([['', 5, '50']]);
+    go(second);
+    await update();
+    expect(has()).toEqual([
+      ['', 1, '90'],
+      ['', 5, '50'],
+    ]);
+  });
+
+  it("a part one world's edit removed and another's kept is there again", async () => {
+    file(flare('Burn'), flare('Snuff'));
+    await send(FURY);
+    go(second);
+    await send(FURY);
+    go(first);
+    remove('Snuff');
+    await save('Removed in Foundry');
+    go(second);
+    await save(GONE, 'Snuff');
+    expect(disk.edits).toEqual([]);
+    expect(await listed()).toEqual([]);
+  });
+
+  const UNUSED = 'The file has changed since these were saved from Foundry, so they weren\'t used: Hot Wax (Range).';
+  it('a send, an update and a module export say which edits were set aside, when those documents go', async () => {
+    await send(FURY, 'Spark');
+    setRange('Flare', '60');
+    await save('Range');
+    expect((await send(FURY)).warnings).toEqual([]);
+    file(flare('Flare', 1, '45'));
+    expect((await update()).warnings).toEqual([UNUSED]);
+    expect((await send('Spark')).warnings).toEqual([]);
+    expect((await send(FURY)).warnings).toEqual([UNUSED]);
+    const module = world(brew, 'test-book');
+    const out = await runModuleExport({ file: 'f', clientId: 'c', clear: false, origin: 'o', packs: { class: 'Classes' } }, module.io, moduleIo(module.io));
+    expect(out.warnings).toEqual([UNUSED]);
   });
 });
 

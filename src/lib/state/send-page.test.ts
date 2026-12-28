@@ -1019,7 +1019,7 @@ describe('one send of a book at a time', () => {
 
 describe('the edits saved from Foundry', () => {
   const edit = (doc: string, was: string): SavedEdit => ({
-    id: `edit-${was}`, at: '', doc, part: [], heading: 'Fenwalker Boots', what: 'Attunement', value: 'Required', marks: [[]],
+    id: `edit-${was}`, at: '', doc, part: [], worlds: {}, heading: 'Fenwalker Boots', what: 'Attunement', value: 'Required', marks: [[]],
     changes: [{ path: 'system.attunement', was, now: 'required' }],
   });
   const REQUIRED = { label: 'Attunement', value: 'Required' };

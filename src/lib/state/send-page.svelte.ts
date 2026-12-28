@@ -79,7 +79,8 @@ import {
 } from '#lib/engine/intake/index.ts';
 import { emptySendLog, inWorld, lastWorld, type InWorld, type Present, type SendLog, type SentLine, type WorldLog } from '#lib/engine/foundry/send-log.ts';
 import { leftOutOf } from '#lib/engine/foundry/left-out.ts';
-import { applyEdits, type SavedEdit } from '#lib/engine/foundry/saved-edits.ts';
+import { applyEdits } from '#lib/engine/foundry/apply-edits.ts';
+import type { SavedEdit } from '#lib/engine/foundry/saved-edits.ts';
 import { isEditOf, SEND_GROUPS, versionHash, type SendGroup, type SendRow } from '#lib/engine/foundry/send-rows.ts';
 import type { BridgeClientInfo, WantedCopy } from '#lib/engine/foundry/types.ts';
 import type { ExportOutcome } from '#lib/foundry-export.ts';

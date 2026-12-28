@@ -131,6 +131,7 @@ const compared = (
   docs: docsOf(['fury', true]),
   unedited: {},
   aligned: {},
+  since: {},
   ...more,
 });
 const wrote = (more: object = {}) => ({

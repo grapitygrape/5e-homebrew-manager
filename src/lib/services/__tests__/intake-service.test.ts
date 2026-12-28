@@ -369,6 +369,7 @@ describe('the edits saved from Foundry', () => {
     at: 'x',
     doc: 'spell|one',
     part: [],
+    worlds: {},
     heading: 'Spark',
     what: 'Range',
     value: now,

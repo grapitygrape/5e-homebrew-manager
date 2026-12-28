@@ -465,7 +465,7 @@ describe('links to entries that stay behind', () => {
 
 describe('edits saved from Foundry', () => {
   const renamed = (now = 'Flash'): SavedEdit => ({
-    id: 'e', at: '', doc: sendBook(book(), []).rows.find((r) => r.name === 'Spark')!.docs[0], part: [], heading: 'Spark', what: 'Name', value: now, marks: [[]],
+    id: 'e', at: '', doc: sendBook(book(), []).rows.find((r) => r.name === 'Spark')!.docs[0], part: [], worlds: {}, heading: 'Spark', what: 'Name', value: now, marks: [[]],
     changes: [{ path: 'name', was: 'Spark', now }],
   });
 

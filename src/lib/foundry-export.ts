@@ -41,7 +41,8 @@
  *   Every build has the edits saved from Foundry on it
  *   (engine/foundry/saved-edits.ts), put on what the prepared data made and
  *   before the pictures, which leave an icon that's set alone. When they can't be
- *   read nothing is opened or written: that would undo them in Foundry.
+ *   read nothing is opened or written: that would undo them in Foundry. Those the
+ *   file has moved on from aren't used, and a send of their document says so.
  */
 import '#lib/engine/renderer-facts.ts';
 import {
@@ -81,7 +82,8 @@ import {
   applyIntakeOverlay,
   type IntakeOverlay,
 } from '#lib/engine/intake/overlay.ts';
-import { applyEdits, type SavedEdit, type SavedParts } from '#lib/engine/foundry/saved-edits.ts';
+import { applyEdits, type EditOn } from '#lib/engine/foundry/apply-edits.ts';
+import { asideNote, type SavedEdit } from '#lib/engine/foundry/saved-edits.ts';
 import { docKey } from '#lib/engine/foundry/send-rows.ts';
 import { textHash } from '#lib/engine/intake/state.ts';
 import { bringPictures, type PictureIo } from '#lib/foundry-pictures.ts';
@@ -280,6 +282,8 @@ export interface MergedPack {
   stored: (id: string, now: Obj | null) => Obj;
   /** When each document last went before this (`lastWent`): its copy says so when this leaves it as it was. */
   went: Record<string, string>;
+  /** `idsSince` of each. */
+  since: Record<string, string>;
   /** Kept out of the world by choice; `declined` are those it never had. */
   absent: string[];
   declined: string[];
@@ -543,8 +547,8 @@ export interface WorldBuild {
   unedited: Map<string, Obj>;
   /** The edits that changed nothing: what they were of isn't there any more. */
   aside: SavedEdit[];
-  /** The parts the others are of, by `docKey`. */
-  saved: Record<string, SavedParts>;
+  /** The others. */
+  on: EditOn[];
   warnings: string[];
 }
 
@@ -558,7 +562,7 @@ export async function buildForWorld(
   io: ExportIo = apiIo,
 ): Promise<WorldBuild> {
   const { warnings, build } = await readyToBuild(req, io, () => undefined);
-  const { packs: built, plain, aside, saved } = build(req.packs, {});
+  const { packs: built, plain, aside, on } = build(req.packs, {});
   const going = req.choose?.(built);
   const only = (all: ExportedPack[]) =>
     going ? all.map((p) => ({ ...p, documents: p.documents.filter((d) => going.has(keyOf(p, d))) })) : all;
@@ -569,7 +573,7 @@ export async function buildForWorld(
     const documents = packs.flatMap((p) => p.documents);
     usePictures(documents, new Set(documents.flatMap((d) => d.picture?.path ?? [])));
   }
-  return { packs, unedited, aside, saved, warnings };
+  return { packs, unedited, aside, on, warnings };
 }
 
 export async function runFoundryExport(
@@ -659,6 +663,10 @@ export async function runFoundryExport(
     );
     if (warning) warnings.push(warning);
   }
+
+  const written = new Set(sending.flatMap((p) => (opened.has(p.key) ? p.documents.map((d) => keyOf(p, d)) : [])));
+  const unused = asideNote(built.aside.filter((e) => written.has(e.doc)));
+  if (unused) warnings.push(unused);
 
   // Brought along by what was sent (a feature's items, a deck whose card the
   // text names), but of a type that isn't part of this send.

@@ -153,18 +153,22 @@ export function world(brew: Obj, prefix = 'world') {
     [...docs.keys()]
       .filter((k) => k.startsWith(`${pack}/`))
       .map((k) => k.slice(pack.length + 1));
-  catalog.packs.mockImplementation(async () =>
-    [...kinds.keys()].map((collection) => ({
-      collection,
-      packageType: prefix === 'world' ? 'world' : 'module',
-      count: inPack(collection).length,
-    })),
-  );
-  catalog.rows.mockImplementation(async (_c: string, pack: string) => ({
-    rows: inPack(pack).map((id) => ({
-      uuid: `Compendium.${pack}.${kinds.get(pack)}.${id}`,
-    })),
-  }));
+  /** Makes it the world that's open, when a test has more than one. */
+  const open = (): void => {
+    catalog.packs.mockImplementation(async () =>
+      [...kinds.keys()].map((collection) => ({
+        collection,
+        packageType: prefix === 'world' ? 'world' : 'module',
+        count: inPack(collection).length,
+      })),
+    );
+    catalog.rows.mockImplementation(async (_c: string, pack: string) => ({
+      rows: inPack(pack).map((id) => ({
+        uuid: `Compendium.${pack}.${kinds.get(pack)}.${id}`,
+      })),
+    }));
+  };
+  open();
   const io = {
     read: async () => structuredClone(file.brew),
     edits: fakeApi.getSavedEdits,
@@ -200,6 +204,7 @@ export function world(brew: Obj, prefix = 'world') {
   } as unknown as ExportIo;
   return {
     io,
+    open,
     docs,
     refuse,
     file,

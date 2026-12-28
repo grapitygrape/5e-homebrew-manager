@@ -13,10 +13,11 @@
  * never changes a part's id, so there only the id says what's the same,
  * whatever the names: anything else would write over a GM's own.
  *
- * `saved` in both: the parts of `doc` that saved edits are of (saved-edits.ts),
- * with the id Foundry has each by. One that an edit put in has that id itself. For
- * one that's only changed it helps where its contents don't: after an edit of
- * its name, say.
+ * `saved` in both, for a `doc` with saved edits on it (saved-edits.ts): each part
+ * as it is without them too, as a world may have it from before or after. A part
+ * an edit put in is only paired by its own id or by contents. When it was the
+ * file's once, also by what it was last sent with, and by its name then. One an
+ * edit took out is paired too, or something new would be taken for it.
  *
  * `markParts` and `findMarked` find a part of one build in a later one, when only
  * notes of the earlier one were kept. `dropLinks` takes away what points at a
@@ -36,12 +37,18 @@ export interface DocPart {
   data: Obj;
 }
 
-/** A part that a saved edit is of. */
-export interface SavedPart {
-  /** Foundry's. */
-  id: string;
-  /** What the exporter called it then; none for a part the edit put in. */
-  name?: string;
+/** What's known of a document's parts when it has saved edits on it. */
+export interface SavedParts {
+  /**
+   * `plain`: without the edits; none for a part that one put in. `here`:
+   * Foundry's id for it in the world it's compared with, when that's known.
+   * `from`: what one that's put in was when it was last sent somewhere.
+   */
+  of: Map<Obj, { plain?: DocPart; here?: string; from?: PartMark }>;
+  /** The parts that edits took out, by what held them. */
+  gone: Map<Obj, DocPart[]>;
+  /** What each part held without the edits. */
+  contents: ReadonlyMap<Obj, string>;
 }
 
 /** A document's own parts; an item on a creature has parts of its own. */
@@ -287,65 +294,119 @@ function pairUp(
   mine: DocPart[],
   theirs: DocPart[],
   contents: ReadonlyMap<Obj, string>,
-  saved: ReadonlyMap<Obj, SavedPart> = new Map(),
+  saved?: SavedParts,
+  gone: DocPart[] = [],
 ): Map<DocPart, DocPart> {
   const pairs = new Map<DocPart, DocPart>();
   const taken = new Set<DocPart>();
   const byContents: Key = (p) =>
     JSON.stringify([p.type, p.name, contents.get(p.data)]);
-  const passes = [byContents, byIdTypeName, byTypeName, byType];
-  for (const key of passes) {
-    const left = mine.filter((p) => !pairs.has(p));
+  const pair = (p: DocPart, o: DocPart): void => {
+    pairs.set(p, o);
+    taken.add(o);
+  };
+  const byId = (
+    parts: DocPart[],
+    idOf: (p: DocPart) => string | undefined,
+  ): void => {
+    for (const p of parts) {
+      const o = pairs.has(p) ? undefined : withId(theirs, idOf(p) ?? '');
+      if (o && !taken.has(o) && o.type === p.type) pair(p, o);
+    }
+  };
+  /** As it is without the edits, or as it was sent before the file dropped it. */
+  const before = (p: DocPart): DocPart | undefined => {
+    const { plain, from } = saved?.of.get(p.data) ?? {};
+    return plain ?? (from && { ...p, type: from.type, name: from.name });
+  };
+  const pass = (key: Key, parts: DocPart[], plain = false): void => {
+    const was = new Map(parts.map((p) => [p, (plain && before(p)) || p]));
+    const left = parts.filter((p) => !pairs.has(p));
     const open = theirs.filter((p) => !taken.has(p));
     for (const p of left) {
-      const k = key(p);
+      const k = key(was.get(p)!);
       // One added or removed has shifted the ids made from position, so the
       // ids of those alike say nothing unless both sides hold the same ones.
       if (key === byIdTypeName) {
-        const alike = (parts: DocPart[]) =>
+        const name = byTypeName(was.get(p)!);
+        const alike = (some: DocPart[]) =>
           JSON.stringify(
-            parts
-              .filter((m) => byTypeName(m) === byTypeName(p))
+            some
+              .filter((m) => byTypeName(m) === name)
               .map((m) => m.id)
               .sort(),
           );
-        if (alike(left) !== alike(open)) continue;
+        if (alike(left.map((m) => was.get(m)!)) !== alike(open)) continue;
       }
       const found = open.filter((o) => key(o) === k);
-      const twins = left.filter((m) => key(m) === k);
+      const twins = left.filter((m) => key(was.get(m)!) === k);
       // Only one of each: two alike on either side would be a guess. As many
       // that hold the very same can go in order, as either is right; by id
       // where those are the same ones, so links to them stay.
       const guess = twins.length > 1 && key !== byContents;
       if (guess || found.length !== twins.length) continue;
       const sameIds = twins.every((m) => withId(found, m.id));
-      const o = sameIds ? withId(found, p.id)! : found[twins.indexOf(p)];
-      pairs.set(p, o);
-      taken.add(o);
+      pair(p, sameIds ? withId(found, p.id)! : found[twins.indexOf(p)]);
     }
-    if (key !== byContents) continue;
-    // Elsewhere the id may be another part's, so its name has to say it too.
-    for (const p of mine) {
-      const known = pairs.has(p) ? undefined : saved.get(p.data);
-      const o = known && withId(theirs, known.id);
-      if (!o || taken.has(o) || o.type !== p.type) continue;
-      if (o.name !== p.name && o.name !== known.name) continue;
-      pairs.set(p, o);
-      taken.add(o);
-    }
+  };
+
+  // Where Foundry's id is known, only that says which it is.
+  const here = (p: DocPart) => saved?.of.get(p.data)?.here;
+  byId([...mine, ...gone], here);
+  const [rest, out] = [mine, gone].map((all) => all.filter((p) => !here(p)));
+  const [built, added] = [false, true].map((is) =>
+    rest.filter((p) => isAdded(saved, p) === is),
+  );
+  pass(byContents, rest);
+  byId(added, (p) => p.id);
+  for (const p of added) {
+    const from = saved!.of.get(p.data)?.from;
+    const alike = theirs.filter(
+      (o) =>
+        !!from &&
+        !taken.has(o) &&
+        o.type === from.type &&
+        o.name === from.name &&
+        markOf(contents.get(o.data)!) === from.holds,
+    );
+    if (alike.length === 1 && !pairs.has(p)) pair(p, alike[0]);
   }
+  if (saved) pass(byContents, [...built, ...out], true);
+  // Those the file doesn't have now, by itself or by an edit. While one is
+  // left, its type alone doesn't say that another is meant.
+  const once = [...out, ...added.filter(before)];
+  const sure = (parts: DocPart[]) => {
+    const left = once.filter((p) => !pairs.has(p)).map((p) => before(p)!.type);
+    return parts.filter((p) => !left.includes(p.type));
+  };
+  const both = (key: Key, parts: DocPart[]): void => {
+    if (saved) pass(key, parts, true);
+    pass(key, parts);
+  };
+  const [named, unnamed] = [true, false].map((is) =>
+    built.filter((p) => !!p.name === is),
+  );
+  both(byIdTypeName, built);
+  both(byTypeName, [...named, ...sure(unnamed)]);
+  pass(
+    byTypeName,
+    once.filter((p) => before(p)!.name),
+    true,
+  );
+  both(byType, sure(built));
   return pairs;
 }
 
-/** The id each of `mine` gets: its pair's, else its own unless that's taken. */
+/** The id each of `mine` gets: its pair's, else its own unless that's taken, or `spent`. */
 function newIds(
   mine: DocPart[],
   theirs: DocPart[],
   pairs: ReadonlyMap<DocPart, DocPart>,
+  spent: readonly string[],
 ): Map<DocPart, string> {
   const ids = new Map<DocPart, string>();
   for (const [p, o] of pairs) ids.set(p, o.id);
-  const used = new Set([...theirs.map((o) => o.id), ...ids.values()]);
+  const used = new Set([...theirs.map((o) => o.id), ...ids.values(), ...spent]);
   const own = new Set(mine.map((p) => p.id));
   for (const p of mine) {
     if (ids.has(p)) continue;
@@ -377,44 +438,53 @@ export const anyPack = (text: string): string =>
     'Compendium.',
   );
 
+const markOf = (contents: string): string => textHash(anyPack(contents));
+
 /** Marks the parts of `doc`, or of an item in it. */
 export function markParts(doc: Obj): (holder: Obj) => PartMark[] {
   const contents = contentsIn(doc);
   return (holder) =>
     partsIn(holder).map(({ data, ...p }) => ({
       ...p,
-      holds: textHash(anyPack(contents.get(data)!)),
+      holds: markOf(contents.get(data)!),
     }));
 }
 
 /**
- * Which parts of `holder` have these marks from an earlier build, by the mark's
- * `partKey`; `now`: its own marks. Paired as two builds are, but for one that
- * only its type speaks for: that would be a guess.
+ * Which part each of `marks`, of an earlier build, is in one that has the marks
+ * `now`: by `partKey`. Paired as two builds are, but for one that only its type
+ * speaks for: that would be a guess. So one without a name has to hold the very
+ * same, or be the only one of its type both times, in the same place.
  */
 export function findMarked(
-  holder: Obj,
   now: PartMark[],
   marks: PartMark[],
-): Map<string, DocPart> {
-  const mine = partsIn(holder);
-  const theirs = marks.map(({ holds, ...m }) => ({ ...m, data: {}, holds }));
-  const contents = new Map([
-    ...mine.map((p, i): [Obj, string] => [p.data, now[i].holds]),
-    ...theirs.map((m): [Obj, string] => [m.data, m.holds]),
-  ]);
-  const found = new Map<string, DocPart>();
-  for (const kind of kindsIn(holder)) {
+): Map<string, PartMark> {
+  const byData = new Map<Obj, PartMark>();
+  const parts = (all: PartMark[]) =>
+    all.map((m): DocPart => {
+      const data = {};
+      byData.set(data, m);
+      const { kind, id, type, name } = m;
+      return { kind, id, type, name, data };
+    });
+  const [mine, theirs] = [parts(now), parts(marks)];
+  const contents = new Map([...byData].map(([data, m]) => [data, m.holds]));
+  const isLone = (all: PartMark[], { kind, type }: PartMark) =>
+    all.filter((m) => m.kind === kind && m.type === type).length === 1;
+  const found = new Map<string, PartMark>();
+  for (const kind of new Set(now.map((m) => m.kind))) {
     const [a, b] = [mine, theirs].map((all) =>
       all.filter((p) => p.kind === kind),
     );
-    for (const [p, m] of pairUp(a, b, contents)) {
+    for (const [p, o] of pairUp(a, b, contents)) {
+      const [m, was] = [p, o].map(({ data }) => byData.get(data)!);
       const isIt =
-        p.name === m.name &&
-        (!!p.name ||
-          p.id === m.id ||
-          contents.get(p.data) === contents.get(m.data));
-      if (isIt) found.set(partKey(m), p);
+        m.name === was.name &&
+        (!!m.name ||
+          m.holds === was.holds ||
+          (m.id === was.id && isLone(now, m) && isLone(marks, was)));
+      if (isIt) found.set(partKey(was), m);
     }
   }
   return found;
@@ -470,41 +540,72 @@ const kindsIn = (doc: Obj): Set<PartKind> =>
 export const isGear = (item: Obj | undefined): boolean =>
   isObj(item?._stats) && !!item._stats.compendiumSource;
 
-const isAdded = (saved: ReadonlyMap<Obj, SavedPart>, p: DocPart): boolean =>
-  saved.has(p.data) && saved.get(p.data)!.name === undefined;
+/** Whether a saved edit put it in. */
+const isAdded = (saved: SavedParts | undefined, p: DocPart): boolean =>
+  !!saved && !saved.of.get(p.data)?.plain;
+
+/**
+ * The parts of `doc`, which is `plain` with saved edits on it. The edits leave
+ * the ids of `plain` as they are. `here`: Foundry's id for some, by path.
+ * `from`: by id, for those that edits put in.
+ */
+export function savedParts(
+  doc: Obj,
+  plain: Obj,
+  here: { part: { kind: PartKind; id: string }[]; id: string }[],
+  from: ReadonlyMap<string, PartMark>,
+): SavedParts {
+  const known = new Map(here.map((h) => [h.part.map(partKey).join('|'), h.id]));
+  const saved: SavedParts = {
+    of: new Map(),
+    gone: new Map(),
+    contents: contentsIn(plain),
+  };
+  const walk = (mine: Obj, was: Obj | undefined, at: string[]): void => {
+    const left = new Map((was ? partsIn(was) : []).map((p) => [partKey(p), p]));
+    const note = (p: DocPart, own: DocPart | undefined): void => {
+      const path = [...at, partKey(p)];
+      left.delete(partKey(p));
+      saved.of.set(p.data, {
+        plain: own,
+        here: known.get(path.join('|')),
+        from: from.get(p.id),
+      });
+      if (p.kind === 'items' && own !== p) walk(p.data, own?.data, path);
+    };
+    for (const p of partsIn(mine)) note(p, left.get(partKey(p)));
+    const gone = [...left.values()];
+    saved.gone.set(mine, gone);
+    for (const p of gone) note(p, p);
+  };
+  walk(doc, plain, []);
+  return saved;
+}
 
 /**
  * `doc` with the ids of the parts it shares with `other` made `other`'s, and
  * links to them inside following. One it doesn't share has an id `other`
- * doesn't use.
+ * doesn't use, nor one of `spent`: those of parts that have been there.
  */
 export function alignTo(
   doc: Obj,
   other: Obj,
-  saved: Map<Obj, SavedPart> = new Map(),
+  saved?: SavedParts,
+  spent: readonly string[] = [],
 ): Obj {
-  const contents = new Map([...contentsIn(other), ...contentsIn(doc)]);
+  const contents = new Map([
+    ...contentsIn(other),
+    ...contentsIn(doc),
+    ...(saved?.contents ?? []),
+  ]);
   const renamed = new Map<Obj, string>();
   const plan = (mine: Obj, theirs: Obj | undefined): void => {
+    const gone = saved?.gone.get(mine) ?? [];
     for (const kind of kindsIn(mine)) {
       const [a, b] = [mine, theirs].map((d) => ofKind(d, kind));
-      const known = new Map(
-        a.flatMap((p): [DocPart, DocPart][] => {
-          const o = isAdded(saved, p) ? withId(b, p.id) : undefined;
-          return o?.type === p.type ? [[p, o]] : [];
-        }),
-      );
-      const taken = new Set(known.values());
-      const pairs = new Map([
-        ...known,
-        ...pairUp(
-          a.filter((p) => !isAdded(saved, p)),
-          b.filter((o) => !taken.has(o)),
-          contents,
-          saved,
-        ),
-      ]);
-      for (const [p, id] of newIds(a, b, pairs)) {
+      const out = gone.filter((p) => p.kind === kind);
+      const pairs = pairUp(a, b, contents, saved, out);
+      for (const [p, id] of newIds(a, b, pairs, spent)) {
         renamed.set(p.data, id);
         if (kind === 'items') plan(p.data, pairs.get(p)?.data);
       }
@@ -521,13 +622,14 @@ export function alignTo(
  * when it was sent. When it wasn't, gear's is by the same type and name, as its
  * ids are the compendium's. A build's own follow position, so one can come back
  * for something else: there it has to hold the very same, as it does after an
- * update that kept no copy.
+ * update that kept no copy. `spent`: as `alignTo` has it.
  */
 export function keepApart(
   doc: Obj,
   sent: Obj,
   held: Obj[],
-  saved: Map<Obj, SavedPart> = new Map(),
+  saved?: SavedParts,
+  spent: readonly string[] = [],
 ): Obj {
   let read: Map<Obj, string> | undefined;
   // Few need it, and it reads every part of each version.
@@ -542,7 +644,17 @@ export function keepApart(
       const theirs = others.flatMap((d) => ofKind(d, kind));
       const inSent = ofKind(went, kind);
       const same = new Map<DocPart, DocPart>();
+      const taken = new Set<string>();
+      // Saved from this world, where someone had added it.
       for (const p of a) {
+        const id = saved?.of.get(p.data)?.here;
+        const o = id && !withId(inSent, p.id) ? withId(theirs, id) : undefined;
+        if (o?.type !== p.type) continue;
+        same.set(p, o);
+        taken.add(o.id);
+      }
+      for (const p of a) {
+        if (same.has(p) || taken.has(p.id)) continue;
         const known = withId(inSent, p.id);
         const isIt = theirs.some((o) => {
           if (o.id !== p.id || o.type !== p.type) return false;
@@ -553,11 +665,11 @@ export function keepApart(
         });
         if (isIt) same.set(p, p);
       }
-      for (const [p, id] of newIds(a, theirs, same)) {
+      for (const [p, id] of newIds(a, theirs, same, spent)) {
         renamed.set(p.data, id);
         if (kind !== 'items' || !same.has(p)) continue;
-        const its = theirs.filter((o) => o.id === p.id).map((o) => o.data);
-        plan(p.data, withId(inSent, p.id)?.data, its);
+        const its = theirs.filter((o) => o.id === id).map((o) => o.data);
+        plan(p.data, withId(inSent, id)?.data, its);
       }
     }
   };
@@ -566,33 +678,13 @@ export function keepApart(
 }
 
 /**
- * `doc` with another id for each part of `holder` that has one of `taking`, which are
- * to be put in there. `holder` is `doc` or an item in it.
+ * `doc` with its parts' ids as `renamed` has them, and the links to them. What
+ * `saved` has of its parts is added for them as they are now.
  */
-export function makeRoom(
-  doc: Obj,
-  holder: Obj,
-  taking: { kind: PartKind; id: string }[],
-): Obj {
-  const renamed = new Map<Obj, string>();
-  for (const kind of kindsIn(holder)) {
-    const theirs = taking.flatMap((t) =>
-      t.kind === kind ? [{ ...t, type: '', name: '', data: {} }] : [],
-    );
-    for (const [p, id] of newIds(ofKind(holder, kind), theirs, new Map()))
-      if (id !== p.id) renamed.set(p.data, id);
-  }
-  return renamed.size ? withIds(doc, renamed) : doc;
-}
-
-/**
- * `doc` with its parts' ids as `renamed` has them, and the links to them. The
- * parts of it that are in `saved` are added to that as they are now.
- */
-function withIds(
+export function withIds(
   doc: Obj,
   renamed: ReadonlyMap<Obj, string>,
-  saved?: Map<Obj, SavedPart>,
+  saved?: SavedParts,
 ): Obj {
   const given = new Set<string>();
   // Items repeat each other's activity ids, so each has an index of its own,
@@ -662,8 +754,8 @@ function withIds(
     );
     const id = renamed.get(value);
     if (id && '_id' in value) out._id = id;
-    const known = saved?.get(value);
-    if (known) saved!.set(out, known);
+    const known = saved?.of.get(value);
+    if (known) saved!.of.set(out, known);
     return out;
   }
 
