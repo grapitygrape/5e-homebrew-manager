@@ -527,6 +527,8 @@ export interface FoundCopy {
     kind: 'compendium' | 'world';
     /** The compendium's label, or "World items" or "World actors". */
     label: string;
+    /** The folders of the Compendium sidebar the compendium is in, outermost first; none at the top. */
+    path?: string[];
     /** The folder it's in there. */
     folder?: string;
     /** A compendium's: whose it is. */
@@ -541,6 +543,12 @@ export interface FoundCopy {
   ours: boolean;
   /** Has Neptunium's flag. */
   neptunium: boolean;
+}
+
+/** What a `findCopies` found, and the labels of the compendia with a match that couldn't be opened. */
+export interface CopiesFound {
+  copies: FoundCopy[];
+  unread: string[];
 }
 
 /**
@@ -732,6 +740,8 @@ export interface BridgeResult {
   forms?: (Record<string, unknown> | null)[];
   /** A findCopies (module 1.20.0). */
   copies?: FoundCopy[];
+  /** Labels of the compendia with a match that couldn't be opened. */
+  unread?: string[];
   /** A pictureCopy: paths now in Foundry's data folder, paths that were there
    * already, and paths it had no time for. Failures are in `failed`. */
   copied?: string[];

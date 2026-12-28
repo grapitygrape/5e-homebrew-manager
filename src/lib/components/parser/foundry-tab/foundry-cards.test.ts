@@ -141,6 +141,7 @@ function pageOf(): SendPage {
       documentName: 'Item',
       type: 'subclass',
     }),
+    copyNeedsBuild: () => false,
     prepared: () => 'ready',
     inWorld: () => there,
     checkWorld: async () => {},
@@ -578,7 +579,12 @@ describe('View', () => {
     ...more,
   });
   const OWN = copy(SENT_ID, {
-    where: { kind: 'compendium', label: 'Classes', packageType: 'world' },
+    where: {
+      kind: 'compendium',
+      label: 'Classes',
+      path: ['The Tallow Road'],
+      packageType: 'world',
+    },
     ours: true,
   });
   const LOOSE = copy('Item.b', { book: 'TTR' });
@@ -587,7 +593,7 @@ describe('View', () => {
   let looks: {
     client: string;
     name: string;
-    answer: (copies: FoundCopy[]) => Promise<void>;
+    answer: (copies: FoundCopy[], unread?: string[]) => Promise<void>;
     fail: (why: string) => Promise<void>;
   }[];
   const REST = 500;
@@ -620,7 +626,10 @@ describe('View', () => {
           looks.push({
             client,
             name,
-            answer: (copies) => (resolve(copies), settle()),
+            answer: (copies, unread = []) => (
+              resolve({ copies, unread }),
+              settle()
+            ),
             fail: (why) => (reject(new Error(why)), settle()),
           });
         }),
@@ -718,19 +727,73 @@ describe('View', () => {
     goTo(tab, EMBER);
     await looks[0].answer([OWN]);
     expect(line(tab).line).toBe('Looking in greyhollow…');
-    // Nor after that one has been asked about.
+    expect(tab.copies).toBeNull();
+    await rest(tab);
+    await looks[1].answer([]);
+    expect(line(tab).line).toBe('Not in greyhollow');
+  });
+
+  it('asks a slow world one thing at a time, and only about the entry it ends on', async () => {
+    const tab = await tabOf(null);
+    await rest(tab);
+    goTo(tab, EMBER);
+    await rest(tab);
     goTo(tab, FURY);
     await rest(tab);
     goTo(tab, EMBER);
     await rest(tab);
-    await looks[2].answer([]);
-    await looks[1].answer([OWN]);
+    expect(looks).toHaveLength(1);
+    expect(tab.looking).toBe(true);
+    // The first one failing is nothing to the entry that waited.
+    await looks[0].fail('Foundry took too long.');
     expect(looks.map((l) => l.name)).toEqual([
-      'Guild of Fury',
       'Guild of Fury',
       'Guild of Embers',
     ]);
-    expect(line(tab).line).toBe('Not in greyhollow');
+    expect(tab.lookProblem).toBe('');
+    await looks[1].answer([LOOSE]);
+    expect(line(tab).line).toBe('1 found in greyhollow');
+    expect(looks).toHaveLength(2);
+    expect(tab.looking).toBe(false);
+  });
+
+  it('"Try again" does nothing while it looks', async () => {
+    const tab = await tabOf('view');
+    await looks[0].fail('Foundry went away.');
+    void tab.look();
+    void tab.look();
+    expect(looks).toHaveLength(2);
+    await looks[1].fail('Foundry went away.');
+    expect(looks).toHaveLength(2);
+    expect(tab.looking).toBe(false);
+  });
+
+  it("doesn't build a large book anew for an entry the cursor rests in, only for its open card", async () => {
+    const documentOf = vi.fn(() => ({
+      name: 'Guild of Fury',
+      documentName: 'Item',
+      type: 'consumable',
+    }));
+    state = { documentOf, copyNeedsBuild: () => true };
+    const tab = await tabOf(null);
+    await rest(tab);
+    expect(documentOf).not.toHaveBeenCalled();
+    expect(looks).toHaveLength(0);
+    expect(line(tab)).toMatchObject({
+      line: 'Open to look in greyhollow',
+      off: false,
+    });
+    tab.open = 'view';
+    expect(line(tab).line).toBe('Looking in greyhollow…');
+    await looks[0].answer([OWN]);
+    tab.open = null;
+    expect(line(tab).line).toBe('1 found in greyhollow');
+    // The world reloads with the card open: nobody else will ask.
+    tab.open = 'view';
+    await looks[1].answer([OWN]);
+    bridge.clients = [{ ...world('greyhollow'), clientId: 'reloaded' }];
+    await rest(tab);
+    expect(looks[2].client).toBe('reloaded');
   });
 
   it('asks a world of its own, and drops what another one says late', async () => {
@@ -790,9 +853,10 @@ describe('View', () => {
     void tab.look();
     done({ packs: [], failed: [], warnings: [] });
     await run;
+    await rest(tab);
+    expect(looks).toHaveLength(2);
     await looks[1].answer([]);
     expect(tab.copies).toHaveLength(1);
-    await rest(tab);
     expect(looks).toHaveLength(3);
   });
 
@@ -806,13 +870,6 @@ describe('View', () => {
     await looks[1].answer([OWN]);
     expect(actionTags(viewCard(tab), 'open-copy')).toHaveLength(1);
     expect(viewCard(tab)).not.toContain('Looking again…');
-    // Opened twice: the first answer comes last, and is older.
-    tab.open = null;
-    tab.open = 'view';
-    void tab.look();
-    await looks[3].answer([OWN]);
-    await looks[2].answer([]);
-    expect(tab.copies).toHaveLength(1);
     // The cursor moves; the card stays on its entry.
     goTo(tab, EMBER);
     expect(tab.copies).toHaveLength(1);
@@ -836,6 +893,130 @@ describe('View', () => {
     expect(after).toContain('Not in greyhollow');
     expect(after).not.toContain('Foundry went away.');
     expect(hasAction(after, 'look-again')).toBe(false);
+  });
+
+  it('a failed look doesn\'t leave an earlier "Not in" standing', async () => {
+    const tab = await found();
+    expect(line(tab).line).toBe('Not in greyhollow');
+    tab.open = 'view';
+    await looks[1].fail('Foundry went away.');
+    expect(viewCard(tab)).not.toContain('Not in greyhollow');
+    // Nor while it looks again, nor when another entry was looked for since.
+    void tab.look();
+    expect(viewCard(tab)).not.toContain('Not in greyhollow');
+    await looks[2].fail('Foundry went away.');
+    tab.open = null;
+    goTo(tab, EMBER);
+    await rest(tab);
+    await looks[3].fail('Foundry went away.');
+    goTo(tab, FURY);
+    expect(line(tab).line).toBe("Couldn't look in greyhollow");
+    expect(tab.copies).toBeNull();
+  });
+
+  it('nor when the look fails after the cursor has left', async () => {
+    const tab = await found();
+    tab.open = 'view';
+    tab.open = null;
+    goTo(tab, EMBER);
+    await looks[1].fail('Foundry went away.');
+    expect(tab.lookProblem).toBe('');
+    goTo(tab, FURY);
+    expect(line(tab).line).toBe("Couldn't look in greyhollow");
+    await rest(tab);
+    expect(looks).toHaveLength(3);
+  });
+
+  it('nor after a send, before the world has answered again', async () => {
+    const tab = await found();
+    tab.open = 'send';
+    await tab.send();
+    expect(line(tab).line).toBe('Looking in greyhollow…');
+    tab.open = 'view';
+    expect(viewCard(tab)).not.toContain('Not in greyhollow');
+    await looks[1].fail('Foundry went away.');
+    const body = viewCard(tab);
+    expect(body).not.toContain('Not in greyhollow');
+    expect(body).toContain("Couldn't look in greyhollow: Foundry went away.");
+  });
+
+  it("says which compendia it couldn't look in, and not that there are none", async () => {
+    const tab = await tabOf('view');
+    await looks[0].answer([], ['Gear', 'Loot']);
+    const body = viewCard(tab);
+    expect(body).toContain("Couldn't look in Gear, Loot.");
+    expect(body).not.toContain('Not in greyhollow');
+    expect(line(tab)).toMatchObject({
+      line: "None found in greyhollow, 2 compendiums couldn't be read",
+      tone: 'warning',
+    });
+    void tab.look();
+    await looks[1].answer([LOOSE], ['Gear']);
+    expect(actionTags(viewCard(tab), 'open-copy')).toHaveLength(1);
+    expect(line(tab).line).toBe(
+      "1 found in greyhollow, 1 compendium couldn't be read",
+    );
+    void tab.look();
+    await looks[2].answer([LOOSE]);
+    expect(viewCard(tab)).not.toContain("Couldn't look in");
+  });
+
+  it("a copy isn't called gone while a compendium is unread", async () => {
+    const tab = await tabOf('view');
+    await looks[0].answer([OWN]);
+    openInFoundry.mockRejectedValue(new Error('Nothing has that id.'));
+    const press = tab.openCopy(tab.copies![0]);
+    await vi.advanceTimersByTimeAsync(0);
+    await looks[1].answer([], ['Classes']);
+    await press;
+    expect(tab.openProblem).toBe('Nothing has that id.');
+  });
+
+  it('a press on a copy looks again after a look that is under way', async () => {
+    const tab = await tabOf('view');
+    await looks[0].answer([OWN]);
+    openInFoundry.mockRejectedValue(new Error('Nothing has that id.'));
+    const [own] = tab.copies!;
+    void tab.look();
+    const press = tab.openCopy(own);
+    await vi.advanceTimersByTimeAsync(0);
+    // Asked before the press, so it can still have it.
+    expect(looks).toHaveLength(2);
+    await looks[1].answer([OWN]);
+    await looks[2].answer([]);
+    await press;
+    expect(tab.openProblem).toContain("isn't there any more");
+  });
+
+  it.each<[string, (tab: FoundryTab) => void]>([
+    [
+      'the world was changed',
+      (tab) => tab.page!.world.choose(bridge.clients[1]),
+    ],
+    [
+      'the card was left and opened again',
+      (tab) => {
+        tab.open = null;
+        tab.open = 'view';
+      },
+    ],
+  ])('says nothing of a press once %s', async (_what, meanwhile) => {
+    bridge.clients = [world('greyhollow'), world('saltmarsh')];
+    const tab = await tabOf(null);
+    tab.page!.world.choose(bridge.clients[0]);
+    tab.open = 'view';
+    await looks[0].answer([OWN]);
+    openInFoundry.mockRejectedValue(new Error('Nothing has that id.'));
+    const press = tab.openCopy(tab.copies![0]);
+    await vi.advanceTimersByTimeAsync(0);
+    meanwhile(tab);
+    await looks[1].answer([]);
+    for (const l of looks.slice(2)) await l.answer([]);
+    await press;
+    expect(tab.openProblem).toBe('');
+    // Nor in the world the press was in.
+    tab.page!.world.choose(bridge.clients[0]);
+    expect(tab.openProblem).toBe('');
   });
 
   it('says so when the copy to open is gone, and lists what is left', async () => {

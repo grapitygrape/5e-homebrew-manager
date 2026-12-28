@@ -71,8 +71,7 @@ describe('labelCopies', () => {
 });
 
 describe('copyPlace', () => {
-  const place = (more: Partial<FoundCopy>) =>
-    copyPlace(labelCopies([copy('Item.x', more)], sent)[0], 'The Tallow Road');
+  const place = (more: Partial<FoundCopy>) => copyPlace(copy('Item.x', more));
   const inWorld: FoundCopy['where'] = {
     kind: 'compendium',
     label: 'Spells',
@@ -81,14 +80,27 @@ describe('copyPlace', () => {
     packageTitle: 'Greyhollow',
   };
 
-  it('says the folder, the module, and the book of the one sent from here', () => {
+  it('says the module and the folder', () => {
     expect(
       place({ where: { kind: 'world', label: 'World items', folder: 'Loot' } }),
     ).toBe('World items › Loot');
     expect(place({ where: inModule })).toBe('Reef Atlas › Spells');
     expect(place({ where: inWorld })).toBe('Spells › 1st level');
-    expect(place({ uuid: SENT_ID, where: inWorld })).toBe(
-      'The Tallow Road › Spells › 1st level',
+  });
+
+  it('says the sidebar folders before the compendium', () => {
+    const path = ['Imported', 'The Tallow Road'];
+    expect(place({ where: { ...inWorld, path } })).toBe(
+      'Imported › The Tallow Road › Spells › 1st level',
+    );
+    expect(place({ where: { ...inModule, path: ['Imported'] } })).toBe(
+      'Reef Atlas › Imported › Spells',
+    );
+  });
+
+  it("doesn't say a module's title twice", () => {
+    expect(place({ where: { ...inModule, path: ['reef atlas'] } })).toBe(
+      'reef atlas › Spells',
     );
   });
 });

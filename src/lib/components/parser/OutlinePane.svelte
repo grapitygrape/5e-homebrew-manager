@@ -10,8 +10,9 @@
     around the schema and link issues of every flagged object (click to jump
     to the spot in the editor).
   - Foundry (with Foundry on and Send to Foundry released): cards for the entry
-    under the cursor, to pick images, prepare it and send it (FoundryTabPane).
-    Its state is kept here, so an open card survives a look at another tab.
+    under the cursor, to pick images, prepare it, send it and find its copies
+    in the world (FoundryTabPane). Its state is kept here, so an open card
+    survives a look at another tab.
   All document state lives in the ParserController; the tab, filter and which
   rows have their issues expanded are this pane's own. Preview opens first.
   When the page is scrolled down so the panes fill the window (`fillsWindow`),

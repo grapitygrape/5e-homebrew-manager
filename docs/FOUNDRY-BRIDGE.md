@@ -124,7 +124,10 @@ refuses, as an old `packWrite` would ignore `remove` without a word.
   compendium, whatever **Exclude compendiums** says, and among the world's own
   items and actors, but never a `character` actor. Names come from the lists
   Foundry already has loaded; only matches are opened, six compendia at a time.
-  A compendium that fails is left out.
+  A compendium's copies say which folders of the Compendium sidebar it's in,
+  outermost first (`where.path`, left out at the top). A compendium with a
+  match that couldn't be opened is named by its label in `unread`, so the
+  manager doesn't take what's in it for gone.
 - `packRead` returns documents of one compendium by id (`stored`, with the ones
   it lacks in `missing`), and the documents it's handed in the form Foundry has
   them (`forms`, null for one it won't take). It writes nothing, and a locked

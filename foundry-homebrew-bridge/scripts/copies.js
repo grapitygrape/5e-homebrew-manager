@@ -6,6 +6,7 @@
  *     compendia and among the world's items and actors, and what each one is
  *     (lib/copies.js). Names come from the lists Foundry has loaded, so a
  *     world with a hundred compendia answers fast; only matches are opened.
+ *     A compendium whose matches can't all be opened is named in `unread`.
  *   - `packRead`: documents of one compendium by id, and documents it's handed
  *     in the form Foundry has them (`forms`), so the manager compares like
  *     with like: defaults filled in, the running dnd5e's data model.
@@ -22,7 +23,7 @@
 
 import { packSource, WORLD_DIRECTORIES } from './catalog.js';
 import { readTogether } from './lib/catalog.js';
-import { copyMatches, describeCopy } from './lib/copies.js';
+import { copyMatches, describeCopy, folderPath } from './lib/copies.js';
 import { resolveLinks } from './write.js';
 
 /** Compendia whose matches are opened at once. */
@@ -64,12 +65,13 @@ const packMatches = (pack, wanted) =>
 
 async function openCopies({ pack, matches }) {
   const { label, packageType, packageTitle } = packSource(pack);
+  const path = attempt(() => folderPath(pack.folder)) ?? [];
   const docs = await pack.getDocuments({ _id__in: matches.map((e) => e._id) });
   return docs.flatMap((doc) => {
     const copy = attempt(() => {
       const raw = doc.toObject();
       const folder = pack.folders.get(raw.folder)?.name;
-      const where = { kind: 'compendium', label, ...(folder && { folder }), packageType, packageTitle };
+      const where = { kind: 'compendium', label, ...(path.length && { path }), ...(folder && { folder }), packageType, packageTitle };
       return describeCopy(raw, { uuid: doc.uuid, where });
     });
     return copy ?? [];
@@ -80,14 +82,20 @@ async function openCopies({ pack, matches }) {
  * Every document with a wanted name. The setting that keeps compendia out of
  * a check doesn't apply: the question is what's in this world.
  * @param {{ wanted: { name: string, documentName: string, type?: string }[] }} command
+ * @returns {Promise<{ copies: Record<string, any>[], unread: string[] }>} `unread`: the labels
+ *   of the compendia with a match that couldn't be opened
  */
 export async function findCopies({ wanted }) {
   const packs = [...game.packs]
     .map((pack) => ({ pack, matches: packMatches(pack, wanted) }))
     .filter((p) => p.matches.length);
-  // A compendium that won't open is left out.
   const opened = await readTogether(packs, PACKS_AT_ONCE, openCopies);
-  return { copies: [...worldCopies(wanted), ...opened.flatMap((copies) => copies ?? [])] };
+  // Foundry leaves out a document that isn't valid, so count them too.
+  const failed = packs.filter(({ matches }, i) => (opened[i]?.length ?? 0) < matches.length);
+  return {
+    copies: [...worldCopies(wanted), ...opened.flatMap((copies) => copies ?? [])],
+    unread: [...new Set(failed.map(({ pack }) => packSource(pack).label))],
+  };
 }
 
 /**

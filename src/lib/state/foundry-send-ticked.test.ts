@@ -42,7 +42,7 @@ vi.mock('#lib/api/index.ts', () => ({
 }));
 
 const { runModuleExport } = await import('../foundry-module-export.ts');
-const { linksLeftOut, readPresent, sendBook, sendTicked, wantedCopy } = await import('../foundry-send.ts');
+const { copyNeedsBuild, linksLeftOut, readPresent, sendBook, sendTicked, wantedCopy } = await import('../foundry-send.ts');
 const { runFoundryExport } = await import('../foundry-export.ts');
 
 const S = 'TestBook';
@@ -555,15 +555,40 @@ describe('what an entry is looked for by', () => {
     expect(wanted('monster')).toEqual({ name: 'Ember Wisp', documentName: 'Actor', type: 'npc' });
   });
 
-  it('has the type its translation gives it', () => {
-    const staff = { name: 'Wick Staff', source: S, rarity: 'uncommon', wondrous: true, entries: ['You can wield it as a quarterstaff.'] };
-    const b = sendBook({ ...book(), item: [staff] }, []);
-    const row = b.rows.find((r) => r.name === 'Wick Staff')!;
-    const [id] = row.records;
-    const side = { array: 'foundryItem', entry: { name: staff.name, source: S, type: 'weapon' } };
-    const overlay = { ...emptyOverlay(), records: { [id]: { id, key: { prop: 'item', name: staff.name, source: S }, hash: '', side } } } as unknown as IntakeOverlay;
-    expect(wantedCopy(b, emptyOverlay(), row)?.type).not.toBe('weapon');
-    expect(wantedCopy(b, overlay, row)?.type).toBe('weapon');
+  const staff = { name: 'Wick Staff', source: S, rarity: 'uncommon', wondrous: true, entries: ['You can wield it as a quarterstaff.'] };
+  const tallow = { name: 'Tallow Brick', source: S, rarity: 'none', type: 'TG', entries: ['You can melt it.'] };
+  const staffBook = () => {
+    const b = sendBook({ ...book(), item: [staff, tallow] }, []);
+    return { b, rowOf: (name: string) => b.rows.find((r) => r.name === name)! };
+  };
+  const translation = (id: string, entry: Obj, name = staff.name) =>
+    ({
+      ...emptyOverlay(),
+      records: { [id]: { id, key: { prop: 'item', name, source: S }, hash: '', side: { array: 'foundryItem', entry: { name, source: S, ...entry } } } },
+    }) as unknown as IntakeOverlay;
+
+  it.each([
+    ['names', 'Wick Staff', 'equipment', { type: 'weapon' }, 'weapon'],
+    // Loot can't be used, so the converter makes it something that can.
+    ['only brings about', 'Tallow Brick', 'loot', { activities: [{ type: 'utility', name: 'Melt' }] }, 'equipment'],
+  ])('has the type its translation %s', (_how, name, before, entry, type) => {
+    const { b, rowOf } = staffBook();
+    const row = rowOf(name);
+    expect(wantedCopy(b, emptyOverlay(), row)?.type).toBe(before);
+    expect(wantedCopy(b, translation(row.records[0], entry, name), row)?.type).toBe(type);
+  });
+
+  it('takes a build only for a translated item, and only once', () => {
+    const { b, rowOf } = staffBook();
+    const row = rowOf('Wick Staff');
+    const overlay = translation(row.records[0], {});
+    expect(copyNeedsBuild(b, emptyOverlay(), row)).toBe(false);
+    expect(copyNeedsBuild(b, overlay, row)).toBe(true);
+    wantedCopy(b, overlay, row);
+    expect(copyNeedsBuild(b, overlay, row)).toBe(false);
+    // A spell stays a spell.
+    const spark = rowOf('Spark');
+    expect(copyNeedsBuild(b, translation(spark.records[0], {}), spark)).toBe(false);
   });
 });
 

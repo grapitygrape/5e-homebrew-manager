@@ -16,6 +16,7 @@
 
   const world = $derived(tab.world);
   const copies = $derived(tab.copies);
+  const unread = $derived(tab.unread);
 </script>
 
 {#if world}
@@ -43,7 +44,13 @@
         </div>
       {/if}
 
-      {#if copies && !copies.length}<p>Not in {world.world}.</p>{/if}
+      {#if unread.length}
+        <StatusText as="p" variant="warning" role="status">
+          Couldn't look in {unread.join(', ')}. A copy there isn't listed.
+        </StatusText>
+      {:else if copies && !copies.length}
+        <p>Not in {world.world}.</p>
+      {/if}
       {#if tab.looking || (!copies && !tab.lookProblem)}
         <p class="view-card-muted" role="status">
           {copies ? 'Looking again…' : `Looking in ${world.world}…`}
@@ -65,9 +72,7 @@
                 <span class="view-copy-open">
                   Open <span aria-hidden="true">↗</span>
                 </span>
-                <span class="view-copy-place">
-                  {copyPlace(copy, tab.bookTitle)}
-                </span>
+                <span class="view-copy-place">{copyPlace(copy)}</span>
               </button>
               <span
                 class={[

@@ -45,15 +45,14 @@ export function labelCopies(
 }
 
 /**
- * Where a copy is, outermost first: "Reef Atlas › Spells". The bridge doesn't
- * say which sidebar folder a world's compendium is in; for the one sent from
- * here that is the book's, so `book` names it, as the Send card does.
+ * Where a copy is, outermost first: "Imported › Spells › 1st Level". A module's
+ * or system's compendium starts with its title, unless a sidebar folder has it.
  */
-export function copyPlace(copy: LabelledCopy, book: string): string {
-  const { kind, label, folder, packageType, packageTitle } = copy.where;
-  const own =
-    packageType === 'world' ? copy.sentFromHere && book : packageTitle;
-  return [kind === 'compendium' && own, label, folder]
+export function copyPlace({ where }: FoundCopy): string {
+  const { label, path = [], folder, packageType, packageTitle } = where;
+  const title = packageType === 'world' ? '' : (packageTitle ?? '');
+  const said = path.some((f) => f.toLowerCase() === title.toLowerCase());
+  return [said ? '' : title, ...path, label, folder]
     .filter(Boolean)
     .join(' › ');
 }

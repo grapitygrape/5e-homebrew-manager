@@ -49,6 +49,16 @@ describe('a bridge older than 1.20.0', () => {
   });
 });
 
+it("what was found comes with the compendia that couldn't be opened", async () => {
+  foundry.features = ['findCopies'];
+  const find = () =>
+    findFoundryCopies('c', [{ name: 'Spark', documentName: 'Item' }]);
+  foundry.command.mockResolvedValue({ ok: true, copies: [], unread: ['Gear'] });
+  expect(await find()).toEqual({ copies: [], unread: ['Gear'] });
+  foundry.command.mockResolvedValue({ ok: true });
+  expect(await find()).toEqual({ copies: [], unread: [] });
+});
+
 it('a newer one removes, and an older one is still written to', async () => {
   expect(
     await writeFoundryPack('c', 'world.spells', [{ _id: 'a' }], undefined, []),

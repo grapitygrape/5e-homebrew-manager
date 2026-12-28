@@ -307,7 +307,47 @@ describe('findCopies', () => {
     expect(world.opened).toEqual([ID('a')]);
   });
 
-  it('leaves out a compendium that fails, or whose list is missing, and keeps the rest', async () => {
+  it('says which sidebar folders a compendium is in, outermost first', async () => {
+    const books = { name: 'Books', ancestors: [] };
+    const shelf = { name: 'Shelf', ancestors: [books] };
+    // Foundry gives a folder's own parent first.
+    const reef = { name: 'Reef', ancestors: [shelf, books] };
+    makePack('world.spells', [spell('a', 'Spark')], { folder: reef });
+    makePack('reef.spells', [spell('b', 'Spark')], { folder: books });
+    makePack('world.loose', [spell('c', 'Spark')], { folder: null });
+    const { copies } = await findCopies({ wanted });
+    expect(copies.map((c: Obj) => (c.where as Obj).path)).toEqual([
+      ['Books', 'Shelf', 'Reef'],
+      ['Books'],
+      undefined,
+    ]);
+    expect(copies[2].where).not.toHaveProperty('path');
+  });
+
+  it("names the compendia with a match it couldn't open, once each", async () => {
+    const no = {
+      getDocuments: async () => Promise.reject(new Error('no')),
+      metadata: { label: 'Gear', packageName: 'w', packageType: 'world' },
+    };
+    makePack('world.gear', [spell('a', 'Spark')], no);
+    makePack('world.gear-2', [spell('b', 'Spark')], no);
+    // Its list has one that Foundry then doesn't give, as with one that isn't valid.
+    makePack('world.half', [spell('c', 'Spark'), spell('d', 'Spark')], {
+      getDocuments: async () => [new FakeDocument(spell('c', 'Spark'))],
+    });
+    // Nothing in it is asked for, so nothing is missed.
+    makePack('world.other', [spell('e', 'Gust')], no);
+    makePack('world.fine', [spell('f', 'Spark')]);
+    const { copies, unread } = await findCopies({ wanted });
+    expect(unread).toEqual(['Gear', 'Label of world.half']);
+    expect(copies).toHaveLength(2);
+    packs.delete('world.gear');
+    packs.delete('world.gear-2');
+    packs.delete('world.half');
+    expect((await findCopies({ wanted })).unread).toEqual([]);
+  });
+
+  it('keeps the rest when a compendium fails, or has no list', async () => {
     makePack('world.broken', [spell('a', 'Spark')], {
       getDocuments: async () => Promise.reject(new Error('no')),
     });

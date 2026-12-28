@@ -73,7 +73,7 @@ import { leftOutOf } from '#lib/engine/foundry/left-out.ts';
 import { SEND_GROUPS, versionHash, type SendGroup, type SendRow } from '#lib/engine/foundry/send-rows.ts';
 import type { BridgeClientInfo, WantedCopy } from '#lib/engine/foundry/types.ts';
 import type { ExportOutcome } from '#lib/foundry-export.ts';
-import { compendiaFor, linksLeftOut, readPresent, readSendBook, sendTicked, wantedCopy, type SendBook, type TickedSend } from '#lib/foundry-send.ts';
+import { compendiaFor, copyNeedsBuild, linksLeftOut, readPresent, readSendBook, sendTicked, wantedCopy, type SendBook, type TickedSend } from '#lib/foundry-send.ts';
 import { sendTarget, type SendProvider } from '#lib/intake-send.ts';
 import {
   acceptReady,
@@ -476,6 +476,11 @@ export class SendPage {
   /** What to look for in a world to find copies of it. */
   documentOf(row: SendRow): WantedCopy | undefined {
     return this.#book && this.files ? wantedCopy(this.#book, this.files.overlay, row) : undefined;
+  }
+
+  /** `documentOf` would build the book for it, which can hold the editor up for seconds. */
+  copyNeedsBuild(row: SendRow): boolean {
+    return !!this.#book && !!this.files && copyNeedsBuild(this.#book, this.files.overlay, row);
   }
 
   /** Of its text and translation: what a send of it now would send. */

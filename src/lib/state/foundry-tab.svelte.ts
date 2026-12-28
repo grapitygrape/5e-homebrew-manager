@@ -32,9 +32,13 @@
  *   long as this tab is. The world is asked when the pane has shown an entry for
  *   a moment (`lookSoon`), again when `toFind` is another (the entry was renamed
  *   or sent, the world reloaded), and each time the card opens, as they come and
- *   go in Foundry. Meanwhile the earlier list stays. An answer to what isn't
- *   asked any more is dropped. Nothing here writes, so none of it goes through
- *   `act` or waits for a run or a send.
+ *   go in Foundry. Meanwhile the earlier list stays, but an earlier "not there"
+ *   doesn't outlive a failed look or a send. An answer to what isn't asked any
+ *   more is dropped. Nothing here writes, so none of it goes through `act` or
+ *   waits for a run or a send.
+ *   A world is asked one thing at a time, as a slow one can take minutes. What
+ *   comes meanwhile waits, and then only the entry shown by then is asked about.
+ *   Resting on an entry never builds the book (`copyNeedsBuild`); its card does.
  *
  * REUSE NOTES
  *   - Getters, not $derived: a card asks for them a few times a draw, and the
@@ -172,6 +176,18 @@ interface Question {
   id: string;
 }
 
+/** What the last look for an entry came to. */
+interface Looked {
+  /** `Question.id` it was asked by. */
+  id: string;
+  /** From this look, or an earlier one when it failed; null for none. */
+  copies: FoundCopy[] | null;
+  /** Compendia it couldn't look in. */
+  unread: string[];
+  /** Why it failed; '' when it didn't. */
+  problem: string;
+}
+
 /** A part that is the entry itself: a creature's own record beside its traits. */
 const isWhole = (row: SendRow, part: RowPart): boolean =>
   part.id.startsWith(`${row.prop.toLowerCase()}|`);
@@ -208,13 +224,14 @@ export class FoundryTab {
   /** The entry and world Replace was asked about. */
   #replacing = $state('');
   readonly #sends: Sends | null;
-  /** The copies found, by `Question.about`, with the `id` they were asked by. */
-  #found = $state.raw<Record<string, { id: string; copies: FoundCopy[] }>>({});
-  /** The `id` of the question the world is on; '' for none. */
-  #looking = $state('');
-  #looks = 0;
-  /** Why the last look, or the last press on a copy, failed, by the question it was for. */
-  #lookFailed = $state.raw<{ id: string; why: string } | null>(null);
+  /** By `Question.about`. */
+  #looked = $state.raw<Record<string, Looked>>({});
+  /** The `id` of the question each world is on, by its connection. `done` never rejects. */
+  #asking = $state.raw<Record<string, { id: string; done: Promise<void> }>>({});
+  /** The `id`s of the question that waits for that, and of the one left for the card to ask; '' for none. */
+  #waiting = $state('');
+  #unasked = $state('');
+  /** Why the last press on a copy failed, and the question it was for. */
   #openFailed = $state.raw<{ id: string; why: string } | null>(null);
 
   /** `saveFirst`: saves unsaved edits; '' when saved, else why not. */
@@ -465,7 +482,7 @@ export class FoundryTab {
       off: false,
       next: false,
     } as const;
-    const { world, copies } = this;
+    const { world, copies, unread } = this;
     if (!world) return { ...card, line: this.#noWorld, off: true };
     if (this.tooOldToView)
       return {
@@ -479,7 +496,20 @@ export class FoundryTab {
         line: `Couldn't look in ${world.world}`,
         tone: 'warning',
       };
-    if (!copies) return { ...card, line: `Looking in ${world.world}…` };
+    if (!copies)
+      return {
+        ...card,
+        line:
+          this.#unasked === this.toFind && !this.looking
+            ? `Open to look in ${world.world}`
+            : `Looking in ${world.world}…`,
+      };
+    if (unread.length)
+      return {
+        ...card,
+        line: `${copies.length ? formatNumber(copies.length) : 'None'} found in ${world.world}, ${formatNumber(unread.length)} ${plural(unread.length, 'compendium')} couldn't be read`,
+        tone: 'warning',
+      };
     return {
       ...card,
       line: copies.length
@@ -690,72 +720,117 @@ export class FoundryTab {
   lookSoon(): () => void {
     const timer = setTimeout(() => {
       const q = this.#question;
-      if (q && this.#looking !== q.id && this.#found[q.about]?.id !== q.id)
-        void this.look();
+      if (!q) return;
+      const looked = this.#looked[q.about];
+      if (looked?.id === q.id && !looked.problem) return;
+      if (this.open !== 'view' && this.page!.copyNeedsBuild(q.row))
+        this.#unasked = q.id;
+      else void this.look();
     }, REST_MS);
     return () => clearTimeout(timer);
   }
 
-  /** Ask the world for the entry's copies now. */
-  async look(): Promise<void> {
+  /**
+   * Ask the world for the entry's copies, once it has answered what it's on.
+   * Being asked that very thing already is enough, unless `again`: then it's
+   * asked once more.
+   */
+  look({ again = false }: { again?: boolean } = {}): Promise<void> {
     const q = this.#question;
-    if (!q) return;
-    const turn = ++this.#looks;
-    const asked = () => turn === this.#looks && q.id === this.toFind;
-    this.#looking = q.id;
+    if (!q) return Promise.resolve();
+    const { clientId } = q.world;
+    const now = this.#asking[clientId];
+    if (now?.id === q.id && !again) return now.done;
+    if (now) {
+      this.#waiting = q.id;
+      return now.done.then(() => {
+        if (this.#waiting === q.id) this.#waiting = '';
+        return q.id === this.toFind ? this.look() : undefined;
+      });
+    }
+    const done = this.#ask(q).finally(() => {
+      const { [clientId]: _, ...rest } = this.#asking;
+      this.#asking = rest;
+    });
+    this.#asking = { ...this.#asking, [clientId]: { id: q.id, done } };
+    return done;
+  }
+
+  async #ask(q: Question): Promise<void> {
+    let looked: Looked;
     try {
       const wanted = this.page!.documentOf(q.row);
       if (!wanted) throw new Error(GONE);
-      const copies = await findFoundryCopies(q.world.clientId, [wanted]);
-      if (!asked()) return;
-      this.#found = { ...this.#found, [q.about]: { id: q.id, copies } };
-      this.#lookFailed = null;
+      const found = await findFoundryCopies(q.world.clientId, [wanted]);
+      looked = { ...found, id: q.id, problem: '' };
     } catch (e) {
-      if (asked()) this.#lookFailed = { id: q.id, why: errorText(e) };
-    } finally {
-      if (turn === this.#looks) this.#looking = '';
+      // An earlier list is still of use; an earlier "none" says nothing now.
+      const before = this.#looked[q.about]?.copies;
+      const copies = before?.length ? before : null;
+      looked = { id: q.id, copies, unread: [], problem: errorText(e) };
     }
+    // A failure counts after the entry was left too: the answer it was to replace may not hold.
+    const failedAgain = !!looked.problem && this.#looked[q.about]?.id === q.id;
+    if (q.id === this.toFind || failedAgain)
+      this.#looked = { ...this.#looked, [q.about]: looked };
   }
 
-  /** The world is being asked about this entry. */
+  /** The world is being asked about this entry, or will be once it has answered. */
   get looking(): boolean {
-    return !!this.#looking && this.#looking === this.toFind;
+    const { world, toFind } = this;
+    return (
+      !!world &&
+      !!toFind &&
+      (this.#asking[world.clientId]?.id === toFind || this.#waiting === toFind)
+    );
+  }
+
+  get #lastLook(): Looked | undefined {
+    const q = this.#question;
+    return q ? this.#looked[q.about] : undefined;
   }
 
   /** Why the last look for this entry failed, or ''. */
   get lookProblem(): string {
-    const failed = this.#lookFailed;
-    return failed?.id === this.toFind ? failed.why : '';
+    const looked = this.#lastLook;
+    return looked?.id === this.toFind ? looked.problem : '';
   }
 
-  /** The entry's copies as last found; null before the first answer. */
+  /** The entry's copies as last found; null when nothing says yet, or any more, if there are any. */
   get copies(): LabelledCopy[] | null {
-    const q = this.#question;
-    const found = q && this.#found[q.about];
-    return found ? labelCopies(found.copies, this.page!.lineOf(q.row)) : null;
+    const looked = this.#lastLook;
+    if (!looked?.copies) return null;
+    if (!looked.copies.length && looked.id !== this.toFind) return null;
+    return labelCopies(looked.copies, this.page!.lineOf(this.row!));
   }
 
-  /** What the book is called where it's sent. */
-  get bookTitle(): string {
-    return this.page?.title || this.page?.file || '';
+  /** The compendia the last look couldn't look in: a copy there isn't listed. */
+  get unread(): string[] {
+    return this.#lastLook?.unread ?? [];
   }
 
   /** Open a copy in Foundry. When that fails, look again: it may be gone. */
   async openCopy(copy: LabelledCopy): Promise<void> {
     const q = this.#question;
     if (!q) return;
+    const turns = this.#turns;
+    // The card was left, or is about something else.
+    const left = () => q.id !== this.toFind || turns !== this.#turns;
     this.#openFailed = null;
     try {
       await openInFoundry(q.world.clientId, copy.uuid);
     } catch (e) {
-      if (q.id !== this.toFind) return;
-      await this.look();
+      if (left()) return;
+      await this.look({ again: true });
+      if (left()) return;
       const gone =
-        !this.lookProblem && !this.copies?.some((c) => c.uuid === copy.uuid);
+        !this.lookProblem &&
+        !this.unread.length &&
+        !this.copies?.some((c) => c.uuid === copy.uuid);
       this.#openFailed = {
         id: q.id,
         why: gone
-          ? `The copy in ${copyPlace(copy, this.bookTitle)} isn't there any more.`
+          ? `The copy in ${copyPlace(copy)} isn't there any more.`
           : errorText(e),
       };
     }

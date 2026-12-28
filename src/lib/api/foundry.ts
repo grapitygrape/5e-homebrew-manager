@@ -29,7 +29,7 @@ import type {
   BridgeResult,
   CatalogRow,
   CatalogSource,
-  FoundCopy,
+  CopiesFound,
   ListReadDoc,
   ListSendMode,
   ListSendPlan,
@@ -420,14 +420,14 @@ async function needsFeature(clientId: string, feature: string): Promise<void> {
 }
 
 /** Every document in the world with one of these names, and what each one is (module 1.20.0). */
-export const findFoundryCopies = async (clientId: string, wanted: WantedCopy[]): Promise<FoundCopy[]> => {
+export const findFoundryCopies = async (clientId: string, wanted: WantedCopy[]): Promise<CopiesFound> => {
   await needsFeature(clientId, BRIDGE_FEATURES.findCopies);
   const result = await runBridgeCommand(
     clientId,
     { action: 'findCopies', wanted },
     'Foundry could not look for copies.',
   );
-  return result.copies ?? [];
+  return { copies: result.copies ?? [], unread: result.unread ?? [] };
 };
 
 /** Documents of a compendium by id, and `documents` as Foundry would have them there (`PackReadCommand`; module 1.20.0). */

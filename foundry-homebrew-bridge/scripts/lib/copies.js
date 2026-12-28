@@ -4,7 +4,7 @@
  * For the manager's View card: `copyMatches` picks them by name from the
  * lists Foundry already has loaded, so only they are opened (../copies.js),
  * and `describeCopy` reads off an opened one where it came from. The manager
- * words that.
+ * words that. `folderPath` is where its compendium is in the sidebar.
  *
  * Pure: no `game`, `ui` or `document`, so Vitest runs it directly.
  */
@@ -47,6 +47,15 @@ export function copyMatches(entries, wanted) {
     );
   });
 }
+
+/**
+ * The names of a sidebar folder and the ones it's in, outermost first; none for no folder.
+ * @param {{ name: string, ancestors?: { name: string }[] } | null | undefined} folder
+ *   Foundry's, which gives its own parent first
+ * @returns {string[]}
+ */
+export const folderPath = (folder) =>
+  folder ? [folder, ...(folder.ancestors ?? [])].map((f) => f.name).reverse() : [];
 
 /**
  * What a document is, for the manager (its `FoundCopy`).

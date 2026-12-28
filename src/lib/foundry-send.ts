@@ -66,6 +66,8 @@ export interface SendBook {
   rowsOf(packs: ExportedPack[]): SendRow[];
   /** The build with these results in it, and the rows its documents are in. */
   translated(overlay: IntakeOverlay): { rows: SendRow[]; packs: ExportedPack[] };
+  /** `translated` has it ready. Otherwise it takes seconds for a large book, and nothing else runs meanwhile. */
+  isBuilt(overlay: IntakeOverlay): boolean;
 }
 
 export function sendBook(brew: Obj, siteFiles: unknown[], complete = true): SendBook {
@@ -99,6 +101,7 @@ export function sendBook(brew: Obj, siteFiles: unknown[], complete = true): Send
       if (last?.of !== overlay) last = { of: overlay, built: listed(build(applyIntakeOverlay(brew, overlay).brew).packs) };
       return last.built;
     },
+    isBuilt: (overlay) => !Object.keys(overlay.records).length || last?.of === overlay,
   };
 }
 
@@ -118,7 +121,18 @@ export function compendiaFor(book: SendBook, overlay: IntakeOverlay, ticked: Rea
     .map(({ key, label }) => ({ key, label }));
 }
 
-/** What to look for in a world to find an entry's own document. Its translation can make an item another type. */
+/**
+ * Whether its translation can make its document another type. Only an item's:
+ * loot with something to use becomes a consumable or equipment, also when the
+ * translation names no type, so only a build tells.
+ */
+const canRetype = (overlay: IntakeOverlay, row: SendRow): boolean => row.group === 'item' && row.records.some((id) => overlay.records[id]);
+
+/** `wantedCopy` would build the book for it. */
+export const copyNeedsBuild = (book: SendBook, overlay: IntakeOverlay, row: SendRow): boolean =>
+  canRetype(overlay, row) && !book.isBuilt(overlay);
+
+/** What to look for in a world to find an entry's own document. */
 export function wantedCopy(book: SendBook, overlay: IntakeOverlay, row: SendRow): WantedCopy | undefined {
   const find = (o: IntakeOverlay): WantedCopy | undefined => {
     for (const { key, documentName, documents } of book.translated(o).packs) {
@@ -127,9 +141,7 @@ export function wantedCopy(book: SendBook, overlay: IntakeOverlay, row: SendRow)
     }
     return undefined;
   };
-  // A build takes seconds for a large book, so only for an entry whose translation names a type.
-  const retyped = row.records.some((id) => typeof overlay.records[id]?.side?.entry.type === 'string');
-  return (retyped ? find(overlay) : undefined) ?? find(emptyOverlay());
+  return (canRetype(overlay, row) ? find(overlay) : undefined) ?? find(emptyOverlay());
 }
 
 /** Its module can't be sent to: it can't lay out the compendia. */
