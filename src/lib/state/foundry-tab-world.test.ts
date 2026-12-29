@@ -10,6 +10,7 @@ import {
   recordHash,
   recordKeyId,
 } from '../engine/intake/state.ts';
+import { SIDE_ARRAY } from '../engine/intake/families.ts';
 import type { IntakeOverlay, IntakeState } from '../engine/intake/index.ts';
 import {
   BRIDGE_FEATURES,
@@ -78,6 +79,16 @@ const AT = '2026-12-20T12:00:00Z';
 const SPARK = { prop: 'spell', name: 'Tallow Spark', source: 'TTR' };
 const CANDLE = { prop: 'item', name: 'Cinderwax Candle', source: 'TTR' };
 type Key = typeof SPARK;
+/** Its two features are what's prepared of it. */
+const CHANDLER = { prop: 'class', name: 'Chandler', source: 'TTR' };
+const FEATURES = ['Hot Wax', 'Snuff'].map((name, i) => ({
+  prop: 'classFeature',
+  name,
+  source: 'TTR',
+  className: CHANDLER.name,
+  classSource: 'TTR',
+  level: i + 1,
+}));
 
 const spark = (text: string, more: Obj = {}): Obj => ({
   name: SPARK.name,
@@ -136,24 +147,43 @@ const write = (of: Key, record: Obj): void => {
   w.file.brew[of.prop] = [record];
 };
 const record = () => (w.file.brew[key.prop] as Obj[])[0];
+/** The class, each feature with this text. */
+const writeClass = (text: string): void => {
+  write(CHANDLER, {
+    name: CHANDLER.name,
+    source: 'TTR',
+    hd: { number: 1, faces: 8 },
+    proficiency: ['con', 'wis'],
+    startingProficiencies: {},
+    classFeatures: FEATURES.map((f) => `${f.name}|Chandler|TTR|${f.level}`),
+  });
+  w.file.brew.classFeature = FEATURES.map(({ prop: _, ...f }) => ({
+    ...f,
+    entries: [text],
+  }));
+};
 
-/** How the last request about it went, for its text as it is now. */
-function answered(status: 'accepted' | 'invalid'): string {
-  const hash = recordHash(record());
-  const id = recordKeyId(key);
+/** What of the entry is asked about, with its text as it is now. */
+const asked = () =>
+  (key === CHANDLER ? FEATURES : [key]).map((k) => {
+    const all = w.file.brew[k.prop] as Obj[];
+    const hash = recordHash(all.find((r) => r.name === k.name)!);
+    return { id: recordKeyId(k), key: k, hash };
+  });
+
+/** How the last request about it went. */
+function answered(status: 'accepted' | 'invalid'): void {
+  const records = asked();
+  const ids = records.map((r) => r.id);
   intake.state = {
     ...emptyIntakeState(),
-    records: { [id]: { key, hash, status, call: 'c1', at: AT } },
-    calls: { c1: { id: 'c1', records: [id], sentAt: AT, repliedAt: AT } },
+    records: Object.fromEntries(
+      records.map((r) => [r.id, { ...r, status, call: 'c1', at: AT }]),
+    ),
+    calls: { c1: { id: 'c1', records: ids, sentAt: AT, repliedAt: AT } },
   } as unknown as IntakeState;
   intake.calls = [
-    {
-      id: 'c1',
-      kind: key.prop,
-      label: 'All',
-      families: [],
-      records: [{ id, key, hash }],
-    },
+    { id: 'c1', kind: key.prop, label: 'All', families: [], records },
   ];
   const verdict = status === 'invalid' ? 'invalid' : 'change';
   const none = {
@@ -169,30 +199,28 @@ function answered(status: 'accepted' | 'invalid'): string {
       call: 'c1',
       checkedAt: AT,
       errors: [],
-      records: [{ id, key, verdict, why: '', ...none }],
+      records: records.map((r) => ({
+        id: r.id,
+        key: r.key,
+        verdict,
+        why: '',
+        ...none,
+      })),
     },
   };
-  return hash;
 }
-/** It was prepared, with this for Foundry. */
+/** It was prepared, with this for Foundry in each part. */
 function prepared(data: Obj): void {
-  const hash = answered('accepted');
-  const id = recordKeyId(key);
-  const entry = { name: key.name, source: key.source, ...data };
-  const array = key.prop === 'spell' ? 'foundrySpell' : 'foundryItem';
-  const one = {
-    id,
-    key,
-    hash,
-    call: 'c1',
-    dnd5e: '6.1.2',
-    acceptedAt: AT,
-    why: '',
-    side: { array, entry },
-  };
+  answered('accepted');
+  const made = { call: 'c1', dnd5e: '6.1.2', acceptedAt: AT, why: '' };
+  const records = asked().map((r) => {
+    const { prop, ...named } = r.key;
+    const side = { array: SIDE_ARRAY[prop], entry: { ...named, ...data } };
+    return [r.id, { ...r, ...made, side }];
+  });
   intake.overlay = {
     ...emptyOverlay(),
-    records: { [id]: one },
+    records: Object.fromEntries(records),
   } as IntakeOverlay;
 }
 const COLD_SAVE = {
@@ -245,14 +273,14 @@ const line = () => Object.values(Object.values(disk.log.worlds)[0].rows)[0];
 
 /** Update waits for Prepare, and pressed all the same it writes nothing. */
 async function isHeld() {
-  const before = structuredClone(system());
+  const before = structuredClone([...w.docs]);
   const tab = await opened();
   // The page itself dropped what was prepared.
   expect((intake.overlay as IntakeOverlay).records).toEqual({});
   expect(updateLine(tab)).toBe('Look over the new text first');
   expect(tab.updating.canUpdate).toBe(false);
   await tab.updating.update();
-  expect(system()).toEqual(before);
+  expect([...w.docs]).toEqual(before);
   return tab;
 }
 
@@ -306,6 +334,46 @@ describe('an entry sent with what was prepared, once the answer to its new text 
     );
     await update();
     expect(system()).not.toMatchObject(c.sent);
+  });
+});
+
+describe('an entry sent as text, then prepared, of which not all was noted', () => {
+  const burns = (start: string) =>
+    `${start} A creature makes a DC 13 Dexterity saving throw, taking {@damage 2d6} fire damage on a failed save.`;
+  const refused = () => void w.refuse.add('Snuff');
+  it.each([
+    { what: 'a send Foundry took part of', go: send, fails: refused },
+    { what: 'an update Foundry took part of', go: update, fails: refused },
+    {
+      what: "an update whose copies couldn't be saved",
+      go: update,
+      fails: () => void (disk.noCopies = true),
+    },
+  ])('$what: only the mark on its line is new', async ({ go, fails }) => {
+    writeClass(burns('Wax drips.'));
+    await send();
+    const before = structuredClone(line());
+    expect(before.prepared).toBe(false);
+
+    prepared({
+      system: { uses: { max: '3' } },
+      activities: [
+        {
+          ...COLD_SAVE,
+          save: { ability: ['con'], dc: { calculation: '', formula: '15' } },
+        },
+      ],
+    });
+    fails();
+    await go();
+    w.refuse.clear();
+    disk.noCopies = false;
+    expect(w.named('Hot Wax')[0].system).toMatchObject({ uses: { max: '3' } });
+    expect(line()).toStrictEqual({ ...before, prepared: true });
+
+    writeClass(burns('Hot wax drips.'));
+    answered('invalid');
+    await isHeld();
   });
 });
 

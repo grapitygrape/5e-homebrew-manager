@@ -26,8 +26,8 @@ export interface SentLine {
   unlinked?: string[];
   /**
    * Something prepared for Foundry went with it, for any of its parts, then or
-   * in an update since. False: it went as text. Lines from before this was noted
-   * have neither.
+   * since, also in a send or update that wasn't noted whole. False: it went as
+   * text. Lines from before this was noted have neither.
    */
   prepared?: boolean;
 }
@@ -101,10 +101,12 @@ export function parseSendLog(text: string): SendLog {
 
 export const sendLogText = (log: SendLog): string => `${JSON.stringify(log, null, 2)}\n`;
 
+/** Whether some of the entry was sent to this compendium. */
+export const namesPack = (line: SentLine, pack: string): boolean => line.docs.some((d) => d.startsWith(`Compendium.${pack}.`));
+
 export function withSent(log: SendLog, u: SentUpdate): SendLog {
   const was = log.worlds[u.world];
-  const inEmptied = (l: SentLine) => !!u.emptied && l.docs.some((d) => d.startsWith(`Compendium.${u.emptied}.`));
-  const kept = Object.entries(was?.rows ?? {}).filter(([, l]) => !inEmptied(l));
+  const kept = Object.entries(was?.rows ?? {}).filter(([, l]) => !u.emptied || !namesPack(l, u.emptied));
   const rows = Object.entries({ ...Object.fromEntries(kept), ...u.rows }).filter((r): r is [string, SentLine] => r[1] !== null);
   return {
     ...log,

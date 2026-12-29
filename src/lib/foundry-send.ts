@@ -43,7 +43,7 @@ import {
   type MergedPack,
   type WrittenPack,
 } from '#lib/foundry-export.ts';
-import type { Present, SentLine, WorldLog } from '#lib/engine/foundry/send-log.ts';
+import { namesPack, type Present, type SentLine, type WorldLog } from '#lib/engine/foundry/send-log.ts';
 import { wentAt, type SentCopy } from '#lib/engine/foundry/sent-copies.ts';
 import { stampOf } from '#lib/engine/foundry/entry-undo.ts';
 import { applyEdits } from '#lib/engine/foundry/apply-edits.ts';
@@ -385,15 +385,23 @@ export async function sendTicked(req: TickedSend, io: ExportIo = apiIo): Promise
   /** An update may leave everything as it was: then the entry didn't go again. */
   let wrote = !req.merge;
   const withPrepared = new Set(book.rows.filter((r) => r.records.some((id) => overlay.records[id])).map((r) => r.id));
+  /** Compendia emptied so far: `logged` still has the lines that went with them. */
+  const emptied: string[] = [];
   let { readPack } = io;
   /** Log the entries that are whole now. `there`: the compendium has some of it. */
   const logTaken = (w: WrittenPack, there = true): Promise<void> => {
     const lines: Record<string, SentLine> = {};
-    // Newer than a copy, a line would make what a GM deleted read as new.
-    const whole = uncopied === UNCOPIED_UPDATE ? [] : reach;
-    for (const [id, { docs, links }] of whole) {
+    if (w.emptied) emptied.push(w.pack);
+    for (const [id, { docs, links }] of reach) {
       const hash = version.get(id);
-      if (hash === undefined || done.has(id) || !docs.every((d) => taken.has(d))) continue;
+      if (hash === undefined || done.has(id)) continue;
+      // Newer than a copy, a line would make what a GM deleted read as new.
+      if (uncopied === UNCOPIED_UPDATE || !docs.every((d) => taken.has(d))) {
+        // What was prepared is there all the same, and an update as text would undo it.
+        const was = logged?.rows[id];
+        if (was && wrote && withPrepared.has(id) && docs.some((d) => taken.get(d)) && !emptied.some((pack) => namesPack(was, pack))) lines[id] = { ...was, prepared: true };
+        continue;
+      }
       const unlinked = [...(all?.get(id)?.links ?? [])].filter((l) => !links.has(l));
       const uuids = [...docs.flatMap((d) => taken.get(d) ?? []), ...(logged?.rows[id]?.docs ?? []).filter((d) => stuck.includes(d))];
       // A whole send says it anew; an update keeps what the line has, also when it has neither.
