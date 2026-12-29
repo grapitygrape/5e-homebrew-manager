@@ -69,7 +69,7 @@ import { featureData } from './feature-activities.ts';
 import { compendiumUuid, stableId, UNLINKED_PACK } from './ids.ts';
 import { findInCompendium } from './links.ts';
 import { FLAG_SCOPE } from './spell.ts';
-import { traitConfig, type TraitConfig } from './traits.ts';
+import { languageGrants, traitConfig, type TraitConfig } from './traits.ts';
 import type { ExportedDocument, FoundryExportContext } from './types.ts';
 
 /** The brew key the background compendium is keyed by in `ctx.packs`. */
@@ -286,10 +286,15 @@ export function backgroundToFoundry(
   );
   // Under the 2024 rules every character knows Common and two standard
   // languages; dnd5e's compendium grants them through the background.
-  const languages =
+  const { config: languages, effects } =
     ctx.rules === '2024' && background.languageProficiencies == null
-      ? RULES_2024_LANGUAGES
-      : traitConfig('languages', r.proficiencies.languages, notes);
+      ? { config: RULES_2024_LANGUAGES, effects: [] }
+      : languageGrants(
+          id,
+          r.proficiencies.languages,
+          notes,
+          ctx.records?.('language'),
+        );
   // The spells it teaches: granted as a species' are, or picked. A list it only
   // adds to a class's (`expanded`) is for the spell lists, not the sheet.
   const spells = readAdditionalSpells(background);
@@ -370,7 +375,7 @@ export function backgroundToFoundry(
       ...startingEquipment(id, r.equipment, ctx, notes),
       identifier: slug(r.name),
     },
-    effects: [],
+    effects,
     flags: {
       [FLAG_SCOPE]: {
         source: r.source,

@@ -13,7 +13,8 @@
  *   - `size` as dnd5e's size keys; `sizeEntry`'s words as the hint.
  *   - `speed` (a number, or walk/fly/swim/climb/burrow; `true` is the
  *     walking speed); `darkvision` and `blindsight` in feet.
- *   - `creatureTypes` (the first; "humanoid" when none).
+ *   - `creatureTypes`: the first as the type ("humanoid" when none), the others
+ *     and `creatureTypeTags` as its subtype ("Humanoid (Plant)").
  *   - `ability` through `readAbilityImprovement`, proficiencies through
  *     `readProficiencies`, `feats` through `readFeatGrants`.
  *   - `resist`, `immune`, `vulnerable` and `conditionImmune` as trait keys
@@ -55,6 +56,8 @@ export interface RaceReading {
   speeds: Partial<Record<SpeedMode, number>>;
   senses: { darkvision?: number; blindsight?: number };
   creatureType: string;
+  /** Its other types and tags, in words. */
+  creatureSubtype: string;
   ability: AbilityImprovementReading | null;
   proficiencies: ProficiencyReading;
   /** Damage resistances, immunities and vulnerabilities and condition
@@ -215,6 +218,13 @@ export function readRace(rec: Entity): RaceReading {
     speeds: readSpeeds(rec.speed, notes),
     senses,
     creatureType: String(types[0] ?? 'humanoid'),
+    creatureSubtype: [
+      ...types.slice(1),
+      ...(Array.isArray(rec.creatureTypeTags) ? rec.creatureTypeTags : []),
+    ]
+      .filter((t): t is string => typeof t === 'string')
+      .map((t) => t.charAt(0).toUpperCase() + t.slice(1))
+      .join(', '),
     ability: readAbilityImprovement(rec.ability, notes),
     proficiencies,
     defenses: readDefenses(rec, notes),

@@ -7,12 +7,16 @@
  *   `armor:lgt`, `weapon:mar:rapier`, `tool:art:smith`, `languages:standard:common`.
  *   A pool ends in `*` (`tool:music:*`). These tables turn a proficiency
  *   reading's names into those keys; a name with no key is a note, not a
- *   failure, so a world still gets everything else.
+ *   failure, so a world still gets everything else. A language the book made
+ *   up goes on the sheet through an effect (`languageGrants`), as text.
  *
  * REUSE NOTES
  *   - The tables follow dnd5e's own config (CONFIG.DND5E.skills, weaponIds,
  *     tools, languages) and the SRD's weapon and tool lists.
  */
+import type { EffectData } from './activities.ts';
+import { stableId } from './ids.ts';
+import { itemEffect } from './item-effects.ts';
 import type {
   ProficiencyGrants,
   ProficiencyKind,
@@ -242,10 +246,13 @@ const LANGUAGES: Record<string, string> = {
   goblin: 'standard:goblin',
   halfling: 'standard:halfling',
   orc: 'standard:orc',
+  aarakocra: 'exotic:aarakocra',
   abyssal: 'exotic:abyssal',
   celestial: 'exotic:celestial',
   'deep speech': 'exotic:deep',
   druidic: 'exotic:druidic',
+  gith: 'exotic:gith',
+  gnoll: 'exotic:gnoll',
   infernal: 'exotic:infernal',
   primordial: 'exotic:primordial',
   aquan: 'exotic:primordial:aquan',
@@ -324,10 +331,12 @@ export function traitConfig(
   grants: ProficiencyGrants,
   notes: string[],
 ): TraitConfig {
+  const generic = GENERIC[kind] ?? {};
   const keys = (name: string, pool: boolean): string[] => {
     const k =
-      (pool && POOLS[kind][name] ? [POOLS[kind][name]] : null) ??
-      traitKeys(kind, name);
+      (pool && POOLS[kind][generic[name] ?? name]
+        ? [POOLS[kind][generic[name] ?? name]]
+        : null) ?? traitKeys(kind, name);
     if (!k) notes.push(`${kind}: "${name}" has no dnd5e key`);
     return k ?? [];
   };
@@ -338,7 +347,6 @@ export function traitConfig(
       ? ['skills:*']
       : pool;
   // A generic name granted outright ("artisan's tools") is a pick of one.
-  const generic = GENERIC[kind] ?? {};
   const fixed = grants.fixed.filter((n) => !generic[n]);
   const picks = grants.fixed
     .filter((n) => generic[n])
@@ -351,5 +359,65 @@ export function traitConfig(
         pool: whole([...new Set(c.from.flatMap((n) => keys(n, true)))]),
       }))
       .filter((c) => c.pool.length),
+  };
+}
+
+const SMALL_WORDS = new Set(['of', 'the', 'and']);
+
+/** "scharde tongue" → "Scharde Tongue"; the grants hold names in lower case. */
+const titled = (name: string): string =>
+  name.replace(/[^\s-]+/g, (w, at: number) =>
+    at && SMALL_WORDS.has(w) ? w : w.charAt(0).toUpperCase() + w.slice(1),
+  );
+
+/**
+ * A record's languages: those dnd5e has keys for as a Trait configuration,
+ * and those it hasn't ("umbral|TestBook") as an effect that adds their names
+ * to the sheet's own list. That list is one text parted by semicolons, and an
+ * effect's "add" puts its value right behind what is there, so the value starts
+ * with one. 5etools' "other" names no language: a note asks for it.
+ */
+export function languageGrants(
+  ownerId: string,
+  grants: ProficiencyGrants,
+  notes: string[],
+  known: readonly { name?: unknown }[] = [],
+): { config: TraitConfig; effects: EffectData[] } {
+  const own = grants.fixed.filter(
+    (n) => n !== 'other' && !traitKeys('languages', n),
+  );
+  if (grants.fixed.includes('other'))
+    notes.push(
+      'languages: "other" in the data names no language, so one is missing',
+    );
+  const config = traitConfig(
+    'languages',
+    {
+      ...grants,
+      fixed: grants.fixed.filter((n) => n !== 'other' && !own.includes(n)),
+    },
+    notes,
+  );
+  if (!own.length) return { config, effects: [] };
+  const names = own.map((n) =>
+    String(
+      known.find((l) => String(l.name).toLowerCase() === n)?.name ?? titled(n),
+    ),
+  );
+  const effect = itemEffect(
+    ownerId,
+    `Languages: ${names.join(', ')}`,
+    [
+      {
+        key: 'system.traits.languages.custom',
+        type: 'add',
+        value: `; ${names.join('; ')}`,
+      },
+    ],
+    true,
+  );
+  return {
+    config,
+    effects: [{ ...effect, _id: stableId(`${ownerId}:effect:languages`) }],
   };
 }

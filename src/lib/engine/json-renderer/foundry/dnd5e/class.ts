@@ -64,6 +64,7 @@
 import { resolveBrewClasses } from '../../class/resolve.ts';
 import type { Entity } from '../entity.ts';
 import {
+  multiclassAbilities,
   readClass,
   readSubclass,
   readDefaultEquipment,
@@ -351,6 +352,16 @@ function featureFieldTraits(
       configuration: { ...(a.configuration as object), mode: 'expertise' },
     });
   }
+  if (g.upgrade.length) {
+    const a = trait(id, 'field:upgrade', level, name, {
+      grants: g.upgrade.flatMap(expertKeys),
+      choices: [],
+    });
+    out.push({
+      ...a,
+      configuration: { ...(a.configuration as object), mode: 'upgrade' },
+    });
+  }
   if (has(g.defenses))
     out.push(trait(id, 'field:defenses', level, name, g.defenses));
   return out;
@@ -368,6 +379,7 @@ const NO_GRANTS = {
   },
   saves: { fixed: [], choose: [] },
   expertise: { fixed: [], choose: [] },
+  upgrade: [],
   defenses: { grants: [], choices: [] },
   notes: [],
 } satisfies ReturnType<typeof readFeatureGrants>;
@@ -726,6 +738,7 @@ function choiceAdvancement(
   pools: ChoicePools,
   ctx: FoundryExportContext,
   notes: string[],
+  nth = 0,
 ): AdvancementData {
   const subtypes =
     c.kind === 'feat' ? FEAT_SUBTYPES : OPTIONAL_FEATURE_SUBTYPES;
@@ -757,7 +770,8 @@ function choiceAdvancement(
     notes.push(
       `"${c.name}": dnd5e has no subtype for ${c.types.join(', ')} and the file has none to offer, so the player drops them in`,
     );
-  return itemChoiceByLevel(ownerId, `${c.kind}:${slugify(c.name)}`, c.name, {
+  const purpose = `${c.kind}:${slugify(c.name)}${nth ? `:${nth}` : ''}`;
+  return itemChoiceByLevel(ownerId, purpose, c.name, {
     counts: c.counts,
     uuids,
     restriction: { type: c.kind === 'feat' ? 'feat' : 'class', subtype },
@@ -819,13 +833,22 @@ function ownerFeatures(o: {
   const holder = (f: FeatureRef | undefined) =>
     f && on2024 ? featureId(f) : ownerId;
 
+  // A list that opens up with the level is a progression for each step, all
+  // of one name: each is a choice of its own.
+  const named = new Map<string, number>();
   for (const c of o.choices) {
+    const same = `${c.kind}:${slugify(c.name)}`;
+    const nth = named.get(same) ?? 0;
+    named.set(same, nth + 1);
     const first = Math.min(...Object.keys(c.counts).map(Number));
     const f = choiceFeature(all, c, first);
     // Replaceable when its feature says so, under either rules ("you can
     // replace one of them with another").
     const replaceable = !!f && saysReplace(f);
-    place(f, choiceAdvancement(holder(f), c, replaceable, o.pools, ctx, notes));
+    place(
+      f,
+      choiceAdvancement(holder(f), c, replaceable, o.pools, ctx, notes, nth),
+    );
   }
 
   // Optional features a feature lists that nothing else gives: no count of
@@ -1191,12 +1214,13 @@ function classEquipment(
 function classDocs(
   rec: Entity,
   merged: { classFeature: Entity[] },
+  subclasses: Entity[],
   ctx: FoundryExportContext,
   pools: ChoicePools,
 ): ExportedDocument[] {
-  const r = readClass(rec, merged.classFeature);
   // The record's own edition, else the file's (`rules.ts`).
   const rules = recordRules(rec, ctx.rules);
+  const r = readClass(rec, merged.classFeature, subclasses, rules);
   const id = classId(r);
   const pack = ctx.packs?.[CLASS_PACK_KEY];
   const notes = [...r.notes];
@@ -1271,7 +1295,9 @@ function classDocs(
         spent: 0,
         additional: '',
       },
-      primaryAbility: r.primaryAbility,
+      primaryAbility: r.primaryAbility.value.length
+        ? r.primaryAbility
+        : multiclassAbilities(rec),
       spellcasting: {
         progression: progressionOf(r.spellcasting, rules),
         ability: r.spellcasting.ability,
@@ -1507,7 +1533,9 @@ export function classesToFoundry(
       if (!classCasting.has(k) && !c._copy)
         classCasting.set(k, readClass(c, []).spellcasting);
     }
-  each('class', classes, (rec) => classDocs(rec, merged as never, ctx, pools));
+  each('class', classes, (rec) =>
+    classDocs(rec, merged as never, subclasses, ctx, pools),
+  );
   each('subclass', subclasses, (rec) =>
     subclassDocs(
       rec,
