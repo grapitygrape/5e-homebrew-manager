@@ -241,8 +241,6 @@ const updateLine = (tab: Tab) => tab.cards.find((c) => c.id === 'update')!.line;
 const system = () => w.named(key.name)[0].system as Obj;
 const buttons = () =>
   Object.values((system().activities ?? {}) as Obj) as Obj[];
-const listed = (tab: Tab) =>
-  tab.updating.comparison!.differences.map((d) => d.what);
 const line = () => Object.values(Object.values(disk.log.worlds)[0].rows)[0];
 
 /** Update waits for Prepare, and pressed all the same it writes nothing. */
@@ -259,37 +257,55 @@ async function isHeld() {
 }
 
 describe('an entry sent with what was prepared, once the answer to its new text failed', () => {
-  it('keeps a button the file has none for any more', async () => {
-    write(SPARK, spark('Wax drips on a creature.'));
-    prepared(DRIP);
-    await send();
-    expect(buttons().map((a) => a.name)).toEqual(['Drip']);
-    write(SPARK, spark('Hot wax drips on a creature.'));
-    answered('invalid');
-    expect(listed(await isHeld())).toContain('Not in this file any more');
-  });
-
-  it('keeps the save and damage of one the exporter makes its own version of', async () => {
-    write(SPARK, burning('Wax drips.'));
-    prepared(NAMELESS);
-    await send();
-    write(SPARK, burning('Hot wax drips.'));
-    answered('invalid');
-    expect(listed(await isHeld())).toEqual(['Description', 'Save', 'Damage']);
-  });
-
-  it('keeps its uses', async () => {
-    write(CANDLE, candle('It burns.'));
-    prepared({
-      system: {
-        uses: { max: '3', recovery: [{ period: 'lr', type: 'recoverAll' }] },
+  it.each([
+    {
+      // The exporter makes its own version of it, so nothing would go missing.
+      what: 'its save and damage',
+      of: SPARK,
+      data: NAMELESS as Obj,
+      texts: [burning('Wax drips.'), burning('Hot wax drips.')],
+      sent: {
+        activities: { dripxxxxxxxxxxxx: { save: { ability: ['con'] } } },
       },
-    });
+      lists: ['Save', 'Damage'],
+    },
+    {
+      what: 'its uses',
+      of: CANDLE,
+      data: {
+        system: {
+          uses: { max: '3', recovery: [{ period: 'lr', type: 'recoverAll' }] },
+        },
+      } as Obj,
+      texts: [candle('It burns.'), candle('It burns hot.')],
+      sent: { uses: { max: '3' } },
+      lists: ['Charges'],
+    },
+    {
+      what: 'its type',
+      of: CANDLE,
+      data: { system: { type: { value: 'trinket' } } } as Obj,
+      texts: [candle('It burns.'), candle('It burns hot.')],
+      sent: { type: { value: 'trinket' } },
+      lists: ['Type'],
+    },
+  ])('keeps $what until it is to go as text', async (c) => {
+    write(c.of, c.texts[0]);
+    prepared(c.data);
     await send();
-    expect(system().uses).toMatchObject({ max: '3' });
-    write(CANDLE, candle('It burns hot.'));
+    expect(system()).toMatchObject(c.sent);
+    write(c.of, c.texts[1]);
     answered('invalid');
-    expect(listed(await isHeld())).toContain('Charges');
+    const tab = await isHeld();
+
+    await tab.asTextOnly(recordKeyId(key));
+    await tab.updating.compareOnce();
+    expect(updateLine(tab)).toMatch(/changes to send/);
+    expect(tab.updating.comparison!.differences.map((d) => d.what)).toEqual(
+      expect.arrayContaining(c.lists),
+    );
+    await update();
+    expect(system()).not.toMatchObject(c.sent);
   });
 });
 

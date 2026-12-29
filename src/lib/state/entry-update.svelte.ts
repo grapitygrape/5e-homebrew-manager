@@ -149,12 +149,6 @@ export class EntryUpdate {
     return !!page && !!row && TODO.has(page.prepared(row));
   }
 
-  /** It has some beside what was prepared: comparing now would list activities that Prepare brings back. */
-  get #isHalfPrepared(): boolean {
-    const { page, row } = this.#tab;
-    return this.#hasTodo && page!.hasPrepared(row!);
-  }
-
   /** What the send log says went with it: see `SentLine.prepared`. */
   get #sentPrepared(): boolean | undefined {
     const { page, row } = this.#tab;
@@ -167,27 +161,33 @@ export class EntryUpdate {
   }
 
   /**
+   * Something prepared is there, in the app or by the log in the world, that an
+   * update as text would undo: comparing now would list what Prepare brings back.
+   */
+  get #waitsForPrepare(): boolean {
+    const { page, row } = this.#tab;
+    return (
+      this.#hasTodo && (page!.hasPrepared(row!) || this.#sentPrepared === true)
+    );
+  }
+
+  /**
    * An update would undo something it was sent with, as its text isn't prepared.
-   * What was prepared is dropped when no answer passes, so then the send log says
-   * whether there was any, and the comparison whether the update would touch it.
-   * The exporter makes activities by itself too, and they pair with prepared
-   * ones, so any change counts. A line from before the log noted it can't say:
-   * there only what the file has none of does, or one sent as text would be held
-   * by each change to its save.
+   * A line from before the log noted whether anything prepared went can't say:
+   * there only what the file has none of holds it, or one sent as text would be
+   * held by each change to its save.
    */
   get needsPreparing(): boolean {
-    if (this.#isHalfPrepared) return true;
-    if (!this.#hasTodo || this.wentAsText) return false;
-    const isKnown = this.#sentPrepared === true;
-    return !!this.#current?.comparison?.differences.some(
-      ({ file, under, part, paths }) => {
-        if (under !== 'file' && under !== 'both') return false;
-        const isPressed = ['activities', 'effects'].includes(
-          part.at(-1)?.kind ?? '',
-        );
-        if (!isKnown) return isPressed && file === null;
-        return isPressed || paths.some((p) => /^system\.uses\b/.test(p));
-      },
+    if (this.#waitsForPrepare) return true;
+    return (
+      this.#hasTodo &&
+      !this.wentAsText &&
+      !!this.#current?.comparison?.differences.some(
+        ({ file, under, part }) =>
+          file === null &&
+          (under === 'file' || under === 'both') &&
+          ['activities', 'effects'].includes(part.at(-1)?.kind ?? ''),
+      )
     );
   }
 
@@ -251,7 +251,7 @@ export class EntryUpdate {
     if (!q || page!.sending !== null || page!.phase === 'reading-file')
       return '';
     // What a send loses is there to see before the new text is prepared.
-    if (this.#isHalfPrepared && !sendCompares) return '';
+    if (this.#waitsForPrepare && !sendCompares) return '';
     return this.#isOutdated ? `${q.id}\nagain` : q.id;
   }
 
