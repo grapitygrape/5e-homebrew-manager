@@ -52,6 +52,7 @@ import { docKey } from '#lib/engine/foundry/send-rows.ts';
 import {
   byType,
   fileForm,
+  isAsShown,
   look,
   readPack,
   split,
@@ -99,9 +100,6 @@ function readOnce(io: ExportIo): ExportIo {
   };
 }
 
-const reads = (d: Difference): string =>
-  JSON.stringify([d.id, d.under, d.foundry, d.file, d.paths]);
-
 /** A whole document that's on one side only. */
 const isWhole = (d: Difference): boolean => !d.part.length && !d.paths.length;
 
@@ -113,11 +111,13 @@ const MEANWHILE =
  * there goes as it's picked at first. When the file or Foundry has changed since
  * `c` was made, nothing is written and the new list comes back. A difference
  * that's gone is no reason for that: there's nothing left to write for it.
+ * `saved`: the ids of the edits saved in the app with it, for its Undo to say.
  */
 export async function updateEntry(
   c: EntryComparison,
   picks: Readonly<Record<string, Pick>>,
   io: ExportIo = apiIo,
+  { saved = [] }: { saved?: string[] } = {},
 ): Promise<{ outcome: ExportOutcome } | { changed: EntryComparison }> {
   const open = c.differences.filter((d) => !(picks[d.id] ?? d.pick));
   if (open.length)
@@ -128,12 +128,7 @@ export async function updateEntry(
   const { target } = c;
   const held = readOnce(io);
   const now = await look(target, held);
-  const shown = new Set(c.differences.map(reads));
-  if (
-    now.comparison.foundry !== c.foundry ||
-    now.comparison.differences.some((d) => !shown.has(reads(d)))
-  )
-    return { changed: now.comparison };
+  if (!isAsShown(c, now.comparison)) return { changed: now.comparison };
 
   const listed = new Map(now.comparison.differences.map((d) => [d.id, d]));
   const isPicked = (d: Difference): boolean =>
@@ -180,6 +175,7 @@ export async function updateEntry(
     lost: Object.fromEntries(
       Object.entries(now.lost).filter(([, one]) => !one.row),
     ),
+    ...(saved.length && { saved }),
     ...(last && { was: last }),
   };
   await saveEntryUndo(file, { world: world.key, row, undo });

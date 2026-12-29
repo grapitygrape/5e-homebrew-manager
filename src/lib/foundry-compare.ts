@@ -21,7 +21,8 @@
  * REUSE NOTES
  *   `look` is `compareEntry` with what an update needs besides; `readPack` reads
  *   any compendium in slices an answer can carry; `editFrom` makes an edit to
- *   save of what a comparison lists, without building anything.
+ *   save of what a comparison lists, and `editsFrom` of several, without building
+ *   anything.
  */
 import {
   getEntryUndo,
@@ -523,6 +524,8 @@ export const compareEntry = async (
 export function editFrom(
   c: EntryComparison,
   d: Difference | Added,
+  /** What's saved along with it. */
+  beside: readonly (Difference | Added)[] = [],
 ): SavedEdit | { no: string } {
   const got = editOf(
     d,
@@ -533,6 +536,36 @@ export function editFrom(
       aligned: c.aligned[d.doc] ?? {},
     },
     c.edits,
+    beside,
   );
   return 'no' in got ? got : { ...got, row: c.target.row };
+}
+
+/** `editFrom` for all that's saved at once. Throws for one that can't be. */
+export function editsFrom(
+  c: EntryComparison,
+  all: readonly (Difference | Added)[],
+): SavedEdit[] {
+  const edits = all.map((d) => {
+    const got = editFrom(c, d, all);
+    if ('no' in got) throw new Error(`${d.heading}: ${got.no}`);
+    return got;
+  });
+  // Changes in one part that an edit had put in are one edit.
+  return [...new Map(edits.map((e) => [e.id, e])).values()];
+}
+
+const reads = (d: Difference): string =>
+  JSON.stringify([d.id, d.under, d.foundry, d.file, d.paths]);
+
+/** Whether all that `now` lists was in the list that was shown, and Foundry is as it was. One that's gone is nothing to write any more. */
+export function isAsShown(
+  shown: EntryComparison,
+  now: EntryComparison,
+): boolean {
+  const known = new Set(shown.differences.map(reads));
+  return (
+    now.foundry === shown.foundry &&
+    now.differences.every((d) => known.has(reads(d)))
+  );
 }

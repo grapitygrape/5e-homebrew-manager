@@ -25,7 +25,8 @@ vi.mock(
 const { buildForWorld } = await import('../foundry-export.ts');
 const { readPresent, sendBook, sendTicked } =
   await import('../foundry-send.ts');
-const { compareEntry, editFrom } = await import('../foundry-compare.ts');
+const { compareEntry, editFrom, editsFrom } =
+  await import('../foundry-compare.ts');
 const { undoOf, undoUpdate } = await import('../foundry-undo.ts');
 const { runModuleExport } = await import('../foundry-module-export.ts');
 const { updateEntry } = await import('../foundry-update.ts');
@@ -727,6 +728,23 @@ describe('an edit saved in the app', () => {
     w.edit('Hot Wax', (d) => void delete (system(d).activities as Obj)[BLAST]);
     await save('Removed in Foundry');
     expect(disk.edits).toEqual([]);
+    await listsNothing();
+  });
+
+  it('of a part that a saved edit put there keeps every change saved with it', async () => {
+    await send(FURY);
+    addBlast();
+    await save('Added');
+    await update();
+    w.edit('Hot Wax', (d) => {
+      const blast = button('Blast', d);
+      (blast.range as Obj).value = '90';
+      ((blast.damage as Obj).parts as Obj[])[0].number = 4;
+    });
+    const c = await compare();
+    expect(c.differences.map((d) => d.what).sort()).toEqual(['Damage', 'Range']);
+    await fakeApi.changeSavedEdits('f', { add: editsFrom(c, c.differences) });
+    expect(disk.edits).toHaveLength(1);
     await listsNothing();
   });
 
@@ -1738,7 +1756,7 @@ describe('undo', () => {
 
   it('puts back the documents, the log line and the copies', async () => {
     const before = await bigUpdate();
-    expect(await undoOf(target(FURY))).toEqual({ at: line()!.at });
+    expect(await undoOf(target(FURY))).toEqual({ at: line()!.at, saved: [] });
     expect(await undoUpdate(target(FURY), {}, w.io)).toBe('done');
     expect({ docs: contents(), ...kept() }).toEqual(before);
     expect(await undoOf(target(FURY))).toBeNull();
@@ -2287,7 +2305,10 @@ describe('Undo after something was sent', () => {
     const theirs = `${WORLD.key} ${idOf('Wax Eater')}`;
     disk.locked.add(theirs);
     expect(await undoUpdate(target('Wick Eater'), {}, w.io)).toBe('changed');
-    expect(await goOn('Wick Eater')).toEqual({ kept: ['Tallow'] });
+    expect(await goOn('Wick Eater')).toEqual({
+      kept: ['Tallow'],
+      unread: [expect.stringContaining('wax eater')],
+    });
     expect(w.named('Tallow')).toEqual([]);
     expect(await undoOf(target('Wick Eater'))).not.toBeNull();
     disk.locked.clear();
@@ -2567,7 +2588,10 @@ describe('Undo after something was sent', () => {
     expect(await undoUpdate(target(FURY), {}, w.io)).toBe('changed');
     expect(
       await undoUpdate(target(FURY), { evenIfChanged: true }, w.io),
-    ).toEqual({ kept: ['Taper'] });
+    ).toEqual({
+      kept: ['Taper'],
+      unread: ["f: foundry-edits.json couldn't be read."],
+    });
     expect(w.named('Taper')).toHaveLength(1);
     disk.noEdits = false;
     expect(await undoUpdate(target(FURY), {}, w.io)).toBe('done');
@@ -2714,7 +2738,7 @@ describe('what is there to undo', () => {
     w.refuse.add('Snuff');
     await update();
     reopen();
-    expect(await undoOf(target(FURY))).toEqual({ at });
+    expect(await undoOf(target(FURY))).toEqual({ at, saved: [] });
     expect(await undoUpdate(target(FURY), {}, w.io)).toBe('done');
     expect({ docs: contents(), ...kept() }).toEqual(before);
   });

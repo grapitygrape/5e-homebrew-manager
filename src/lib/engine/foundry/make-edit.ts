@@ -352,16 +352,20 @@ function make(
  * A difference as an edit to save, or why it can't be. `on`: the edits its
  * document has on it. A change in a part that one of them put in is a change of
  * that edit, and a part that's in Foundry though one took it out takes its place.
+ * `beside`: what's saved along with it. Two changes in such a part are one edit,
+ * the same for both, as the later of two would take the other's place.
  */
 export function editOf(
   d: Difference | Added,
   v: Compared,
   on: readonly SavedEdit[] = [],
+  beside: readonly (Difference | Added)[] = [],
 ): SavedEdit | { no: string } {
   if ('prose' in d && d.prose) return { no: NO.prose };
   const foundry = v.versions.foundry ?? {};
   const ids = builtIds(v);
-  const paths = 'paths' in d ? d.paths : [];
+  const pathsOf = (o: Difference | Added) => ('paths' in o ? o.paths : []);
+  const paths = pathsOf(d);
   const its = on.filter((e) => e.doc === d.doc && isWhole(e));
 
   const steps = d.part.map((_, i) => d.part.slice(0, i + 1));
@@ -372,8 +376,19 @@ export function editOf(
       (e) => isAdding(e) && e.part.at(-1)!.id === ids.get(pathKey(part)),
     );
   if (holding) {
-    // Only this difference: the others of it are saved one by one.
-    const taken = takeUnits(v.aligned, foundry, [{ part: d.part, paths }]);
+    // Not the others of it, which are saved when they're picked.
+    const of = pathKey(part);
+    const saved = beside.filter(
+      (o) =>
+        o.id !== d.id &&
+        o.doc === d.doc &&
+        pathKey(o.part.slice(0, part.length)) === of,
+    );
+    const taken = takeUnits(
+      v.aligned,
+      foundry,
+      [d, ...saved].map((o) => ({ part: o.part, paths: pathsOf(o) })),
+    );
     const data = partAt(taken, part);
     if (!data)
       return {

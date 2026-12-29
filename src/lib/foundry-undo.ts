@@ -70,7 +70,7 @@ import {
 } from '#lib/foundry-compare.ts';
 import { apiIo, type ExportIo } from '#lib/foundry-export.ts';
 import { sendBook } from '#lib/foundry-send.ts';
-import type { Obj } from '#lib/util.ts';
+import { errorText, type Obj } from '#lib/util.ts';
 
 /**
  * Whether a document may be one of these entries' (`hashes`: `textHash` of row
@@ -81,6 +81,8 @@ async function heldBy(
   io: ExportIo,
   hashes: string[],
   log: WorldLog | undefined,
+  /** Told why it can't. */
+  unread: (why: string) => void,
 ): Promise<ReturnType<typeof mayBeUnread> | null> {
   try {
     const [brew, edits] = await Promise.all([
@@ -93,15 +95,18 @@ async function heldBy(
       (await io.intake?.(file)) ?? emptyOverlay(),
     );
     return mayBeUnread(hashes, rows, packs, log);
-  } catch {
+  } catch (e) {
+    unread(`${file}: ${errorText(e)}`);
     return null;
   }
 }
 
-/** When the entry's last update there was, if it can be undone. */
-export async function undoOf(t: EntryTarget): Promise<{ at: string } | null> {
+/** When the entry's last update there was, if it can be undone, and the ids of the edits saved in the app with it. */
+export async function undoOf(
+  t: EntryTarget,
+): Promise<{ at: string; saved: string[] } | null> {
   const undo = inEffect(await getEntryUndo(t.file, t.world.key, t.row));
-  return undo && { at: undo.at };
+  return undo && { at: undo.at, saved: undo.saved ?? [] };
 }
 
 /** What's to do in one compendium. */
@@ -120,13 +125,14 @@ interface Todo {
  * `evenIfChanged`. `kept`: the names of documents that are as they were then:
  * made by the update, but sent again since, or another entry's too; or lost by a
  * later update of another entry, whose Undo puts them back. When that isn't sure,
- * as its undo file or the book can't be read, this one can be tried again.
+ * as its undo file or the book can't be read, this one can be tried again, and
+ * `unread` says what couldn't be: the file, or the book and why.
  */
 export async function undoUpdate(
   t: EntryTarget,
   opts: { evenIfChanged?: boolean } = {},
   io: ExportIo = apiIo,
-): Promise<'done' | 'changed' | { kept: string[] }> {
+): Promise<'done' | 'changed' | { kept: string[]; unread?: string[] }> {
   const { file, clientId, world, row } = t;
   const undo = inEffect(await getEntryUndo(file, world.key, row));
   if (!undo) throw new Error('There is no update to undo.');
@@ -166,6 +172,9 @@ export async function undoUpdate(
     );
   };
 
+  /** What would tell whose a document is, and couldn't be read. */
+  const cantRead = new Set<string>();
+  const noteUnread = (why: string): void => void cantRead.add(why);
   let losses: WorldLosses | undefined;
   let isUnread: ReturnType<typeof mayBeUnread> | undefined;
   /** Whether a missing document is another entry's to put back: its update lost it after this entry's of `at` had it. */
@@ -186,8 +195,10 @@ export async function undoUpdate(
     const unread = Object.keys(losses.unread);
     if (!unread.length) return undefined;
     // Any may be, when the book can't be read either.
-    isUnread ??= (await heldBy(t, io, unread, log)) ?? (() => true);
-    return isUnread(pack, key) ? 'maybe' : undefined;
+    isUnread ??= (await heldBy(t, io, unread, log, noteUnread)) ?? (() => true);
+    if (!isUnread(pack, key)) return undefined;
+    Object.values(losses.unread).forEach(noteUnread);
+    return 'maybe';
   };
 
   let isShared: ReturnType<typeof mayBeUnread> | null | undefined;
@@ -203,7 +214,8 @@ export async function undoUpdate(
       id !== row && l.at > undo.at ? [textHash(id)] : [],
     );
     if (!later.length) return undefined;
-    if (isShared === undefined) isShared = await heldBy(t, io, later, log);
+    if (isShared === undefined)
+      isShared = await heldBy(t, io, later, log, noteUnread);
     if (!isShared) return 'maybe';
     return isShared(pack, key) ? 'yes' : undefined;
   };
@@ -399,5 +411,9 @@ export async function undoUpdate(
     });
   const back = Object.keys(undo.lost).filter((key) => !leave.has(key));
   if (!unsure) await saveUndo(undo.was ? withBack(undo.was, back) : null);
-  return leave.size ? { kept: [...leave.values()] } : 'done';
+  if (!leave.size) return 'done';
+  return {
+    kept: [...leave.values()],
+    ...(unsure ? { unread: [...cantRead] } : {}),
+  };
 }

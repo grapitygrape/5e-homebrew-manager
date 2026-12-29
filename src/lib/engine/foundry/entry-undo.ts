@@ -51,6 +51,8 @@ export interface EntryUndo {
   sentAt: string;
   /** Those an earlier update lost, by `docKey`. */
   lost: Record<string, LostDoc>;
+  /** Ids of the edits that were saved in the app with it. An undo leaves those. */
+  saved?: string[];
   /** When an undo of it last began: a document that's missing now may be in the middle of that. */
   undoing?: string;
   /** The one before, until this one has written something. */
@@ -123,7 +125,8 @@ export function parseUndo(text: string): EntryUndo | null {
     isObj(raw) &&
     typeof raw.row === 'string' &&
     typeof raw.at === 'string' &&
-    PARTS.every((part) => isObj((raw as Obj)[part]));
+    PARTS.every((part) => isObj((raw as Obj)[part])) &&
+    (raw.saved === undefined || Array.isArray(raw.saved));
   if (!whole) throw new Error("It isn't whole.");
   return raw as unknown as EntryUndo;
 }
