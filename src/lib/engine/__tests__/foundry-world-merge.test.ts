@@ -1,6 +1,7 @@
 /** Tests for engine/foundry/world-merge.ts: two sets of records of one world made one. */
 import { describe, expect, it } from 'vitest';
-import { mayBeLost, type EntryUndo } from '../foundry/entry-undo.ts';
+import { inEffect, mayBeLost, type EntryUndo } from '../foundry/entry-undo.ts';
+import { wentAt } from '../foundry/sent-copies.ts';
 import { emptySendLog, type WorldLog } from '../foundry/send-log.ts';
 import { mergeNewest, mergeUndo, withMoved } from '../foundry/world-merge.ts';
 
@@ -52,6 +53,20 @@ describe('mergeNewest', () => {
       ([, one]) => one.n === 2,
     );
     expect(taken.map(([id]) => id)).toEqual(['b', 'f']);
+  });
+
+  it('keeps when it last really went, whichever knows', () => {
+    // At the one address an update wrote nothing in March; the other sent it in February.
+    const idle = { at: MAR, written: JAN };
+    for (const [mine, other] of [
+      [idle, { at: FEB }],
+      [{ at: FEB }, idle],
+    ]) {
+      const { a } = mergeNewest({ a: mine }, { a: other });
+      expect([a.at, wentAt(a)]).toEqual([MAR, FEB]);
+    }
+    const sent = { at: MAR };
+    expect(mergeNewest({ a: sent }, { a: { at: FEB } }).a).toBe(sent);
   });
 });
 
@@ -126,9 +141,13 @@ describe('mergeUndo', () => {
 
   it('an update that wrote nothing counts as the one before it', () => {
     const idle = undo(MAR, { wrote: {}, after: {}, was: undo(JAN) });
-    expect(mergeUndo(idle, undo(FEB))?.at).toBe(FEB);
-    expect(mergeUndo(undo(FEB), idle)?.at).toBe(FEB);
+    expect(inEffect(mergeUndo(idle, undo(FEB)))?.at).toBe(FEB);
+    expect(inEffect(mergeUndo(undo(FEB), idle))?.at).toBe(FEB);
     const first = undo(MAR, { wrote: {}, after: {} });
-    expect(mergeUndo(first, undo(FEB))?.at).toBe(FEB);
+    expect(inEffect(mergeUndo(first, undo(FEB)))?.at).toBe(FEB);
+    // It may still be running, so it stays, with what the other lost.
+    const merged = mergeUndo(idle, loses(FEB));
+    expect([merged?.at, merged?.lost[KEY]?.at]).toEqual([MAR, FEB]);
+    expect(mergeUndo(merged, loses(FEB))).toEqual(merged);
   });
 });

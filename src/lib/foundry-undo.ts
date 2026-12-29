@@ -19,6 +19,8 @@
  *   - The undo is dropped once all it holds is back, or named so. It stays when
  *     the other undo file couldn't be read, as this may have the only copy.
  *   - One Foundry has but can't read stops it before anything is written.
+ *   - When another address's records were merged in meanwhile, it says so and can
+ *     be tried again: those may hold the only copy of a document.
  *   - Compendia and folders the update made stay. So do the edits saved from
  *     Foundry in the app: they're of the book, not of what one world has.
  *
@@ -54,6 +56,7 @@ import {
   type SentCopy,
 } from '#lib/engine/foundry/sent-copies.ts';
 import { emptyOverlay } from '#lib/engine/intake/overlay.ts';
+import { valueHash } from '#lib/engine/intake/state.ts';
 import {
   writeBatches,
   type ExportedDocument,
@@ -125,10 +128,14 @@ export async function undoUpdate(
 ): Promise<'done' | 'changed' | { kept: string[] }> {
   const { file, clientId, world, row } = t;
   const log = (await getSendLog(file, world)).worlds[world.key];
-  const undo = inEffect(await getEntryUndo(file, world.key, row));
+  let saved = await getEntryUndo(file, world.key, row);
+  const undo = inEffect(saved);
   if (!undo) throw new Error('There is no update to undo.');
-  const saveUndo = (next: typeof undo | null) =>
-    saveEntryUndo(file, { world: world.key, row, undo: next });
+  /** Only in place of what was read, or saved here last: the records of another address can come in meanwhile. */
+  const saveUndo = async (next: typeof undo | null) => {
+    await saveEntryUndo(file, { world: world.key, row, undo: next, of: valueHash(saved) });
+    saved = next;
+  };
   const there = new Set(
     (await getFoundryCatalogPacks(clientId)).map((p) => p.collection),
   );

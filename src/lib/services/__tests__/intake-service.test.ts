@@ -1,5 +1,5 @@
 /** Tests for services/intake-service.ts — the intake files in app data. */
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, normalize } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
@@ -563,6 +563,99 @@ describe('a world whose bridge says its own id', () => {
     expect(steps).toBeGreaterThan(8);
   });
 
+  describe('while an update runs', () => {
+    const FEB = '2026-02-10T10:00:00Z';
+    const packs = { spell: 'world.spells' };
+    const edited = { _id: 'x', name: "The GM's" };
+    const save = (book: string, world: string, more: object) => saveEntryUndo(book, { world, row: 'spell:x', ...more });
+    /** The address's last update, which lost a document. */
+    const february = (book: string) => save(book, HERE, { undo: { ...undo, at: FEB, packs, before: { 'spell|gone': lostDoc }, wrote: { 'spell|gone': 'h' } } });
+    /** As `updateEntry` saves it first, before it writes anything. */
+    const december = (was?: object) => ({ undo: { ...undo, at: DEC, packs: {}, before: { 'spell|x': edited }, ...(was && { was }) } });
+    const lostNow = async (book: string) => Object.keys((await getLostDocs(book, KEY)).lost['spell:x'] ?? {});
+
+    it("the address's older undo never takes its place", async () => {
+      const book = 'Merge in an update.json';
+      await save(book, KEY, december());
+      await february(book);
+      await loadSendLog(book, now);
+      // Nothing is written yet: the one before it is the last.
+      expect((await getEntryUndo(book, KEY, 'spell:x'))?.was?.at).toBe(FEB);
+      expect(await lostNow(book)).toEqual(['spell|gone']);
+      await save(book, KEY, { packs, wrote: { 'spell|x': 'h' } });
+      expect(await getEntryUndo(book, KEY, 'spell:x')).toMatchObject({ at: DEC, before: { 'spell|x': edited } });
+      expect((await lostNow(book)).sort()).toEqual(['spell|gone', 'spell|x']);
+    });
+
+    it("nor once it has begun to write, when Foundry then takes none of it", async () => {
+      const book = 'Merge in a write.json';
+      await save(book, KEY, december());
+      await save(book, KEY, { packs, wrote: { 'spell|x': 'h' } });
+      await february(book);
+      await loadSendLog(book, now);
+      expect((await getEntryUndo(book, KEY, 'spell:x'))?.at).toBe(DEC);
+      await save(book, KEY, { skipped: ['spell|x'] });
+      expect((await getEntryUndo(book, KEY, 'spell:x'))?.was?.at).toBe(FEB);
+      expect(await lostNow(book)).toEqual(['spell|gone']);
+    });
+
+    it("a new undo has what was merged in since the update read the last one, and not what it read and left out", async () => {
+      const book = 'Merge before the save.json';
+      const read = { ...undo, at: JAN, packs, before: { 'spell|found': { _id: 'found' } }, wrote: { 'spell|found': 'h' } };
+      await save(book, KEY, { undo: read });
+      await february(book);
+      await loadSendLog(book, now);
+      await save(book, KEY, december(read));
+      expect((await getEntryUndo(book, KEY, 'spell:x'))?.was?.at).toBe(FEB);
+      await save(book, KEY, { packs, wrote: { 'spell|y': 'h' } });
+      await save(book, KEY, { after: { 'spell|y': 'h' } });
+      expect(await lostNow(book)).toEqual(['spell|gone']);
+    });
+
+    it('a save made while the folder moves is kept, and so is what moves', async () => {
+      const book = 'Side by side.json';
+      await keep(book, HERE);
+      await february(book);
+      const slow = async () => new Promise<void>((go) => setTimeout(go, 20));
+      // Each finds no folder under the id yet, and writes only after the other could have.
+      setFs({
+        ...nodeFsAdapter,
+        writeText: async (f, t) => (await slow(), nodeFsAdapter.writeText(f, t)),
+        exists: async (f) => {
+          const there = await nodeFsAdapter.exists(f);
+          await slow();
+          return there;
+        },
+      });
+      await Promise.all([
+        loadSendLog(book, now),
+        saveSentCopies(book, { world: KEY, pack: 'world.spells', docs: { two: { at: DEC, sent: { _id: 'two' } } } }),
+        save(book, KEY, december()),
+      ]);
+      expect(Object.keys(await getSentCopies(book, KEY, 'world.spells')).sort()).toEqual(['one', 'two']);
+      expect((await getEntryUndo(book, KEY, 'spell:x'))?.at).toBe(DEC);
+      expect(await lostNow(book)).toEqual(['spell|gone']);
+    });
+  });
+
+  it.each([
+    ["the address's", THERE, KEY],
+    ["the world's own", KEY, THERE],
+  ])("names only the damaged file, %s, and what to do about it", async (_, bad, good) => {
+    const book = `Damaged ${textHash(bad)}.json`;
+    await twoAddresses(book);
+    await visit(book, [HERE]);
+    const undoOf = (world: string) => join(intakeDir(book), 'foundry-sent', textHash(world), 'undo', `${textHash('spell:x')}.json`);
+    writeFileSync(undoOf(bad), '{ "row": ');
+    const said = normalize(await visit(book, [THERE]).then(() => '', (e: Error) => e.message));
+    expect(said).toContain(normalize(undoOf(bad)));
+    expect(said).not.toContain(textHash(good));
+    expect(said).toContain('Mend it, or move it out of that folder, then try again');
+    renameSync(undoOf(bad), join(root, `${textHash(bad)}.json`));
+    await visit(book, [THERE]);
+    expect(await getEntryUndo(book, KEY, 'spell:x')).not.toBeNull();
+  });
+
   it("doesn't take a damaged file for none: nothing goes from the address", async () => {
     const book = 'Damaged merge.json';
     await twoAddresses(book);
@@ -570,7 +663,7 @@ describe('a world whose bridge says its own id', () => {
     const file = join(intakeDir(book), 'foundry-sent', textHash(KEY), 'undo', `${textHash('spell:x')}.json`);
     const text = readFileSync(file, 'utf8');
     writeFileSync(file, '{ "row": ');
-    await expect(visit(book, [THERE])).rejects.toThrow("couldn't be moved");
+    await expect(visit(book, [THERE])).rejects.toThrow('is damaged');
     expect(Object.keys((await loadSendLog(book)).worlds).sort()).toEqual([KEY, THERE].sort());
     expect(readFileSync(file, 'utf8')).toBe('{ "row": ');
     writeFileSync(file, text);

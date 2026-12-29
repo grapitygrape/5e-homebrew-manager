@@ -185,7 +185,7 @@ export async function loadSendLog(brewFile: string, world?: Pick<WorldRef, 'key'
   return (await readKept(sendLogPath(brewFile), 'The record of what was sent to Foundry', parseSendLog)) ?? emptySendLog();
 }
 
-/** Saves of one file wait their turn: each changes its part of what is there. */
+/** Saves of one file, or in one world's folder, wait their turn: each changes its part of what is there. */
 const turns = new Map<string, Promise<unknown>>();
 
 function inTurn(file: string, save: () => Promise<void>): Promise<void> {
@@ -223,7 +223,7 @@ export const getSentCopies = async (brewFile: string, world: string, pack: strin
 /** Keep what a send put in a compendium. */
 export async function saveSentCopies(brewFile: string, update: CopiesUpdate): Promise<void> {
   const file = copiesPath(brewFile, update.world, update.pack);
-  await inTurn(file, async () => writeAtomic(file, JSON.stringify(withCopies(await readCopies(file), update))));
+  await inTurn(sentDir(brewFile, update.world), async () => writeAtomic(file, JSON.stringify(withCopies(await readCopies(file), update))));
 }
 
 /** The names of a folder's JSON files; null when there's no folder. */
@@ -236,48 +236,62 @@ async function jsonIn(dir: string): Promise<string[] | null> {
   }
 }
 
+/** What a file of `moveWorld` holds. The one that's damaged is the only one named: the other is whole, and may be all there is. */
+function whatIn<T>(file: string, text: string, parse: (text: string) => T): T {
+  try {
+    return parse(text.replace(/^\uFEFF/, ''));
+  } catch (e) {
+    throw new Error(`A record of earlier sends to this world is damaged, so they can't be used now. Mend it, or move it out of that folder, then try again. ${file}: ${errorText(e)}`);
+  }
+}
+
+/** Do it; failing, say which file it was. */
+async function moving<T>(file: string, move: () => Promise<T>): Promise<T> {
+  try {
+    return await move();
+  } catch (e) {
+    throw new Error(`The record of earlier sends to this world couldn't be moved, so it can't be used now. ${file}: ${errorText(e)}`);
+  }
+}
+
 /**
  * What's under a world's address (`was`), merged into what's under its id: the
  * copies and undo files, then the log, and only then the address's folder goes.
  * Merging twice is the same as once, so stopped at any step, the next time
  * finishes it. That throws, and so does a file of both that can't be read:
  * nothing may change under the id while newer records wait under the address.
+ * An update may be at work in the world, so nothing is saved in either folder
+ * meanwhile.
  */
-const moveWorld = (brewFile: string, key: string, was: string): Promise<void> =>
-  inTurn(sendLogPath(brewFile), async () => {
+const moveWorld = (brewFile: string, key: string, was: string): Promise<void> => {
+  const [from, to] = [sentDir(brewFile, was), sentDir(brewFile, key)];
+  return inTurn(sendLogPath(brewFile), () => inTurn(from, () => inTurn(to, move)));
+
+  async function move(): Promise<void> {
     const log = await loadSendLog(brewFile);
-    const [from, to] = [sentDir(brewFile, was), sentDir(brewFile, key)];
-    const moving = async <T>(file: string, move: () => Promise<T>): Promise<T> => {
-      try {
-        return await move();
-      } catch (e) {
-        throw new Error(`The record of earlier sends to this world couldn't be moved, so it can't be used now. ${file}: ${errorText(e)}`);
-      }
-    };
-    const merge = <T>(name: string, read: (file: string) => Promise<T>, both: (mine: T, other: T) => T) => {
+    const merge = async <T>(name: string, parse: (text: string) => T, both: (mine: T, other: T) => T) => {
       const [other, mine] = [path.join(from, name), path.join(to, name)];
-      return moving(other, () =>
-        inTurn(mine, async () => {
-          const own = await readKept(mine, "What's under the world's id");
-          // With none there it goes as it is: a damaged one may still be mended.
-          await writeAtomic(mine, own === null ? await fs().readText(other) : JSON.stringify(both(await read(mine), await read(other))));
-        }),
-      );
+      const text = await moving(other, () => fs().readText(other));
+      const own = await moving(mine, () => fs().readText(mine).catch((e) => (isMissing(e) ? null : Promise.reject(e))));
+      // With none there it goes as it is: a damaged one may still be mended.
+      const merged = own === null ? text : JSON.stringify(both(whatIn(mine, own, parse), whatIn(other, text, parse)));
+      await moving(mine, () => writeAtomic(mine, merged));
     };
     const copies = await moving(from, () => jsonIn(from));
     let left = copies !== null;
-    if (left && !(await moving(to, () => fs().exists(to)))) {
+    if (left && !(await fs().exists(to))) {
       await moving(from, () => fs().rename(from, to));
       left = false;
     }
     if (left) {
-      for (const name of copies ?? []) await merge(name, readCopies, mergeNewest);
-      for (const name of (await moving(from, () => jsonIn(path.join(from, 'undo')))) ?? []) await merge(path.join('undo', name), readUndo, mergeUndo);
+      for (const name of copies ?? []) await merge(name, parseCopies, mergeNewest);
+      for (const name of (await moving(from, () => jsonIn(path.join(from, 'undo')))) ?? []) await merge(path.join('undo', name), parseUndo, mergeUndo);
     }
     const moved = withMoved(log, { key, was });
     if (moved !== log) await moving(sendLogPath(brewFile), () => writeAtomic(sendLogPath(brewFile), sendLogText(moved)));
     if (left) await moving(from, () => fs().rename(from, path.join(path.dirname(from), `merged-${textHash(was)}-${Date.now().toString(36)}`)));
-  });
+  }
+};
 
 const undoDir = (brewFile: string, world: string): string => path.join(sentDir(brewFile, world), 'undo');
 const undoPath = (brewFile: string, world: string, row: string): string => path.join(undoDir(brewFile, world), `${textHash(row)}.json`);
@@ -321,7 +335,7 @@ export async function getLostDocs(brewFile: string, world: string): Promise<Worl
 /** Keep it, or add to it. Throws, and leaves the file alone, when what's there can't be read. */
 export async function saveEntryUndo(brewFile: string, update: UndoUpdate): Promise<void> {
   const file = undoPath(brewFile, update.world, update.row);
-  await inTurn(file, async () => writeAtomic(file, JSON.stringify(withUndo(await readUndo(file), update))));
+  await inTurn(sentDir(brewFile, update.world), async () => writeAtomic(file, JSON.stringify(withUndo(await readUndo(file), update))));
 }
 
 const editsPath = (brewFile: string): string => path.join(intakeDir(brewFile), 'foundry-edits.json');

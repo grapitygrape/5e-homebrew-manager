@@ -7,23 +7,29 @@
  * merged into what's under its id (services/intake-service.ts `moveWorld`).
  *
  * WHICH ONE STAYS
- *   Of each entry's line and each document's copy: the newer. Of each entry's
- *   undo: the newer, with the lost documents only the older one holds. Of two
- *   from the same time, or when one doesn't say: the world's own (`mine`).
- *   Merging the same again changes nothing, so a merge that stopped halfway can
- *   be done over.
+ *   Of each entry's line and each document's copy: the newer, with the later
+ *   time either says it really went. Of each entry's undo: the newer, with the
+ *   lost documents only the older one holds. Of two from the same time, or when
+ *   one doesn't say: the world's own (`mine`). Merging the same again changes
+ *   nothing, so a merge that stopped halfway can be done over.
+ *
+ * WHILE AN UPDATE RUNS
+ *   Its undo is saved before it writes, and may come to nothing. So until one of
+ *   its documents was read back it stays in place, and the other goes into the
+ *   one before it (`was`), which counts if nothing is written.
  *
  * Pure.
  */
 import {
   inEffect,
   mayBeLost,
+  withLosses,
   type EntryUndo,
-  type LostDoc,
 } from './entry-undo.ts';
 import type { SendLog, WorldLog, WorldRef } from './send-log.ts';
+import { wentAt } from './sent-copies.ts';
 
-type Timed = { at: string };
+type Timed = { at: string; written?: string };
 
 const isLater = (a: Timed, b: Timed): boolean => !!b.at && a.at > b.at;
 
@@ -32,10 +38,15 @@ export function mergeNewest<T extends Timed>(
   mine: Record<string, T>,
   other: Record<string, T>,
 ): Record<string, T> {
-  const taken = Object.entries(other).filter(
-    ([id, one]) => !mine[id] || isLater(one, mine[id]),
-  );
-  return { ...mine, ...Object.fromEntries(taken) };
+  const merged = { ...mine };
+  for (const [id, one] of Object.entries(other)) {
+    const own = mine[id];
+    const newer = !own || isLater(one, own) ? one : own;
+    // The newer can be of an update that wrote nothing, and not know of the other's send.
+    const went = [wentAt(own), wentAt(one)].reduce((a, b) => (b > a ? b : a));
+    merged[id] = went > wentAt(newer) ? { ...newer, written: went } : newer;
+  }
+  return merged;
 }
 
 function mergeWorlds(mine: WorldLog, other: WorldLog): WorldLog {
@@ -62,26 +73,22 @@ export function withMoved(
   };
 }
 
-/** Whether the document was in Foundry at an update after it was lost: then it was put back, or sent again. */
-const wasBack = (undo: EntryUndo, key: string, lost: LostDoc): boolean =>
-  lost.since <= undo.at &&
-  (!!undo.before[key] || typeof undo.after[key] === 'string');
-
 /** An entry's undo file. `mine` null: emptied, as its last update was undone. */
 export function mergeUndo(
   mine: EntryUndo | null,
   other: EntryUndo | null,
 ): EntryUndo | null {
-  const [own, others] = [inEffect(mine), inEffect(other)];
+  const others = inEffect(other);
   if (!others) return mine;
-  // With its own emptied, the other matters only for what it lost.
-  if (!own)
-    return mine || Object.keys(mayBeLost(others)).length ? others : mine;
-  const [older, newer] = isLater(others, own) ? [own, others] : [others, own];
-  const has = mayBeLost(newer);
-  const carried = Object.entries(mayBeLost(older)).filter(([key, lost]) =>
-    has[key] ? isLater(lost, has[key]) : !wasBack(newer, key, lost),
-  );
-  if (!carried.length && newer === own) return mine;
-  return { ...newer, lost: { ...newer.lost, ...Object.fromEntries(carried) } };
+  // Emptied by an undo: the other matters only for what it lost.
+  if (!mine) return Object.keys(mayBeLost(others)).length ? others : mine;
+  const nothingWritten = !Object.keys(mine.wrote).length;
+  const running = !Object.keys(mine.after).length && isLater(mine, others);
+  if (nothingWritten || running) {
+    const was = mine.was ? mergeUndo(mine.was, others)! : others;
+    return { ...withLosses(mine, was, mine.was), was };
+  }
+  return isLater(others, mine)
+    ? withLosses(others, mine)
+    : withLosses(mine, others);
 }

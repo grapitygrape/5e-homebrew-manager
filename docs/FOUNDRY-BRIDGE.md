@@ -156,10 +156,10 @@ connects (`worldUid`). Any GM's client makes it before it connects, when the
 server has none. The setting has a fixed document id, so of two clients at once
 the server refuses the second (that one shows Foundry's red message, once), and
 each reads the id back from the server. A GM who connected without it connects
-again, once nothing runs. What the manager keeps of a world (the
-log of what was sent, the copies, the undo files) is under the world's id with
-that (`worldKey` in `state/world-pick.svelte.ts`), so it's the same at any
-address. An older bridge doesn't say it, and the world is told by its address.
+again, once nothing has run for ten seconds: a send is several commands to one
+connection. What the manager keeps of a world (the log of what was sent, the
+copies, the undo files) is under the world's id with that (`worldKey` in
+`state/world-pick.svelte.ts`), so it's the same at any address. An older bridge doesn't say it, and the world is told by its address.
 What was kept under the address is merged into the new key when a book is
 opened, compared, undone or sent there: the newer line of each entry, the newer
 copy of each document, and the newer undo with the lost documents only the older
@@ -167,8 +167,11 @@ one holds (`engine/foundry/world-merge.ts`). What was kept at another address
 stays there until the world is opened at that one, as it could be another
 install's. The old folder is kept as `foundry-sent/merged-...`, which nothing
 reads. If a step fails, that's said, the world's records can't be used, and the
-next try finishes it. A world copied to another folder name is another world; one
-copied to another install under the same name counts as the same one.
+next try finishes it. A damaged file is named, to be mended or moved out. An
+update that's at work meanwhile keeps its own undo, with what was lost elsewhere
+added; an undo at work stops, and can be tried again. A world copied to another
+folder name is another world; one copied to another install under the same name
+counts as the same one.
 
 Going back:
 

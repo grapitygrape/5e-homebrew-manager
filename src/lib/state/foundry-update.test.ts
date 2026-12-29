@@ -3,11 +3,12 @@
  * does: what an entry's update lists, writes and keeps, also when it stops
  * halfway, and what undoing it puts back.
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Added, Difference, Pick } from '../engine/foundry/doc-merge.ts';
 import { snapshotFiles } from '../engine/build/snapshot.ts';
 import type { SavedEdit } from '../engine/foundry/saved-edits.ts';
 import { unstamped } from '../engine/foundry/entry-merge.ts';
+import { inEffect, mayBeLost } from '../engine/foundry/entry-undo.ts';
 import { inWorld } from '../engine/foundry/send-log.ts';
 import { versionHash } from '../engine/foundry/send-rows.ts';
 import { emptyOverlay } from '../engine/intake/overlay.ts';
@@ -1404,6 +1405,55 @@ describe('a world whose bridge says its own id', () => {
     expect(Object.keys(rows)).toContain(idOf(FURY));
     expect(Object.keys(disk.copies).filter((k) => !k.startsWith('greyhollow|one '))).toEqual([]);
     expect(Object.keys(disk.undo).filter((k) => !k.startsWith('greyhollow|one '))).toEqual([]);
+  });
+});
+
+describe('the book is opened at another address while this one is at work', () => {
+  const lostThere = { _id: 'gonegonegonegone', name: 'Only copy' };
+  /** What the other address has: an update of the entry that lost a document. */
+  async function elsewhere() {
+    const at = new Date().toISOString();
+    disk.undo[`elsewhere ${idOf(FURY)}`] = {
+      row: idOf(FURY), at, packs: { class: 'world.class' }, before: { 'class|gonegonegonegone': lostThere }, wrote: { 'class|gonegonegonegone': 'h' },
+      after: {}, copies: {}, line: null, sentAt: '', lost: {},
+    };
+    await new Promise((go) => setTimeout(go, 5));
+  }
+  const { saveEntryUndo } = fakeApi;
+  afterEach(() => void Object.assign(fakeApi, { saveEntryUndo }));
+  /** Opened there just before the `nth` save of an undo from now on. */
+  function openAtSave(nth: number) {
+    let saves = 0;
+    fakeApi.saveEntryUndo = async (file, u) => {
+      if (++saves === nth) await fakeApi.getSendLog(file, { ...WORLD, was: 'elsewhere' });
+      return saveEntryUndo(file, u);
+    };
+  }
+  const mine = () => disk.undo[`${WORLD.key} ${idOf(FURY)}`];
+  const lostNow = () => Object.values(mayBeLost(inEffect(mine()!)!)).map((l) => l.doc.name);
+
+  it.each(['before', 'after'])("an update's own undo stays, opened %s its first save", async (when) => {
+    await send(FURY);
+    await elsewhere();
+    gmRange('60');
+    fileDice(3);
+    openAtSave(when === 'before' ? 1 : 2);
+    await update();
+    expect(disk.undo[`elsewhere ${idOf(FURY)}`]).toBeUndefined();
+    expect(lostNow()).toEqual(['Only copy']);
+    const was = Object.values(inEffect(mine()!)!.before).find((d) => d?.name === 'Hot Wax');
+    expect(was && range(button('Flare', was))).toBe('60');
+  });
+
+  it.each([1, 2])("an undo doesn't write over what came in before its save %i, and can be tried again", async (nth) => {
+    await send(FURY);
+    gmRange('60');
+    fileDice(3);
+    await update();
+    await elsewhere();
+    openAtSave(nth);
+    await expect(undoUpdate(target(FURY), {}, w.io)).rejects.toThrow('Try Undo again');
+    expect(lostNow()).toContain('Only copy');
   });
 });
 
