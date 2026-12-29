@@ -69,7 +69,7 @@ import {
   type WorldQueue,
   type Written,
 } from '#lib/state/foundry-work.svelte.ts';
-import { worldKey } from '#lib/state/world-pick.svelte.ts';
+import { worldOf } from '#lib/state/world-pick.svelte.ts';
 import { errorText, formatNumber, plural } from '#lib/util.ts';
 
 /** Where the card lists a difference: 'pick' is one nobody can pick for you, 'left' something new that was left out before. */
@@ -252,21 +252,39 @@ export class EntryUpdate {
     return !!page && !!row && TODO.has(page.prepared(row));
   }
 
-  /** It has some beside what was prepared: comparing now would list activities that Prepare brings back. */
-  get #isHalfPrepared(): boolean {
+  /** What the send log says went with it: see `SentLine.prepared`. */
+  get #sentPrepared(): boolean | undefined {
     const { page, row } = this.#tab;
-    return this.#hasTodo && page!.hasPrepared(row!);
+    return row && page?.lineOf(row)?.prepared;
+  }
+
+  /** It was sent as text, so an update as text loses nothing. */
+  get wentAsText(): boolean {
+    return this.#sentPrepared === false;
   }
 
   /**
-   * An update would take away activities or effects it was sent with, as its
-   * text isn't prepared. With nothing prepared only a comparison tells: what was
-   * is dropped when no answer passes. One sent as text has none to lose.
+   * Something prepared is there, in the app or by the log in the world, that an
+   * update as text would undo: comparing now would list what Prepare brings back.
+   */
+  get #waitsForPrepare(): boolean {
+    const { page, row } = this.#tab;
+    return (
+      this.#hasTodo && (page!.hasPrepared(row!) || this.#sentPrepared === true)
+    );
+  }
+
+  /**
+   * An update would undo something it was sent with, as its text isn't prepared.
+   * A line from before the log noted whether anything prepared went can't say:
+   * there only what the file has none of holds it, or one sent as text would be
+   * held by each change to its save.
    */
   get needsPreparing(): boolean {
-    if (this.#isHalfPrepared) return true;
+    if (this.#waitsForPrepare) return true;
     return (
       this.#hasTodo &&
+      !this.wentAsText &&
       !!this.#current?.comparison?.differences.some(
         ({ file, under, part }) =>
           file === null &&
@@ -297,7 +315,7 @@ export class EntryUpdate {
     return {
       file: this.#tab.page!.file,
       clientId: world.clientId,
-      world: { key: worldKey(world), name: world.world },
+      world: worldOf(world),
       row: row.id,
     };
   }
@@ -336,7 +354,7 @@ export class EntryUpdate {
     if (!q || page!.sending !== null || page!.phase === 'reading-file')
       return '';
     // What a send loses is there to see before the new text is prepared.
-    if (this.#isHalfPrepared && !sendCompares) return '';
+    if (this.#waitsForPrepare && !sendCompares) return '';
     return this.#isOutdated ? `${q.id}\nagain` : q.id;
   }
 

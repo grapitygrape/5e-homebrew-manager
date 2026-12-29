@@ -63,6 +63,9 @@ pub struct ClientInfo {
   client_id: String,
   world: String,
   world_id: String,
+  /// The id the world keeps for itself, the same at every address (1.20.0+).
+  #[serde(skip_serializing_if = "String::is_empty")]
+  world_uid: String,
   system: String,
   system_version: String,
   foundry_version: String,
@@ -478,6 +481,7 @@ async fn stream(headers: HeaderMap, Query(q): Query<HashMap<String, String>>) ->
     client_id: client_id.clone(),
     world: if world.is_empty() { "unknown world".to_string() } else { world },
     world_id: p("worldId"),
+    world_uid: p("worldUid"),
     system: p("system"),
     system_version: p("systemVersion"),
     foundry_version: p("foundryVersion"),
@@ -665,6 +669,7 @@ mod tests {
       client_id: id.to_string(),
       world: id.to_string(),
       world_id: String::new(),
+      world_uid: String::new(),
       system: String::new(),
       system_version: String::new(),
       foundry_version: String::new(),
@@ -801,7 +806,7 @@ mod tests {
     // Connect a world and read its hello.
     let mut stream = http
       .get(format!(
-        "{base}/api/foundry/stream?world=Test%20World&moduleVersion=1.1.0&features=open"
+        "{base}/api/foundry/stream?world=Test%20World&worldId=test&worldUid=aB3dE6gH9jK2mN5p&moduleVersion=1.20.0&features=open"
       ))
       .header("origin", "http://localhost:30000")
       .send()
@@ -813,7 +818,8 @@ mod tests {
     let clients = list_clients();
     assert_eq!(clients.len(), 1);
     assert_eq!(clients[0].world, "Test World");
-    assert_eq!(clients[0].module_version, "1.1.0");
+    assert_eq!(clients[0].module_version, "1.20.0");
+    assert_eq!(status_json()["clients"][0]["worldUid"], "aB3dE6gH9jK2mN5p");
     assert_eq!(clients[0].features, vec!["open".to_string()]);
     let client_id = clients[0].client_id.clone();
     assert!(clients[0].enforcement.is_none());

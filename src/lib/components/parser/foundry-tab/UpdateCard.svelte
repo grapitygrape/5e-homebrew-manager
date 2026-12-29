@@ -408,7 +408,10 @@
         <p class="update-muted">
           {page.prepared(row) === 'look'
             ? 'It needs a look, so for now'
-            : "It isn't prepared, so"} this is about its text and fields only.
+            : "It isn't prepared, so"}
+          {updating.wentAsText
+            ? 'it goes as text.'
+            : 'this is about its text and fields only.'}
         </p>
       {/if}
       {#if updating.moved}

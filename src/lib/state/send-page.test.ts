@@ -510,6 +510,24 @@ describe('what a world has', () => {
     expect(stands(edited)).toEqual({ 'Fenwalker Boots': 'removed', 'Cinderwax Candle': 'not-sent' });
   });
 
+  it("shows what was sent to the world's address before its bridge said its own id", async () => {
+    const page = await opened();
+    send(page);
+    has([uuid(page, 'Fenwalker Boots')]);
+    // Here the log isn't moved to the id: that can fail, and the page only shows it.
+    await page.checkWorld({ ...client, worldUid: 'one' });
+    expect(stands(page)['Fenwalker Boots']).toBe('sent');
+    // Nor is it hidden by what the id has already.
+    const log = disk.log as ReturnType<typeof emptySendLog>;
+    disk.log = withSent(log, { world: 'greyhollow|one', name: 'Greyhollow', at: '2026-12-27T09:00:00Z', packs: {}, rows: {} });
+    await page.checkWorld({ ...client, worldUid: 'one' });
+    expect(stands(page)['Fenwalker Boots']).toBe('sent');
+    // Moved, it's there at any address.
+    disk.log = { ...log, worlds: { 'greyhollow|one': log.worlds['greyhollow|http://localhost:30000'] } };
+    await page.checkWorld({ ...client, origin: 'https://table.example', worldUid: 'one' });
+    expect(stands(page)['Fenwalker Boots']).toBe('sent');
+  });
+
   it('shows the last send while no world is open, or when the world cannot be read, and says so', async () => {
     const page = await opened();
     send(page);

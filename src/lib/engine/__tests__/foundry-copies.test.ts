@@ -150,6 +150,10 @@ class FakeDocument {
       ? `Compendium.${this.context.pack}.Item.${this.id}`
       : `Item.${this.id}`;
   }
+  /** As Foundry marks one that no longer validates. */
+  get invalid() {
+    return !!this.data.invalid;
+  }
   toObject() {
     return structuredClone(this.data);
   }
@@ -182,6 +186,8 @@ function makePack(collection: string, docs: Obj[], extra: Obj = {}) {
     getIndex: async () => index,
     getDocuments: async ({ _id__in }: { _id__in: string[] }) => {
       pack.opened.push(..._id__in);
+      // Building one can throw, and then none of them come.
+      if (_id__in.some((id) => store.get(id)?.throws)) throw new Error('no');
       return _id__in.flatMap((id) =>
         store.has(id)
           ? [new FakeDocument(store.get(id)!, { pack: collection })]
@@ -388,10 +394,32 @@ describe('packRead', () => {
     expect(out).toEqual({
       stored: [{ ...spell('b', 'Gust'), filledIn: true }],
       missing: [ID('z')],
+      unreadable: [],
       forms: [],
     });
     expect(pack.locked).toBe(true);
     expect(did).toEqual([]);
+  });
+
+  it("tells one it has but can't read from one it lacks", async () => {
+    const pack = makePack('world.spells', [
+      spell('a', 'Spark'),
+      spell('b', 'Worn', { invalid: true }),
+      spell('c', 'Cracked', { throws: true }),
+      spell('d', 'Withheld'),
+    ]);
+    // On the list, and not in what the server gives.
+    pack.store.delete(ID('d'));
+    const ids = ['a', 'b', 'c', 'd', 'z'].map(ID);
+    const read = () => readPack({ pack: 'world.spells', ids });
+    expect(await read()).toMatchObject({
+      stored: [{ name: 'Spark' }],
+      missing: [ID('z')],
+      unreadable: [ID('b'), ID('c'), ID('d')],
+    });
+    // The world's own trouble is no document's.
+    pack.getDocuments = async () => Promise.reject(new Error('offline'));
+    await expect(read()).rejects.toThrow('offline');
   });
 
   it('gives each document it was handed as Foundry has it, in their order, and null for one it refuses', async () => {
@@ -523,6 +551,32 @@ describe('packWrite with documents to remove', () => {
     await writePack({ pack: 'world.open', documents: [], remove: [ID('b')] });
     expect(did).toEqual(['delete Old']);
   });
+});
+
+describe("packWrite over a document Foundry has but can't read", () => {
+  it.each([{ invalid: true }, { throws: true }])(
+    'leaves it alone and names it; the others are written (%o)',
+    async (why) => {
+      const pack = makePack('world.spells', [
+        spell('a', 'Worn', why),
+        spell('b', 'Old'),
+      ]);
+      const out = await writePack({
+        pack: 'world.spells',
+        documents: [spell('a', 'New a'), spell('b', 'New b'), spell('c', 'C')],
+      });
+      expect(did).toEqual(['delete Old', 'create New b', 'create C']);
+      expect(pack.store.get(ID('a'))?.name).toBe('Worn');
+      expect(out).toMatchObject({ written: 2, replaced: 1 });
+      expect(out.failed).toEqual([
+        {
+          id: ID('a'),
+          name: 'New a',
+          error: expect.stringContaining("can't read"),
+        },
+      ]);
+    },
+  );
 });
 
 it('the bridge says it can do both, and answers them', async () => {

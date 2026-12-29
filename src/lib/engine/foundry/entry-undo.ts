@@ -22,6 +22,11 @@
  *   another entry that shares a document; `written` on those says when the
  *   document last went, and only that tells a later send (`wentAt`).
  *
+ * WHAT COMES IN MEANWHILE
+ *   The records of another address can be merged in (world-merge.ts) between
+ *   the read of this file and a save. A new update's undo takes those along
+ *   (`withUndo`); one that's being undone isn't saved over them (`of`).
+ *
  * Pure.
  */
 import { isObj, type Obj } from '../../util.ts';
@@ -87,8 +92,10 @@ export interface UndoUpdate {
   world: string;
   /** The entry's row id. */
   row: string;
-  /** In place of what is there; null: nothing to undo. */
+  /** In place of what is there; null: nothing to undo. With what came in since the update read it. */
   undo?: EntryUndo | null;
+  /** `valueHash` of the file that `undo` was made from, when that's an undo's: with another there now, nothing is saved. */
+  of?: string;
   /** Added to what is there. */
   packs?: EntryUndo['packs'];
   wrote?: EntryUndo['wrote'];
@@ -141,7 +148,14 @@ export function withUndo(
   file: EntryUndo | null,
   u: UndoUpdate,
 ): EntryUndo | null {
-  const next = u.undo === undefined ? file : u.undo;
+  if (u.of !== undefined && u.of !== valueHash(file))
+    throw new Error(
+      'What this update can be undone with changed meanwhile, as the world was opened at another address. Try Undo again.',
+    );
+  let next = u.undo === undefined ? file : u.undo;
+  const there = inEffect(file);
+  if (u.undo && u.of === undefined && there)
+    next = { ...withLosses(u.undo, there, u.undo.was), was: there };
   // An undo made of a part would put back only that part.
   if (next === null && u.undo === undefined)
     throw new Error('The record of this update is gone.');
@@ -235,6 +249,27 @@ export function mayBeLost(undo: EntryUndo): Record<string, LostDoc> {
     undoing ? { ...one, since: undoing } : one,
   ]);
   return { ...Object.fromEntries(earlier), ...Object.fromEntries(own) };
+}
+
+/** Whether the document was in Foundry at an update after it was lost: then it was put back, or sent again. */
+const wasBack = (undo: EntryUndo, key: string, lost: LostDoc): boolean =>
+  lost.since <= undo.at &&
+  (!!undo.before[key] || typeof undo.after[key] === 'string');
+
+/** `undo`, with what an older one may have lost. `read`: the one it was made from; what it left out of that wasn't lost. */
+export function withLosses(
+  undo: EntryUndo,
+  older: EntryUndo,
+  read?: EntryUndo,
+): EntryUndo {
+  const has = mayBeLost(undo);
+  const known = read ? mayBeLost(read) : {};
+  const more = Object.entries(mayBeLost(older)).filter(([key, lost]) => {
+    if (known[key]?.at === lost.at) return false;
+    return has[key] ? lost.at > has[key].at : !wasBack(undo, key, lost);
+  });
+  if (!more.length) return undo;
+  return { ...undo, lost: { ...undo.lost, ...Object.fromEntries(more) } };
 }
 
 /** `mayBeLost` of a world's undo files. */

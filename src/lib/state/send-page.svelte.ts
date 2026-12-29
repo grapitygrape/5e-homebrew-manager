@@ -77,7 +77,8 @@ import {
   type ReviewItem,
   type StagedDecision,
 } from '#lib/engine/intake/index.ts';
-import { emptySendLog, inWorld, lastWorld, type InWorld, type Present, type SendLog, type SentLine, type WorldLog } from '#lib/engine/foundry/send-log.ts';
+import { emptySendLog, inWorld, lastWorld, type InWorld, type Present, type SendLog, type SentLine, type WorldLog, type WorldRef } from '#lib/engine/foundry/send-log.ts';
+import { withMoved } from '#lib/engine/foundry/world-merge.ts';
 import { leftOutOf } from '#lib/engine/foundry/left-out.ts';
 import { applyEdits } from '#lib/engine/foundry/apply-edits.ts';
 import type { SavedEdit } from '#lib/engine/foundry/saved-edits.ts';
@@ -103,7 +104,7 @@ import {
 import { AgentPick } from '#lib/state/agent-pick.svelte.ts';
 import { runtime } from '#lib/state/runtime.svelte.ts';
 import { SourceFixes } from '#lib/state/source-fixes.svelte.ts';
-import { WorldPick, worldKey } from '#lib/state/world-pick.svelte.ts';
+import { WorldPick, worldKey, worldOf } from '#lib/state/world-pick.svelte.ts';
 import { errorText, type Obj } from '#lib/util.ts';
 
 export const SEND_STEPS = ['Translate', 'Look over', 'Send'];
@@ -186,8 +187,8 @@ export interface SendPageIo {
   stop: (run: string) => Promise<void>;
   /** The file's entries, for the picker. */
   book: (brew: Obj) => Promise<SendBook>;
-  /** What is ticked, and what went to which world. */
-  log: (file: string) => Promise<SendLog>;
+  /** What is ticked, and what went to which world: with `world`, as it's kept now. */
+  log: (file: string, world?: WorldRef) => Promise<SendLog>;
   saveTicked: (file: string, ticked: Pick<SendLog, 'all' | 'ticked'>) => Promise<void>;
   /** What a world has now. */
   present: (clientId: string, logged?: WorldLog) => Promise<Present>;
@@ -305,7 +306,7 @@ export class SendPage {
       reread: async () => {
         this.decided = false;
         await this.load();
-        this.#log = await this.#io.log(this.file);
+        await this.#readLog();
         this.#look(await this.#context(true));
       },
     });
@@ -415,8 +416,10 @@ export class SendPage {
     return new Map(files ? this.rows.map((r) => [r.id, versionHash(r, files.overlay, this.edits)]) : []);
   });
   /** The world the page tells of: the one open and chosen, else the last sent to. */
-  #worldKey = $derived(this.#client ? worldKey(this.#client) : lastWorld(this.#log));
-  #worldLog = $derived<WorldLog | undefined>(this.#worldKey === undefined ? undefined : this.#log.worlds[this.#worldKey]);
+  #worldLog = $derived.by<WorldLog | undefined>(() => {
+    const last = lastWorld(this.#log);
+    return this.#client ? this.#logOf(this.#client) : last === undefined ? undefined : this.#log.worlds[last];
+  });
   worldOpen = $derived(!!this.#client);
   worldName = $derived(this.#client?.world ?? this.#worldLog?.name ?? '');
   /** What the open world has; null while that isn't known. */
@@ -593,6 +596,21 @@ export class SendPage {
     return inWorld(row, this.#versions.get(row.id) ?? '', this.#worldLog?.rows[row.id], this.#present);
   }
 
+  /** Again when a world came meanwhile: reading what it has may have moved what's kept of it. That it couldn't is `checkWorld`'s to say. */
+  async #readLog(): Promise<SendLog> {
+    for (;;) {
+      const client = this.#client;
+      const log = await this.#io.log(this.file, client && worldOf(client)).catch(() => this.#io.log(this.file));
+      if (client === this.#client) return (this.#log = log);
+    }
+  }
+
+  /** With what's under its address as long as that couldn't be merged. */
+  #logOf(client: BridgeClientInfo): WorldLog | undefined {
+    const world = worldOf(client);
+    return withMoved(this.#log, world).worlds[world.key];
+  }
+
   /** Read what the world has: when the page opens, when another is chosen, after a send. It never blocks. */
   async checkWorld(client: BridgeClientInfo | undefined): Promise<void> {
     const turn = ++this.#checks;
@@ -600,11 +618,11 @@ export class SendPage {
     this.#client = client;
     this.checkProblem = '';
     try {
-      const log = await this.#io.log(this.file);
+      const log = await this.#io.log(this.file, client && worldOf(client));
       if (turn !== this.#checks) return;
       this.#log = log;
       if (!client) return;
-      const present = await this.#io.present(client.clientId, log.worlds[worldKey(client)]);
+      const present = await this.#io.present(client.clientId, this.#logOf(client));
       if (turn === this.#checks) this.#present = present;
     } catch (e) {
       if (turn !== this.#checks) return;
@@ -666,8 +684,7 @@ export class SendPage {
       await this.load();
       if (this.loadError) return;
       await this.#saving;
-      const log = await this.#io.log(this.file);
-      this.#log = log;
+      const log = await this.#readLog();
       this.allTicked = log.all;
       this.#ticked = new Set(log.ticked);
       const ctx = await this.#context(true);
@@ -1034,7 +1051,7 @@ export class SendPage {
         file: this.file,
         clientId: to.clientId,
         ticked: only !== undefined ? new Set([only]) : this.allTicked ? 'all' : this.#tickedIds,
-        world: { key: worldKey(to), name: to.world },
+        world: worldOf(to),
         // A module holds the book; what a GM does by hand is this world's.
         ...(!options.module && { manualSteps: this.manual }),
       }),

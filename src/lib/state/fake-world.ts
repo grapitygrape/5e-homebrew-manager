@@ -15,6 +15,7 @@ import {
   withSent,
   type SendLog,
   type SentUpdate,
+  type WorldRef,
 } from '../engine/foundry/send-log.ts';
 import {
   parseCopies,
@@ -28,6 +29,11 @@ import {
   parseEdits,
   type SavedEdit,
 } from '../engine/foundry/saved-edits.ts';
+import {
+  mergeNewest,
+  mergeUndo,
+  withMoved,
+} from '../engine/foundry/world-merge.ts';
 import type { ExportIo } from '../foundry-export.ts';
 import {
   lostByRow,
@@ -40,6 +46,7 @@ import {
   dropMissingFolders,
   linkedItem,
   planWrite,
+  readDocuments,
   removeDocuments,
   writeDocuments,
 } from '../../../foundry-homebrew-bridge/scripts/lib/write.js';
@@ -93,7 +100,23 @@ function savedEdits(): SavedEdit[] {
 }
 
 export const fakeApi = {
-  getSendLog: async () => parseSendLog(sendLogText(disk.log)),
+  getSendLog: async (_file: string, world?: WorldRef) => {
+    if (world?.was !== undefined) {
+      const { key, was } = world;
+      const move = <T>(all: Record<string, T>, both: (a: T, b: T) => T) => {
+        for (const at of Object.keys(all)) {
+          if (!at.startsWith(`${was} `)) continue;
+          const to = key + at.slice(was.length);
+          all[to] = to in all ? both(all[to], all[at]) : all[at];
+          delete all[at];
+        }
+      };
+      move(disk.copies, mergeNewest);
+      move(disk.undo, mergeUndo);
+      disk.log = withMoved(disk.log, world);
+    }
+    return parseSendLog(sendLogText(disk.log));
+  },
   recordSent: async (_file: string, u: SentUpdate) => {
     if (disk.noLog) throw new Error(FULL);
     disk.log = withSent(disk.log, u);
@@ -252,6 +275,8 @@ export function readableWorld(brew: Obj) {
   /** Names or ids it won't delete, and those it can't put back once refused. */
   const undeletable = new Set<string>();
   const lost = new Set<string>();
+  /** Those it lists and can't read, as after an upgrade of its system. */
+  const unreadable = new Set<string>();
   /** Folders inside the compendia, by `<pack>/<id>`. */
   const folders = new Map<string, Obj>();
   /** The commands that change or make something, in order. */
@@ -283,6 +308,19 @@ export function readableWorld(brew: Obj) {
     );
   const isIn = (names: ReadonlySet<string>, d: Obj): boolean =>
     names.has(String(d.name)) || names.has(String(d._id));
+
+  /** Those of a compendium, as the bridge reads them. */
+  const readIn = (pack: string, ids: string[]) => {
+    const index = known(pack);
+    const load = async (some: string[]) =>
+      some.flatMap((id) => {
+        const doc = index.get(id);
+        return doc
+          ? [{ id, invalid: isIn(unreadable, doc), toObject: () => doc }]
+          : [];
+      });
+    return readDocuments(ids, { index, load });
+  };
 
   const form = (doc: Obj): Obj => {
     const items = (doc.items as Obj[] | undefined)?.map((i) => {
@@ -317,12 +355,11 @@ export function readableWorld(brew: Obj) {
       enter('read', pack);
       if (!w.kinds.has(pack))
         throw new Error(`There is no compendium ${pack}.`);
-      const has = known(pack);
+      const read = await readIn(pack, ids);
       return {
-        stored: wired(
-          ids.map((id) => has.get(id)).filter((d) => d !== undefined),
-        ),
-        missing: ids.filter((id) => !has.has(id)),
+        stored: wired(ids.flatMap((id) => read.stored.get(id) ?? [])),
+        missing: ids.filter((id) => !known(pack).has(id)),
+        unreadable: read.unreadable,
         forms: wired(documents).map((d) =>
           d.name === 'Unreadable' ? null : form(d),
         ),
@@ -349,7 +386,7 @@ export function readableWorld(brew: Obj) {
         ids.forEach((id) => docs.delete(`${pack}/${id}`));
       const result = await writeDocuments(plan, {
         load: async (ids) => {
-          const was = ids.map((id) => known(pack).get(id)!);
+          const was = [...(await readIn(pack, ids)).stored.values()];
           was.forEach((d) => old.add(d));
           return was;
         },
@@ -410,6 +447,7 @@ export function readableWorld(brew: Obj) {
     gear,
     undeletable,
     lost,
+    unreadable,
     folders,
     log,
     state,

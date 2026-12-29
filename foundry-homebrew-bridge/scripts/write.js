@@ -49,6 +49,7 @@ import {
   placePack,
   planFolders,
   planWrite,
+  readDocuments,
   removeDocuments,
   writeDocuments,
 } from './lib/write.js';
@@ -408,8 +409,8 @@ export async function resolveLinks(documents) {
 
 /**
  * Write a batch of documents into a pack `openPack` returned. A document whose
- * id is already there replaces it; one the world refuses is reported and the
- * rest still land. Then the ones `remove` names are deleted; `notRemoved`
+ * id is already there replaces it, unless Foundry can't read the one there;
+ * that and one the world refuses are reported and the rest still land. Then the ones `remove` names are deleted; `notRemoved`
  * lists those that couldn't be, `failed` only what was refused. A compendium
  * that was locked is locked again, whatever happens (an export's is unlocked
  * from `openPack` on).
@@ -448,8 +449,9 @@ async function writeInto(pack, { documents: exported, folders: wanted, remove })
   const index = await pack.getIndex();
   const plan = planWrite(new Set(index.keys()), documents, cls.TYPES);
   const result = await writeDocuments(plan, {
-    load: async (ids) =>
-      (await pack.getDocuments({ _id__in: ids })).map((d) => d.toObject()),
+    load: async (ids) => [
+      ...(await readDocuments(ids, { index, load: (some) => pack.getDocuments({ _id__in: some }) })).stored.values(),
+    ],
     remove: (ids) => cls.deleteDocuments(ids, { pack: id }),
     create: async (docs) =>
       (await cls.createDocuments(docs, { pack: id, keepId: true })).map(

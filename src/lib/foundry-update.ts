@@ -225,6 +225,7 @@ export async function updateEntry(
   }) => {
     const keys = Object.keys(now.docs).filter((key) => split(key)[0] === type);
     const ids = keys.map((key) => split(key)[1]);
+    const nameOf = (id: string) => now.docs[docKey(type, id)].name;
     const read =
       now.there.has(type) || made[type]
         ? await readPack(
@@ -233,6 +234,7 @@ export async function updateEntry(
             pack,
             ids,
             documents.map((d) => d.data),
+            nameOf,
           )
         : {
             has: new Map<string, Obj>(),
@@ -274,7 +276,8 @@ export async function updateEntry(
       folders: [],
       now: has,
       still: async (asked) => {
-        const there = (await readPack(held, clientId, pack, asked, [])).has;
+        const there = (await readPack(held, clientId, pack, asked, [], nameOf))
+          .has;
         const edited = asked.filter(
           (id) => stampOf(there.get(id)) !== stampOf(read.has.get(id)),
         );
@@ -289,7 +292,14 @@ export async function updateEntry(
         for (const id of removed) has.set(id, null);
         if (canReadBack && written.length)
           try {
-            const got = await readPack(held, clientId, pack, written, []);
+            const got = await readPack(
+              held,
+              clientId,
+              pack,
+              written,
+              [],
+              nameOf,
+            );
             for (const id of written) has.set(id, got.has.get(id) ?? null);
           } catch {
             // One that hung once would hold up every batch after it.
@@ -314,6 +324,7 @@ export async function updateEntry(
     /** Left as it is, and asked again. */
     const skip = (id: string): void => {
       out.skipped.push({
+        id,
         name: now.docs[docKey(type, id)].name,
         error: MEANWHILE,
       });

@@ -655,12 +655,13 @@ const readSecond = (v: unknown): SecondRead | undefined =>
 
 /**
  * Read a state file. Entries it can't read are dropped with a problem each,
- * rather than losing the whole file; a file of another version reads as
- * empty, with a problem.
+ * rather than losing the whole file. `unread`: nothing of it could be read, as
+ * it's damaged or of another version; the state is an empty one then.
  */
 export function parseIntakeState(text: string): {
   state: IntakeState;
   problems: string[];
+  unread?: true;
 } {
   const problems: string[] = [];
   let raw: unknown;
@@ -670,6 +671,7 @@ export function parseIntakeState(text: string): {
     return {
       state: emptyIntakeState(),
       problems: [`not JSON: ${(e as Error).message}`],
+      unread: true,
     };
   }
   if (!isObj(raw) || raw.version !== INTAKE_STATE_VERSION)
@@ -678,6 +680,7 @@ export function parseIntakeState(text: string): {
       problems: [
         `version ${isObj(raw) ? String(raw.version) : '?'} isn't one this app reads (${INTAKE_STATE_VERSION})`,
       ],
+      unread: true,
     };
   const state = emptyIntakeState();
   for (const r of Array.isArray(raw.records) ? raw.records : []) {

@@ -15,6 +15,7 @@ import { migrateSettings, registerSettings } from './settings.js';
 import { connect, disconnect, getState, managerUrls } from './bridge.js';
 import { invalidateIndex, buildIndex, runQuery } from './search.js';
 import { registerInterceptor } from './intercept.js';
+import { ensureWorldUid } from './world-uid.js';
 import { warmReplacements } from './replace.js';
 import { registerBanner } from './banner.js';
 import { registerCharacterScan } from './character-scan.js';
@@ -59,6 +60,8 @@ Hooks.once('ready', async () => {
     }, 10_000);
   }
 
+  // First, as migrating a setting connects, and what a connection says of the world stays.
+  await ensureWorldUid();
   // A migrated setting reconnects through its own onChange.
   const migrated = await migrateSettings();
   if (

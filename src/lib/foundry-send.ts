@@ -5,7 +5,8 @@
  * FLOW
  *   read the file, its accepted translation and the edits saved from Foundry, once → work out each entry's
  *   version from them → export (lib/foundry-export.ts) only the documents of
- *   the ticked entries → after each compendium, log the entries it took whole
+ *   the ticked entries → before the first write, note on the lines of those with something prepared that it
+ *   may be there → after each compendium, log the entries it took whole
  *   (engine/foundry/send-log.ts), then read back the documents it took (bridge
  *   1.20.0) and keep them as they went and as Foundry stored them
  *   (engine/foundry/sent-copies.ts).
@@ -34,6 +35,7 @@
 import { getFoundryCatalogPacks, getFoundryCatalogRows, getSendLog, recordSent, saveSentCopies } from '#lib/api/index.ts';
 import {
   apiIo,
+  isRefused,
   loadSiteFilesChecked,
   runFoundryExport,
   TRIAL_PACKS,
@@ -43,7 +45,7 @@ import {
   type MergedPack,
   type WrittenPack,
 } from '#lib/foundry-export.ts';
-import type { Present, SentLine, WorldLog } from '#lib/engine/foundry/send-log.ts';
+import type { Present, SentLine, WorldLog, WorldRef } from '#lib/engine/foundry/send-log.ts';
 import { wentAt, type SentCopy } from '#lib/engine/foundry/sent-copies.ts';
 import { stampOf } from '#lib/engine/foundry/entry-undo.ts';
 import { applyEdits } from '#lib/engine/foundry/apply-edits.ts';
@@ -211,8 +213,7 @@ export interface TickedSend extends Omit<ExportRequest, 'choose' | 'knownPacks' 
   packs?: Record<string, string>;
   /** Row ids, or the whole book. */
   ticked: ReadonlySet<string> | 'all';
-  /** `worldKey` and name. */
-  world: { key: string; name: string };
+  world: WorldRef;
   /** How it's written; the module export passes its own, and `module`. */
   run?: (req: ExportRequest, io: ExportIo) => Promise<ExportOutcome>;
   /** Into a module: other worlds have it too, so it links to nothing of this one's. */
@@ -269,7 +270,7 @@ function bySize(copies: CopyOf[], most: number): CopyOf[][] {
 }
 
 /** The documents a compendium took. */
-const takenBy = ({ documents, refused }: WrittenPack) => documents.filter((d) => !refused.includes(d.name));
+const takenBy = ({ documents, refused }: WrittenPack) => documents.filter((d) => !isRefused(refused, d));
 
 /**
  * What a compendium's documents are in Foundry now, by id, as many at a time as
@@ -319,11 +320,11 @@ async function keepCopies(file: string, world: string, { pack, emptied, merged }
 
 /**
  * What a compendium took of a merge, by id with what it has of each now. Refused
- * is one that's gone, or named and still as it was: another by the same name may
- * be the one that was refused. When it couldn't be read back, one that wasn't
+ * is one that's gone, or named and still as it was: an older bridge names no id,
+ * and another by the same name may be the one. When it couldn't be read back, one that wasn't
  * named is taken to be as it was written.
  */
-function settleMerge({ write, sent, absent, before, now }: MergedPack, refused: string[]): Map<string, Obj | null> {
+function settleMerge({ write, sent, absent, before, now }: MergedPack, refused: WrittenPack['refused']): Map<string, Obj | null> {
   const written = new Map(write.map((d) => [String(d._id), d]));
   const took = new Map<string, Obj | null>(absent.map((id) => [id, null]));
   for (const id of Object.keys(sent).filter((i) => !took.has(i))) {
@@ -332,7 +333,7 @@ function settleMerge({ write, sent, absent, before, now }: MergedPack, refused: 
       took.set(id, before[id]);
       continue;
     }
-    const named = refused.includes(String(doc.name));
+    const named = isRefused(refused, { id, name: String(doc.name) });
     const has = now.has(id) ? now.get(id) : named ? undefined : doc;
     if (has && !(named && stampOf(has) === stampOf(before[id]))) took.set(id, has);
   }
@@ -343,7 +344,7 @@ function settleMerge({ write, sent, absent, before, now }: MergedPack, refused: 
 export async function sendTicked(req: TickedSend, io: ExportIo = apiIo): Promise<ExportOutcome> {
   const { ticked, world, run = runFoundryExport, module = false, packs, copySlice = COPY_SLICE, at = new Date().toISOString(), ...rest } = req;
   if (rest.clear && ticked !== 'all') throw new Error('Empty first needs the whole book ticked.');
-  const [brew, results, edits, log] = await Promise.all([io.read(req.file), io.intake?.(req.file) ?? null, io.edits?.(req.file) ?? [], getSendLog(req.file)]);
+  const [brew, results, edits, log] = await Promise.all([io.read(req.file), io.intake?.(req.file) ?? null, io.edits?.(req.file) ?? [], getSendLog(req.file, world)]);
   const overlay = results ?? emptyOverlay();
   const book = sendBook(brew, (await io.siteFiles?.(brew))?.files ?? [], true, edits);
   const logged = log.worlds[world.key];
@@ -384,6 +385,7 @@ export async function sendTicked(req: TickedSend, io: ExportIo = apiIo): Promise
   let uncopied: string | undefined;
   /** An update may leave everything as it was: then the entry didn't go again. */
   let wrote = !req.merge;
+  const withPrepared = new Set(book.rows.filter((r) => r.records.some((id) => overlay.records[id])).map((r) => r.id));
   let { readPack } = io;
   /** Log the entries that are whole now. `there`: the compendium has some of it. */
   const logTaken = (w: WrittenPack, there = true): Promise<void> => {
@@ -395,7 +397,9 @@ export async function sendTicked(req: TickedSend, io: ExportIo = apiIo): Promise
       if (hash === undefined || done.has(id) || !docs.every((d) => taken.has(d))) continue;
       const unlinked = [...(all?.get(id)?.links ?? [])].filter((l) => !links.has(l));
       const uuids = [...docs.flatMap((d) => taken.get(d) ?? []), ...(logged?.rows[id]?.docs ?? []).filter((d) => stuck.includes(d))];
-      lines[id] = { at, ...(!wrote && { written: wentAt(logged?.rows[id]) }), hash, docs: uuids, ...(unlinked.length && { unlinked }) };
+      // A whole send says it anew; an update keeps what the line has, also when it has neither.
+      const prepared = (wrote && withPrepared.has(id)) || (req.merge ? logged?.rows[id]?.prepared : false);
+      lines[id] = { at, ...(!wrote && { written: wentAt(logged?.rows[id]) }), hash, docs: uuids, ...(unlinked.length && { unlinked }), ...(prepared !== undefined && { prepared }) };
       done.add(id);
     }
     return recordSent(req.file, {
@@ -452,6 +456,36 @@ export async function sendTicked(req: TickedSend, io: ExportIo = apiIo): Promise
     await logging;
   };
 
+  // ---- before the first write ----
+  /**
+   * Note on the lines of what goes that something prepared may be there from now on: Foundry can take
+   * only part of it, or its answer can be lost. When that can't be saved, nothing is written.
+   * It's the lines as they are now: an update has written its entry's new one when only the Spell Lists
+   * journal is left. That gets the note too, as the journal can hold spells that were prepared.
+   */
+  const markPrepared = async (): Promise<void> => {
+    const now = (await getSendLog(req.file, world)).worlds[world.key];
+    const rows = Object.fromEntries(
+      [...reach.keys()].flatMap((id) => {
+        const line = now?.rows[id];
+        return line && !line.prepared && withPrepared.has(id) ? [[id, { ...line, prepared: true }]] : [];
+      }),
+    );
+    if (Object.keys(rows).length) await recordSent(req.file, { world: world.key, name: now.name, at: now.at, packs: {}, rows });
+  };
+  let marked: Promise<void> | undefined;
+  const writing: Pick<ExportIo, 'openPack' | 'writePack'> = {
+    // Emptying a compendium is a write too.
+    openPack: async (...ask) => {
+      if (ask[3]) await (marked ??= markPrepared());
+      return io.openPack(...ask);
+    },
+    writePack: async (...ask) => {
+      await (marked ??= markPrepared());
+      return io.writePack(...ask);
+    },
+  };
+
   const ran = await run(
     {
       ...rest,
@@ -461,7 +495,7 @@ export async function sendTicked(req: TickedSend, io: ExportIo = apiIo): Promise
       onWritten,
       ...(known && { knownPacks: known }),
     },
-    { ...io, read: async () => brew, intake: async () => results, edits: async () => edits },
+    { ...io, ...writing, read: async () => brew, intake: async () => results, edits: async () => edits },
   );
   const outcome = uncopied ? { ...ran, warnings: [...ran.warnings, uncopied] } : ran;
   if (ticked === 'all') return outcome;

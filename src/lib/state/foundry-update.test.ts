@@ -3,11 +3,12 @@
  * does: what an entry's update lists, writes and keeps, also when it stops
  * halfway, and what undoing it puts back.
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Added, Difference, Pick } from '../engine/foundry/doc-merge.ts';
 import { snapshotFiles } from '../engine/build/snapshot.ts';
 import type { SavedEdit } from '../engine/foundry/saved-edits.ts';
 import { unstamped } from '../engine/foundry/entry-merge.ts';
+import { inEffect, mayBeLost } from '../engine/foundry/entry-undo.ts';
 import { inWorld } from '../engine/foundry/send-log.ts';
 import { versionHash } from '../engine/foundry/send-rows.ts';
 import { emptyOverlay } from '../engine/intake/overlay.ts';
@@ -459,6 +460,7 @@ describe('an update', () => {
     w.hooks.before = () => undefined;
     expect(out.packs[0].failed).toEqual([
       {
+        id: doc('Hot Wax')._id,
         name: 'Hot Wax',
         error:
           'It was edited in Foundry while this ran, so it was left as it is.',
@@ -1405,10 +1407,10 @@ describe('what Foundry refuses', () => {
     texts('You drip on.', 'You go very dark.');
     w.refuse.add('Hot Wax');
     const out = await update();
-    expect(out.packs[0].failed).toEqual([
-      { name: 'Hot Wax', error: 'no (the earlier one was kept)' },
-    ]);
     const id = String(doc('Hot Wax')._id);
+    expect(out.packs[0].failed).toEqual([
+      { id, name: 'Hot Wax', error: 'no (the earlier one was kept)' },
+    ]);
     expect(contents()[`world.class/${id}`]).toEqual(old[`world.class/${id}`]);
     const pack = `${WORLD.key} world.class`;
     expect(disk.copies[pack][id]).toEqual(was.copies[pack][id]);
@@ -1455,11 +1457,14 @@ describe('what Foundry refuses', () => {
   it("one that couldn't be put back either is back after Undo", async () => {
     await send(FURY);
     const old = contents();
+    const id = String(doc('Hot Wax')._id);
     texts('You drip on.');
     w.refuse.add('Hot Wax');
     w.lost.add('Hot Wax');
     const out = await update();
-    expect(out.packs[0].failed[0].error).toContain("couldn't be put back");
+    expect(out.packs[0].failed).toEqual([
+      expect.objectContaining({ id, name: 'Hot Wax', lost: true }),
+    ]);
     expect(w.named('Hot Wax')).toEqual([]);
     w.refuse.clear();
     w.lost.clear();
@@ -1727,6 +1732,123 @@ describe("a picture that couldn't be copied", () => {
     expect(said((await compare('Moss Ring')).differences)).toEqual([
       ['Moss Ring', 'Icon', 'both', 'foundry'],
     ]);
+  });
+});
+
+describe('a world whose bridge says its own id', () => {
+  /** As the app asks now, of what was sent under the world's address. */
+  const known = () => ({ ...target(FURY), world: { ...WORLD, key: 'greyhollow|one', was: WORLD.key } });
+  const flows: [string, () => Promise<unknown>][] = [
+    ['a comparison', () => compareEntry(known(), w.io)],
+    ['an undo', () => undoUpdate(known(), {}, w.io)],
+    ['whether there is an undo', () => undoOf(known())],
+    ['a send', () => sendTicked({ file: 'f', clientId: 'c', clear: false, ticked: new Set([idOf('Spark')]), world: known().world }, w.io)],
+  ];
+  it.each(flows)('%s finds what was sent and updated before', async (_, flow) => {
+    await send(FURY);
+    fileDice(3);
+    await update();
+    await flow();
+    // From here on under its own id alone, as at another address.
+    disk.log.worlds = { 'greyhollow|one': disk.log.worlds['greyhollow|one'] };
+    const there = { ...known(), world: { ...WORLD, key: 'greyhollow|one' } };
+    expect((await compareEntry(there, w.io)).aside).toEqual([]);
+    const rows = disk.log.worlds['greyhollow|one'].rows;
+    expect(Object.keys(rows)).toContain(idOf(FURY));
+    expect(Object.keys(disk.copies).filter((k) => !k.startsWith('greyhollow|one '))).toEqual([]);
+    expect(Object.keys(disk.undo).filter((k) => !k.startsWith('greyhollow|one '))).toEqual([]);
+  });
+});
+
+describe('the book is opened at another address while this one is at work', () => {
+  const lostThere = { _id: 'gonegonegonegone', name: 'Only copy' };
+  /** What the other address has: an update of the entry that lost a document. */
+  async function elsewhere() {
+    const at = new Date().toISOString();
+    disk.undo[`elsewhere ${idOf(FURY)}`] = {
+      row: idOf(FURY), at, packs: { class: 'world.class' }, before: { 'class|gonegonegonegone': lostThere }, wrote: { 'class|gonegonegonegone': 'h' },
+      after: {}, copies: {}, line: null, sentAt: '', lost: {},
+    };
+    await new Promise((go) => setTimeout(go, 5));
+  }
+  const { saveEntryUndo } = fakeApi;
+  afterEach(() => void Object.assign(fakeApi, { saveEntryUndo }));
+  /** Opened there just before the `nth` save of an undo from now on. */
+  function openAtSave(nth: number) {
+    let saves = 0;
+    fakeApi.saveEntryUndo = async (file, u) => {
+      if (++saves === nth) await fakeApi.getSendLog(file, { ...WORLD, was: 'elsewhere' });
+      return saveEntryUndo(file, u);
+    };
+  }
+  const mine = () => disk.undo[`${WORLD.key} ${idOf(FURY)}`];
+  const lostNow = () => Object.values(mayBeLost(inEffect(mine()!)!)).map((l) => l.doc.name);
+
+  it.each(['before', 'after'])("an update's own undo stays, opened %s its first save", async (when) => {
+    await send(FURY);
+    await elsewhere();
+    gmRange('60');
+    fileDice(3);
+    openAtSave(when === 'before' ? 1 : 2);
+    await update();
+    expect(disk.undo[`elsewhere ${idOf(FURY)}`]).toBeUndefined();
+    expect(lostNow()).toEqual(['Only copy']);
+    const was = Object.values(inEffect(mine()!)!.before).find((d) => d?.name === 'Hot Wax');
+    expect(was && range(button('Flare', was))).toBe('60');
+  });
+
+  it.each([1, 2])("an undo doesn't write over what came in before its save %i, and can be tried again", async (nth) => {
+    await send(FURY);
+    gmRange('60');
+    fileDice(3);
+    await update();
+    await elsewhere();
+    openAtSave(nth);
+    await expect(undoUpdate(target(FURY), {}, w.io)).rejects.toThrow('Try Undo again');
+    expect(lostNow()).toContain('Only copy');
+  });
+});
+
+describe("a document Foundry has but can't read", () => {
+  const SAID = "Foundry has Hot Wax, but can't read it.";
+
+  it("isn't taken for one that's gone, and nothing is written over it", async () => {
+    await send(FURY);
+    fileDice(3);
+    const c = await compare();
+    w.unreadable.add('Hot Wax');
+    const was = contents();
+    await expect(compare()).rejects.toThrow(SAID);
+    await expect(update(FURY, undefined, c)).rejects.toThrow(SAID);
+    // A send doesn't look first.
+    const out = await send(FURY);
+    expect(out.packs[0].failed).toEqual([
+      expect.objectContaining({
+        name: 'Hot Wax',
+        error: expect.stringContaining("can't read"),
+      }),
+    ]);
+    const id = String(doc('Hot Wax')._id);
+    expect(contents()[`world.class/${id}`]).toEqual(was[`world.class/${id}`]);
+    w.unreadable.clear();
+    expect(said((await compare()).differences)).toEqual(said(c.differences));
+  });
+
+  it('stops Undo, which can be tried again', async () => {
+    await send(FURY);
+    const was = contents();
+    fileDice(3);
+    await update();
+    const now = contents();
+    w.unreadable.add('Hot Wax');
+    for (const evenIfChanged of [false, true])
+      await expect(
+        undoUpdate(target(FURY), { evenIfChanged }, w.io),
+      ).rejects.toThrow(SAID);
+    expect(contents()).toEqual(now);
+    w.unreadable.clear();
+    expect(await undoUpdate(target(FURY), {}, w.io)).toBe('done');
+    expect(contents()).toEqual(was);
   });
 });
 

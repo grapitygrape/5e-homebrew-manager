@@ -46,16 +46,12 @@ export interface CopiesUpdate {
   docs: Record<string, SentCopy | null>;
 }
 
-/** The copies from their file; empty when it can't be read, as the next send writes them again. */
+/** The copies from their file. Throws when it's damaged: a send of one entry writes only that one's again. */
 export function parseCopies(text: string): PackCopies {
-  let raw: unknown;
-  try {
-    raw = JSON.parse(text);
-  } catch {
-    return {};
-  }
+  const raw: unknown = JSON.parse(text);
+  if (!isObj(raw)) throw new Error('not the copies it should hold');
   const copies: PackCopies = {};
-  for (const [id, c] of Object.entries(isObj(raw) ? raw : {}))
+  for (const [id, c] of Object.entries(raw))
     if (isObj(c) && typeof c.at === 'string' && isObj(c.sent))
       copies[id] = {
         at: c.at,

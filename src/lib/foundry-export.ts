@@ -66,7 +66,7 @@ import {
   type PackWriteResult,
 } from '#lib/api/index.ts';
 import type { FoundryWorldInfo } from '#lib/engine/json-renderer/foundry/index.ts';
-import type { PackFolderPlacement } from '#lib/engine/foundry/types.ts';
+import type { PackFolderPlacement, RefusedDocument } from '#lib/engine/foundry/types.ts';
 import {
   bookColor,
   colorSpellFolders,
@@ -199,7 +199,7 @@ export interface PackOutcome {
   documents: number;
   written: number;
   replaced: number;
-  failed: { name: string; error: string }[];
+  failed: RefusedDocument[];
   /** Documents `merge` took out that Foundry kept. */
   notRemoved?: { name: string; error: string }[];
   /** What the exporter couldn't carry over, per document. */
@@ -292,7 +292,7 @@ export interface MergedPack {
   /** Not in the file any more, and still in Foundry: the entry's line keeps them. */
   stays: string[];
   /** Not written, as they changed in Foundry meanwhile. */
-  skipped: { name: string; error: string }[];
+  skipped: RefusedDocument[];
   /** Foundry's documents as they were just before, which tell a refused one from one it took. */
   before: Record<string, Obj>;
   /** The folders its new documents need. One of Foundry's isn't sent: that would undo a GM's name for it. */
@@ -314,13 +314,17 @@ export interface WrittenPack {
   emptied: boolean;
   /** `data`: as it was written, its picture set. */
   documents: { id: string; name: string; data: ExportedDocument['data'] }[];
-  /** By name: the bridge doesn't say which of two documents of one name. */
-  refused: string[];
+  /** Ask `isRefused`. */
+  refused: RefusedDocument[];
   /** What was written in place of `documents`. */
   merged?: MergedPack;
   /** Ids of those it was to delete and didn't. */
   notRemoved?: string[];
 }
+
+/** By name where the bridge gives no id: then of two documents of one name, both count. */
+export const isRefused = (refused: readonly RefusedDocument[], doc: { id: string; name: string }): boolean =>
+  refused.some((r) => (r.id ? r.id === doc.id : r.name === doc.name));
 
 /** What an export reads and writes through; lib/api by default, a fake in tests. */
 export interface ExportIo {
@@ -763,9 +767,9 @@ export async function runFoundryExport(
         key: exported.key,
         pack: pack.pack,
         emptied: exported.documents.length > 0 && emptied.has(exported.key),
-        // An edit can be of its name, and Foundry tells of one it refused by that.
+        // An edit can be of its name, and an older bridge tells of one it refused by that.
         documents: exported.documents.map((d) => ({ id: d.data._id, name: String(d.data.name ?? d.name), data: d.data })),
-        refused: outcome.failed.map((f) => f.name),
+        refused: outcome.failed,
         ...(merged && { merged, notRemoved: notRemoved.map((n) => n.id) }),
       })
       .catch(() => (unnoted = true));
@@ -781,7 +785,8 @@ export async function runFoundryExport(
         ...(layout.colors && source.json && { color: bookColor(source.json) }),
         ...(renameFolder && { renameFolder }),
       });
-      await io.writePack(req.clientId, pack.pack, [manualStepsJournal(req.manualSteps, source.json, req.file)]);
+      const { failed } = await io.writePack(req.clientId, pack.pack, [manualStepsJournal(req.manualSteps, source.json, req.file)]);
+      if (failed.length) throw new Error(failed[0].error);
       manualSteps = true;
     } catch {
       warnings.push(`The ${MANUAL_STEPS} journal couldn't be written; the notes are on the Send to Foundry page.`);

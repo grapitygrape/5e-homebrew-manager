@@ -1,8 +1,8 @@
 /** Tests for services/intake-service.ts — the intake files in app data. */
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, normalize } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { setFs } from '#lib/fs/index.ts';
 import { nodeFsAdapter } from '#lib/server/node-fs.ts';
 import { configProvider, setConfigProvider, type ConfigProvider } from '#lib/services/config.ts';
@@ -27,6 +27,7 @@ import {
   recordSent,
   saveIntakeState,
   saveTicked,
+  setIntakeCallTokens,
   readCallPrompt,
   readReplies,
   readReply,
@@ -441,6 +442,265 @@ describe('the edits saved from Foundry', () => {
   });
 });
 
+describe('a world whose bridge says its own id', () => {
+  afterEach(() => setFs(nodeFsAdapter));
+  const at = '2026-12-27T10:00:00Z';
+  const HERE = 'greyhollow|http://localhost:30000';
+  const KEY = 'greyhollow|aB3dE6gH9jK2mN5p';
+  const now = { key: KEY, was: HERE };
+  const undo = { row: 'spell:x', at, packs: {}, before: {}, wrote: {}, after: {}, copies: {}, line: null, sentAt: '', lost: {} };
+  /** A send and an update of a book, as they were kept in a world. */
+  async function keep(book: string, world: string, name = 'Spark') {
+    await recordSent(book, { world, name: 'Greyhollow', at, packs: { spell: 'world.spells' }, rows: { 'spell:x': { at, hash: name, docs: [] } } });
+    await saveSentCopies(book, { world, pack: 'world.spells', docs: { one: { at, sent: { _id: 'one', name } } } });
+    await saveEntryUndo(book, { world, row: 'spell:x', undo: { ...undo, sentAt: name } });
+  }
+  /** What's kept of it: by the log, the copies and the undo. */
+  const kept = async (book: string, world: string) => [
+    (await loadSendLog(book)).worlds[world]?.rows['spell:x'].hash,
+    (await getSentCopies(book, world, 'world.spells')).one?.sent.name,
+    (await getEntryUndo(book, world, 'spell:x'))?.sentAt,
+  ];
+  const all = (name: string) => [name, name, name];
+  const none = [undefined, undefined, undefined];
+
+  it('keeps what was sent to its address before, and has it at any other from then on', async () => {
+    const book = 'Same address.json';
+    await keep(book, HERE);
+    const other = { key: KEY, was: 'greyhollow|https://table.example' };
+    // Another address first: there's no telling whose it was.
+    expect((await loadSendLog(book, other)).worlds[KEY]).toBeUndefined();
+    expect(Object.keys((await loadSendLog(book, now)).worlds)).toEqual([KEY]);
+    expect((await loadSendLog(book, other)).worlds[KEY].name).toBe('Greyhollow');
+    expect(await kept(book, KEY)).toEqual(all('Spark'));
+    expect(await kept(book, HERE)).toEqual(none);
+  });
+
+  it("leaves another address's alone, and keeps its own of two from the same time", async () => {
+    const book = 'Two installs.json';
+    const there = 'greyhollow|http://localhost:30001';
+    await keep(book, there, 'Other');
+    await keep(book, HERE, 'Address');
+    await keep(book, KEY, 'Own');
+    await loadSendLog(book, now);
+    expect(await kept(book, KEY)).toEqual(all('Own'));
+    expect(await kept(book, HERE)).toEqual(none);
+    expect(await kept(book, there)).toEqual(all('Other'));
+  });
+
+  // ---- a world used at two addresses before ----
+
+  const THERE = 'greyhollow|https://table.example';
+  const JAN = '2026-01-10T10:00:00Z';
+  const DEC = '2026-12-10T10:00:00Z';
+  const lostDoc = { _id: 'gone', name: 'Only copy' };
+  const send = async (book: string, world: string, when: string, ids: string[]) => {
+    await recordSent(book, { world, name: when, at: when, packs: { spell: 'world.spells' }, rows: Object.fromEntries(ids.map((id) => [`spell:${id}`, { at: when, hash: when, docs: [] }])) });
+    await saveSentCopies(book, { world, pack: 'world.spells', docs: Object.fromEntries(ids.map((id) => [id, { at: when, sent: { _id: id, name: when } }])) });
+  };
+  /** x went at one address in January, where its update lost a document; x and y at the other in December. */
+  async function twoAddresses(book: string) {
+    await send(book, HERE, JAN, ['x']);
+    await saveEntryUndo(book, { world: HERE, row: 'spell:x', undo: { ...undo, at: JAN, packs: { spell: 'world.spells' }, before: { 'spell|gone': lostDoc }, wrote: { 'spell|gone': 'h' } } });
+    await send(book, THERE, DEC, ['x', 'y']);
+    await saveEntryUndo(book, { world: THERE, row: 'spell:x', undo: { ...undo, at: DEC, packs: { spell: 'world.spells' }, before: { 'spell|x': { _id: 'x', name: JAN } }, wrote: { 'spell|x': 'h' }, after: { 'spell|x': 'h' } } });
+  }
+  const visit = async (book: string, addresses: string[]) => {
+    for (const was of addresses) await loadSendLog(book, { key: KEY, was });
+  };
+  /** The world has the newest of each, and nothing is left under the addresses. */
+  async function expectMerged(book: string) {
+    const { worlds } = await loadSendLog(book);
+    expect(Object.keys(worlds)).toEqual([KEY]);
+    expect(worlds[KEY]).toMatchObject({ at: DEC, name: DEC, rows: { 'spell:x': { hash: DEC }, 'spell:y': { hash: DEC } } });
+    const copies = await getSentCopies(book, KEY, 'world.spells');
+    expect([copies.x?.sent.name, copies.y?.sent.name]).toEqual([DEC, DEC]);
+    expect((await getEntryUndo(book, KEY, 'spell:x'))?.at).toBe(DEC);
+    expect((await getLostDocs(book, KEY)).lost['spell:x']?.['spell|gone']?.doc).toEqual(lostDoc);
+    expect(readdirSync(join(intakeDir(book), 'foundry-sent'))).toContain(textHash(KEY));
+    for (const was of [HERE, THERE]) expect(readdirSync(join(intakeDir(book), 'foundry-sent'))).not.toContain(textHash(was));
+  }
+
+  it.each([
+    ['the older', [HERE, THERE]],
+    ['the newer', [THERE, HERE]],
+  ])('merges what two addresses had, %s first', async (which, addresses) => {
+    const book = `Two addresses, ${which}.json`;
+    await twoAddresses(book);
+    await visit(book, addresses);
+    await expectMerged(book);
+  });
+
+  it("moves the copies and undo with the log when the world's folder is there without a log line", async () => {
+    const book = 'No line.json';
+    await keep(book, HERE);
+    // An update that saved its undo, and then failed.
+    await saveEntryUndo(book, { world: KEY, row: 'spell:y', undo: { ...undo, row: 'spell:y' } });
+    await loadSendLog(book, now);
+    expect(await kept(book, KEY)).toEqual(all('Spark'));
+    expect(await getEntryUndo(book, KEY, 'spell:y')).not.toBeNull();
+    expect(await kept(book, HERE)).toEqual(none);
+  });
+
+  it('stopped at any step, the next try finishes it', async () => {
+    let steps = 0;
+    for (let stop = 1; stop <= steps + 1; stop++) {
+      const book = `Stopped ${stop}.json`;
+      await twoAddresses(book);
+      let step = 0;
+      const maybe = async (go: () => Promise<void>) => {
+        if (++step === stop) throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' });
+        await go();
+      };
+      setFs({ ...nodeFsAdapter, writeText: (f, t) => maybe(() => nodeFsAdapter.writeText(f, t)), rename: (a, b) => maybe(() => nodeFsAdapter.rename(a, b)) });
+      const said = await visit(book, [HERE, THERE]).then(() => '', (e: Error) => e.message);
+      setFs(nodeFsAdapter);
+      if (said) expect(said).toMatch(/couldn't be moved.*EBUSY/);
+      steps = Math.max(steps, step);
+      await visit(book, [HERE, THERE]);
+      await expectMerged(book);
+    }
+    // Both logs, both files of the second address, and its folder.
+    expect(steps).toBeGreaterThan(8);
+  });
+
+  describe('while an update runs', () => {
+    const FEB = '2026-02-10T10:00:00Z';
+    const packs = { spell: 'world.spells' };
+    const edited = { _id: 'x', name: "The GM's" };
+    const save = (book: string, world: string, more: object) => saveEntryUndo(book, { world, row: 'spell:x', ...more });
+    /** The address's last update, which lost a document. */
+    const february = (book: string) => save(book, HERE, { undo: { ...undo, at: FEB, packs, before: { 'spell|gone': lostDoc }, wrote: { 'spell|gone': 'h' } } });
+    /** As `updateEntry` saves it first, before it writes anything. */
+    const december = (was?: object) => ({ undo: { ...undo, at: DEC, packs: {}, before: { 'spell|x': edited }, ...(was && { was }) } });
+    const lostNow = async (book: string) => Object.keys((await getLostDocs(book, KEY)).lost['spell:x'] ?? {});
+
+    it("the address's older undo never takes its place", async () => {
+      const book = 'Merge in an update.json';
+      await save(book, KEY, december());
+      await february(book);
+      await loadSendLog(book, now);
+      // Nothing is written yet: the one before it is the last.
+      expect((await getEntryUndo(book, KEY, 'spell:x'))?.was?.at).toBe(FEB);
+      expect(await lostNow(book)).toEqual(['spell|gone']);
+      await save(book, KEY, { packs, wrote: { 'spell|x': 'h' } });
+      expect(await getEntryUndo(book, KEY, 'spell:x')).toMatchObject({ at: DEC, before: { 'spell|x': edited } });
+      expect((await lostNow(book)).sort()).toEqual(['spell|gone', 'spell|x']);
+    });
+
+    it("nor once it has begun to write, when Foundry then takes none of it", async () => {
+      const book = 'Merge in a write.json';
+      await save(book, KEY, december());
+      await save(book, KEY, { packs, wrote: { 'spell|x': 'h' } });
+      await february(book);
+      await loadSendLog(book, now);
+      expect((await getEntryUndo(book, KEY, 'spell:x'))?.at).toBe(DEC);
+      await save(book, KEY, { skipped: ['spell|x'] });
+      expect((await getEntryUndo(book, KEY, 'spell:x'))?.was?.at).toBe(FEB);
+      expect(await lostNow(book)).toEqual(['spell|gone']);
+    });
+
+    it("a new undo has what was merged in since the update read the last one, and not what it read and left out", async () => {
+      const book = 'Merge before the save.json';
+      const read = { ...undo, at: JAN, packs, before: { 'spell|found': { _id: 'found' } }, wrote: { 'spell|found': 'h' } };
+      await save(book, KEY, { undo: read });
+      await february(book);
+      await loadSendLog(book, now);
+      await save(book, KEY, december(read));
+      expect((await getEntryUndo(book, KEY, 'spell:x'))?.was?.at).toBe(FEB);
+      await save(book, KEY, { packs, wrote: { 'spell|y': 'h' } });
+      await save(book, KEY, { after: { 'spell|y': 'h' } });
+      expect(await lostNow(book)).toEqual(['spell|gone']);
+    });
+
+    it('a save made while the folder moves is kept, and so is what moves', async () => {
+      const book = 'Side by side.json';
+      await keep(book, HERE);
+      await february(book);
+      const slow = async () => new Promise<void>((go) => setTimeout(go, 20));
+      // Each finds no folder under the id yet, and writes only after the other could have.
+      setFs({
+        ...nodeFsAdapter,
+        writeText: async (f, t) => (await slow(), nodeFsAdapter.writeText(f, t)),
+        exists: async (f) => {
+          const there = await nodeFsAdapter.exists(f);
+          await slow();
+          return there;
+        },
+      });
+      await Promise.all([
+        loadSendLog(book, now),
+        saveSentCopies(book, { world: KEY, pack: 'world.spells', docs: { two: { at: DEC, sent: { _id: 'two' } } } }),
+        save(book, KEY, december()),
+      ]);
+      expect(Object.keys(await getSentCopies(book, KEY, 'world.spells')).sort()).toEqual(['one', 'two']);
+      expect((await getEntryUndo(book, KEY, 'spell:x'))?.at).toBe(DEC);
+      expect(await lostNow(book)).toEqual(['spell|gone']);
+    });
+  });
+
+  it.each([
+    ["the address's", THERE, KEY],
+    ["the world's own", KEY, THERE],
+  ])("names only the damaged file, %s, and what to do about it", async (_, bad, good) => {
+    const book = `Damaged ${textHash(bad)}.json`;
+    await twoAddresses(book);
+    await visit(book, [HERE]);
+    const undoOf = (world: string) => join(intakeDir(book), 'foundry-sent', textHash(world), 'undo', `${textHash('spell:x')}.json`);
+    writeFileSync(undoOf(bad), '{ "row": ');
+    const said = normalize(await visit(book, [THERE]).then(() => '', (e: Error) => e.message));
+    expect(said).toContain(normalize(undoOf(bad)));
+    expect(said).not.toContain(textHash(good));
+    expect(said).toContain('Mend it, or move it out of that folder, then try again');
+    renameSync(undoOf(bad), join(root, `${textHash(bad)}.json`));
+    await visit(book, [THERE]);
+    expect(await getEntryUndo(book, KEY, 'spell:x')).not.toBeNull();
+  });
+
+  it("doesn't take a damaged file for none: nothing goes from the address", async () => {
+    const book = 'Damaged merge.json';
+    await twoAddresses(book);
+    await visit(book, [HERE]);
+    const file = join(intakeDir(book), 'foundry-sent', textHash(KEY), 'undo', `${textHash('spell:x')}.json`);
+    const text = readFileSync(file, 'utf8');
+    writeFileSync(file, '{ "row": ');
+    await expect(visit(book, [THERE])).rejects.toThrow('is damaged');
+    expect(Object.keys((await loadSendLog(book)).worlds).sort()).toEqual([KEY, THERE].sort());
+    expect(readFileSync(file, 'utf8')).toBe('{ "row": ');
+    writeFileSync(file, text);
+    await visit(book, [THERE]);
+    await expectMerged(book);
+  });
+
+  it.each(['foundry-send.json', 'foundry-sent'])("one that can't be moved (%s) is said, and the next time moves it whole", async (part) => {
+    const book = `Half ${part}.json`;
+    await keep(book, HERE);
+    setFs({
+      ...nodeFsAdapter,
+      rename: async (from, to) => {
+        if (to.includes(part)) throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' });
+        return nodeFsAdapter.rename(from, to);
+      },
+    });
+    await expect(loadSendLog(book, now)).rejects.toThrow(/foundry-sen[dt].*EBUSY/);
+    setFs(nodeFsAdapter);
+    await Promise.all([loadSendLog(book, now), loadSendLog(book, now)]);
+    expect(await kept(book, KEY)).toEqual(all('Spark'));
+    expect(await kept(book, HERE)).toEqual(none);
+  });
+
+  it('the web app does the same', async () => {
+    const { POST } = await import('../../../routes/api/homebrew/files/[file]/intake/+server.ts');
+    const book = 'Web world.json';
+    await keep(book, HERE);
+    const post = (body: object) =>
+      POST({ params: { file: book }, request: new Request('http://localhost/intake', { method: 'POST', body: JSON.stringify(body) }) } as never);
+    const { log } = await (await post({ op: 'world-log', world: now })).json();
+    expect(Object.keys(log.worlds)).toEqual([KEY]);
+    expect(await kept(book, KEY)).toEqual(all('Spark'));
+  });
+});
+
 describe('the copies of what was sent', () => {
   const copy = (name: string) => ({ at: '2026-12-27T10:00:00Z', sent: { _id: 'aaaaaaaaaaaaaaaa', name } });
   const save = (file: string, world: string, pack: string, docs: Record<string, (ReturnType<typeof copy> & { declined?: true }) | null>, emptied?: boolean) =>
@@ -486,12 +746,108 @@ describe('the copies of what was sent', () => {
     }
   });
 
-  it('a damaged file reads as empty', async () => {
-    const dir = join(intakeDir('Bad copies.json'), 'foundry-sent', textHash('a'));
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, 'world.spells.json'), '{ "one": ');
-    expect(await getSentCopies('Bad copies.json', 'a', 'world.spells')).toEqual({});
-    await save('Bad copies.json', 'a', 'world.spells', { two: copy('Gust') });
-    expect(await getSentCopies('Bad copies.json', 'a', 'world.spells')).toEqual({ two: copy('Gust') });
+});
+
+describe("a file that's changed and written back, when it can't be read first", () => {
+  afterEach(() => setFs(nodeFsAdapter));
+  const at = '2026-12-27T10:00:00Z';
+  const line = { at, hash: 'h', docs: [] };
+  const sent = (row: string) => ({ world: 'a', name: 'Ashveil', at, packs: {}, rows: { [row]: line } });
+  const copies = (id: string) => ({ world: 'a', pack: 'world.spells', docs: { [id]: { at, sent: { _id: id, name: id } } } });
+  const overlay = withAccepted(emptyOverlay(), [rec]);
+  const state = { ...emptyIntakeState(), callTokens: 7000 };
+  const brew = (book: string) => join(root, book);
+  const write = (book: string) => writeIntakeToFile(book, brew(book), { expected: '{}', text: '{ "spell": [] }', overlay, state });
+  const inBook = (name: string) => (book: string) => join(intakeDir(book), name);
+  const log = inBook('foundry-send.json');
+  const overlayFile = inBook('overlay.json');
+  const stateFile = inBook('state.json');
+
+  /** Every file a book has, but the brew's own copy. */
+  const filesOf = (book: string): Record<string, string> => {
+    const dir = intakeDir(book);
+    const names = readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => join(e.parentPath, e.name));
+    return Object.fromEntries([...names, brew(book)].map((f) => [f, readFileSync(f, 'utf8')]));
+  };
+  async function keep(book: string) {
+    writeFileSync(brew(book), '{}');
+    await saveDecision(book, overlay, state);
+    await recordSent(book, sent('spell:x'));
+    await saveSentCopies(book, copies('one'));
+  }
+  /** `file` can't be read the first time. */
+  const failing = (file: string, why: Error) => {
+    let first = true;
+    setFs({
+      ...nodeFsAdapter,
+      readText: async (f) => {
+        if (first && normalize(f) === normalize(file)) {
+          first = false;
+          throw why;
+        }
+        return nodeFsAdapter.readText(f);
+      },
+    });
+  };
+
+  const changes: [string, (book: string) => string, (book: string) => Promise<unknown>][] = [
+    ['the log, by a send', log, (b) => recordSent(b, sent('spell:y'))],
+    ['the log, by a tick', log, (b) => saveTicked(b, { all: false, ticked: ['spell:y'] })],
+    ['the copies', (b) => join(intakeDir(b), 'foundry-sent', textHash('a'), 'world.spells.json'), (b) => saveSentCopies(b, copies('two'))],
+    ['the state, by its call size', stateFile, (b) => setIntakeCallTokens(b, 9000)],
+    ['the state, by a decision', stateFile, (b) => saveDecision(b, emptyOverlay(), emptyIntakeState())],
+    ['the overlay, by a decision', overlayFile, (b) => saveDecision(b, emptyOverlay(), emptyIntakeState())],
+    ['the state, by Undo', stateFile, (b) => undoLastDecision(b)],
+    ['the state, by a write into the file', stateFile, write],
+    ['the overlay, by a write into the file', overlayFile, write],
+  ];
+  const locked = { web: () => Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' }), desktop: () => new Error('Could not read it: The process cannot access the file. (os error 32)') };
+  const cases = changes.flatMap(([what, file, change]) => (['web', 'desktop'] as const).map((app) => [`${what} (${app})`, file, change, app] as const));
+  it.each(cases)('%s: is said, and nothing is written', async (what, file, change, app) => {
+    const book = `Locked ${textHash(what)}.json`;
+    await keep(book);
+    const before = filesOf(book);
+    failing(file(book), locked[app]());
+    const said = await change(book).then(() => '', (e: Error) => e.message);
+    expect(said).toMatch(/couldn't be read.*(EBUSY|os error 32)/);
+    expect(normalize(said)).toContain(normalize(file(book)));
+    expect(filesOf(book)).toEqual(before);
+    // It can be tried again.
+    await change(book);
+    expect(filesOf(book)).not.toEqual(before);
+  });
+
+  it.each([
+    ['foundry-send.json', '{ "version": 1, "wor', (b: string) => recordSent(b, sent('spell:y'))],
+    ['foundry-send.json', '{ "version": 9, "worlds": {} }', (b: string) => recordSent(b, sent('spell:y'))],
+    [join('foundry-sent', textHash('a'), 'world.spells.json'), '{ "one": ', (b: string) => saveSentCopies(b, copies('two'))],
+    ['state.json', '{ "version": 1, "rec', (b: string) => setIntakeCallTokens(b, 9000)],
+    ['overlay.json', '{ "version": 9, "records": [] }', (b: string) => loadIntakeFiles(b)],
+  ])("a damaged %s isn't an empty one (%s)", async (name, text, change) => {
+    const book = `Damaged ${textHash(name + text)}.json`;
+    await keep(book);
+    writeFileSync(join(intakeDir(book), name), text);
+    const before = filesOf(book);
+    await expect(change(book)).rejects.toThrow("couldn't be read");
+    expect(filesOf(book)).toEqual(before);
+  });
+
+  it("starts from nothing when there's no file, also as the desktop app says that", async () => {
+    setFs({
+      ...nodeFsAdapter,
+      readText: (f) =>
+        nodeFsAdapter.readText(f).catch(() => {
+          throw new Error(`Could not read ${f}: The system cannot find the path specified. (os error 3)`);
+        }),
+    });
+    const book = 'Nothing yet.json';
+    await recordSent(book, sent('spell:x'));
+    await saveSentCopies(book, copies('one'));
+    await setIntakeCallTokens(book, 9000);
+    await saveDecision(book, overlay, (await loadIntakeState(book)).state);
+    expect(Object.keys((await loadSendLog(book)).worlds)).toEqual(['a']);
+    expect(Object.keys(await getSentCopies(book, 'a', 'world.spells'))).toEqual(['one']);
+    expect((await loadIntakeState(book)).state.callTokens).toBe(9000);
+    expect((await loadIntakeOverlay(book)).exists).toBe(true);
   });
 });
