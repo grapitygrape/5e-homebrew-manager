@@ -30,20 +30,23 @@ import { emptyOverlay } from '#lib/engine/intake/overlay.ts';
 import { FOUNDRY_TYPES } from '#lib/engine/json-renderer/foundry/index.ts';
 import {
   lookRows,
+  readApp,
   worldLine,
   type LookedRows,
   type LookOptions,
   type Readings,
   type RowsTarget,
 } from '#lib/foundry-compare.ts';
-import type {
-  ExportIo,
-  ExportOutcome,
-  LeftEntry,
-  SendAsks,
+import {
+  apiIo,
+  readOnce,
+  type ExportIo,
+  type ExportOutcome,
+  type LeftEntry,
+  type SendAsks,
 } from '#lib/foundry-export.ts';
 import { mergeInto, type Merging } from '#lib/foundry-merge.ts';
-import { packsIn } from '#lib/foundry-send.ts';
+import { packsIn, readPresent } from '#lib/foundry-send.ts';
 
 /** How a send goes on. */
 export interface Kept extends Merging {
@@ -79,6 +82,73 @@ async function canRead(clientId: string, io: ExportIo): Promise<boolean> {
     ?.bridgeFeatures(clientId)
     .catch(() => undefined);
   return !features || features.includes(BRIDGE_FEATURES.packRead);
+}
+
+/** Not there, though nobody removed it, as far as anyone can tell. */
+const missingOf = (now: LookedRows): Set<string> =>
+  new Set(
+    [...now.comparisons.values()].flatMap((c) =>
+      [...c.lost, ...c.unsure].map(({ key }) => key),
+    ),
+  );
+
+/** The entries of which nothing is left. */
+const goneOf = (
+  now: LookedRows,
+  present: Readings['present'],
+  missing: ReadonlySet<string>,
+): Set<string> =>
+  new Set(
+    now.groups
+      .filter(({ row, keys }) => {
+        if (!row || keys.some((key) => missing.has(key))) return false;
+        const line = worldLine(now.log, row);
+        return line
+          ? isGone(line, present)
+          : !keys.some((key) => now.docs[key].versions.foundry);
+      })
+      .map((g) => g.row),
+  );
+
+/** What a send that writes over what's there loses. */
+export interface LostEdits {
+  /** How many edits made in Foundry, what was added or removed there among them. */
+  edits: number;
+  /** The entries it can't tell that of: they have no copy, or can't be compared. */
+  untold: string[];
+}
+
+/** `LostEdits` as it is now. `emptied`: what isn't in the file any more is lost too. Writes nothing. */
+export async function editsLost(
+  target: RowsTarget & { emptied?: boolean },
+  options: LookOptions = {},
+  io: ExportIo = apiIo,
+): Promise<LostEdits> {
+  const once = readOnce(io);
+  const read = await readApp(target, once);
+  const present = await readPresent(target.clientId, read.log);
+  const now = await lookRows(target, { ...read, present }, once, options);
+  // Of an entry that's gone, any send brings everything back.
+  const gone = goneOf(now, present, missingOf(now));
+  const goneDocs = new Set(
+    now.groups.flatMap((g) => (gone.has(g.row) ? g.keys : [])),
+  );
+  const isLost = ({ doc }: { doc: string }): boolean =>
+    !goneDocs.has(doc) && (!!target.emptied || !!now.docs[doc].versions.file);
+  const its = [...now.differences.values()].filter(isLost);
+  const unknown = new Set(
+    its.filter((d) => d.under === 'unknown').map((d) => d.doc),
+  );
+  const untold = now.groups.flatMap(({ row, keys }) => {
+    const key = keys.find((k) => unknown.has(k));
+    return key ? [now.rows.get(row)?.name ?? now.docs[key].name] : [];
+  });
+  return {
+    edits:
+      its.filter((d) => d.under === 'foundry' || d.under === 'both').length +
+      [...now.added.values()].filter(isLost).length,
+    untold: [...new Set([...untold, ...now.problems.map((p) => p.name)])],
+  };
 }
 
 export async function keepEdits(
@@ -136,24 +206,8 @@ export async function keepEdits(
   }
 
   const now = await lookRows(target, from, io, options);
-  /** Not there, though nobody removed it, as far as anyone can tell. */
-  const missing = new Set(
-    [...now.comparisons.values()].flatMap((c) =>
-      [...c.lost, ...c.unsure].map(({ key }) => key),
-    ),
-  );
-  /** The entries of which nothing is left. */
-  const goneRows = new Set(
-    now.groups
-      .filter(({ row, keys }) => {
-        if (!row || keys.some((key) => missing.has(key))) return false;
-        const line = worldLine(log, row);
-        return line
-          ? isGone(line, present)
-          : !keys.some((key) => now.docs[key].versions.foundry);
-      })
-      .map((g) => g.row),
-  );
+  const missing = missingOf(now);
+  const goneRows = goneOf(now, present, missing);
   const whole = new Set(
     now.groups.flatMap((g) =>
       goneRows.has(g.row)

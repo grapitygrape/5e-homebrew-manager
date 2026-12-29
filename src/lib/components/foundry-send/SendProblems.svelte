@@ -1,21 +1,25 @@
 <!--
-  SendProblems - what a send went on without, what Foundry didn't take, and
-  what an update couldn't delete there.
+  SendProblems - what a send went on without, what it left as it is in Foundry
+  (KeptEntries), what Foundry didn't take, and what an update couldn't delete there.
 -->
 <script lang="ts">
   import type { ExportOutcome } from '#lib/foundry-export.ts';
   import StatusText from '#lib/ui/StatusText.svelte';
   import { formatNumber, plural } from '#lib/util.ts';
+  import KeptEntries from './KeptEntries.svelte';
 
   let {
     outcome,
     one,
     many,
+    file,
   }: {
     outcome: ExportOutcome;
     /** What didn't go is called, one and several. */
     one: string;
     many: string;
+    /** The book, to link to its entries in the Homebrew Builder; without it they're only named. */
+    file?: string;
   } = $props();
 
   const refused = $derived([
@@ -28,6 +32,7 @@
 {#each outcome.warnings as w (w)}<StatusText as="p" variant="warning">
     {w}
   </StatusText>{/each}
+<KeptEntries {outcome} {file} />
 {#if refused.length}
   <StatusText as="p" variant="error">
     {formatNumber(refused.length)}

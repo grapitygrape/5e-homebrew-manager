@@ -1,8 +1,9 @@
 /**
  * Send to Foundry, step 3, rendered server-side. Pins the guard against a
  * wrong-server send: with several worlds connected nothing is picked and Send
- * is off; a lone world is picked and named. Also "More options", the dialog
- * over it, which shares the page's world and its manual steps.
+ * is off; a lone world is picked and named. What a send has to ask, and what it
+ * kept. Also "More options", the dialog over it, which shares the page's world
+ * and its manual steps.
  */
 import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -11,6 +12,8 @@ import { actionTag, actionTags, hasAction, isDisabled } from '#lib/__tests__/act
 import type { SendRow } from '#lib/engine/foundry/send-rows.ts';
 import { BRIDGE_FEATURES, type BridgeClientInfo } from '#lib/engine/foundry/types.ts';
 import type { Prepared, SendPage } from '#lib/state/send-page.svelte.ts';
+import type { SendAsks } from '#lib/foundry-export.ts';
+import { BookSend } from '#lib/state/book-send.svelte.ts';
 import { WorldPick } from '#lib/state/world-pick.svelte.ts';
 import FoundryExportModal from '../FoundryExportModal.svelte';
 import ManualNotes from './ManualNotes.svelte';
@@ -25,7 +28,8 @@ vi.mock('#lib/state/foundry.svelte.ts', () => ({
   },
 }));
 
-const world = (clientId: string, origin: string, features: string[] = [BRIDGE_FEATURES.packLayout]): BridgeClientInfo => ({
+const OLDER = [BRIDGE_FEATURES.packLayout];
+const world = (clientId: string, origin: string, features: string[] = [...OLDER, BRIDGE_FEATURES.packRead]): BridgeClientInfo => ({
   clientId,
   world: 'Ashveil',
   worldId: 'ashveil',
@@ -62,6 +66,8 @@ function pageOf(ticked: string[], over: Partial<Record<keyof SendPage, unknown>>
     checkWorld: async () => {},
     linksOut: [],
     inWorld: () => ({ is: 'not-sent' }),
+    isThere: () => false,
+    written: 0,
     compendia: [],
     untranslated: 0,
     look: [],
@@ -79,6 +85,17 @@ const TWO = ['Fenwalker Boots', 'Cinderwax Candle'];
 const clean = (body: string): string => body.replace(/<!--[\s\S]*?-->/g, '');
 const html = (page = pageOf(TWO)): string => clean(render(SendStep, { props: { page } }).body);
 const sendOff = (body: string): boolean => isDisabled(actionTag(body, 'send'));
+const dialog = (page: SendPage, sending = new BookSend(page)): string =>
+  clean(render(FoundryExportModal, { props: { page, sending, onclose: () => {} } }).body);
+
+/** One that wrote nothing, as these are there already. */
+async function asking(names: string[], why: SendAsks['why'] = 'no-copy'): Promise<{ page: SendPage; sending: BookSend }> {
+  const documents = names.map((n) => ({ name: n, row: n, entry: n }));
+  const page = pageOf(TWO, { send: async () => ({ packs: [], failed: [], warnings: [], asks: { why, documents } }) });
+  const sending = new BookSend(page);
+  await sending.send(bridge.clients[0]);
+  return { page, sending };
+}
 
 beforeEach(() => {
   bridge.clients = [];
@@ -139,20 +156,64 @@ describe('SendStep', () => {
     expect(hasAction(html(), 'add-linked')).toBe(false);
   });
 
-  it('overwrites: warns when a ticked entry is in the world already, and not when none is', () => {
-    bridge.clients = [world('a', 'http://localhost:30000')];
-    const at = (is: Record<string, string>, docs = ['a']) =>
-      html(pageOf(TWO, { inWorld: (r: SendRow) => ({ is: is[r.name] ?? 'not-sent' }), tickedRows: TWO.map((name) => ({ ...row(name), docs })) }));
-    expect(hasAction(at({}), 'overwrites')).toBe(false);
+  it('overwrites: with an older module, warns when a ticked entry is in the world already, also in More options', () => {
+    bridge.clients = [world('a', 'http://localhost:30000', OLDER)];
+    const pageAt = (names: string[]) => pageOf(TWO, { isThere: (r: SendRow) => names.includes(r.name) });
+    const at = (names: string[]) => html(pageAt(names));
+    expect(hasAction(at([]), 'overwrites')).toBe(false);
     // One that isn't ticked doesn't count.
-    expect(hasAction(at({ 'Tide Bell': 'sent' }), 'overwrites')).toBe(false);
-    expect(at({ 'Fenwalker Boots': 'sent' })).toContain('Changes you made in Foundry to this entry will be overwritten.');
-    expect(at({ 'Fenwalker Boots': 'changed', 'Cinderwax Candle': 'unknown-version' })).toContain(
-      'Changes you made in Foundry to these 2 entries will be overwritten.',
-    );
-    // Removed whole, there's nothing to lose; of several documents, the rest is still there.
-    expect(hasAction(at({ 'Fenwalker Boots': 'removed' }), 'overwrites')).toBe(false);
-    expect(hasAction(at({ 'Fenwalker Boots': 'removed' }, ['a', 'b']), 'overwrites')).toBe(true);
+    expect(hasAction(at(['Tide Bell']), 'overwrites')).toBe(false);
+    expect(at(['Fenwalker Boots'])).toContain('Changes you made in Foundry to this entry will be overwritten.');
+    expect(at(TWO)).toContain('Changes you made in Foundry to these 2 entries will be overwritten.');
+    expect(hasAction(dialog(pageAt(TWO)), 'overwrites')).toBe(true);
+    // Otherwise what was changed there stays.
+    bridge.clients = [world('a', 'http://localhost:30000')];
+    expect(hasAction(at(TWO), 'overwrites')).toBe(false);
+  });
+
+  it('asks once about entries without a copy, with Send off until it is answered', async () => {
+    bridge.clients = [world('a', 'http://localhost:30000')];
+    const { page, sending } = await asking(TWO);
+    for (const body of [clean(render(SendStep, { props: { page, sending } }).body), dialog(page, sending)]) {
+      expect(body.replace(/\s+/g, ' ')).toContain(
+        '2 entries were sent before the app kept copies. Replace them, or leave them as they are in Foundry?',
+      );
+      expect(body).toContain('Replace these 2');
+      for (const action of ['replace-uncopied', 'leave-uncopied', 'cancel-replace']) expect(hasAction(body, action)).toBe(true);
+    }
+    expect(sendOff(clean(render(SendStep, { props: { page, sending } }).body))).toBe(true);
+    expect(isDisabled(actionTag(dialog(page, sending), 'send-with-options'))).toBe(true);
+    sending.dropQuestion();
+    expect(hasAction(clean(render(SendStep, { props: { page, sending } }).body), 'replace-uncopied')).toBe(false);
+  });
+
+  it("after Leave them, says they were left, not that nothing had changed", async () => {
+    bridge.clients = [world('a', 'http://localhost:30000')];
+    const documents = TWO.map((n) => ({ name: n, row: n, entry: n }));
+    const none = { packs: [], failed: [], warnings: [], elapsedMs: 0 };
+    const page = pageOf(TWO, {
+      send: async (_: unknown, o: { withoutCopy?: string }) => (o.withoutCopy ? none : { ...none, asks: { why: 'no-copy', documents } }),
+      sent: async () => {},
+    });
+    const sending = new BookSend(page);
+    const step = () => clean(render(SendStep, { props: { page, sending } }).body);
+    await sending.send(bridge.clients[0]);
+    await sending.answer('leave');
+    for (const body of [step(), dialog(page, sending)]) expect(body).toContain('2 entries were left as they are in Foundry.');
+    expect(step()).not.toContain('Nothing had changed');
+    // Another send says what that one did.
+    await sending.send(bridge.clients[0]);
+    await sending.answer('replace');
+    expect(step()).not.toContain('were left as they are');
+    expect(step()).toContain('Nothing had changed');
+  });
+
+  it("doesn't offer to leave some when the module can't tell what is there", async () => {
+    bridge.clients = [world('a', 'http://localhost:30000', OLDER)];
+    const { page, sending } = await asking(['Fenwalker Boots'], 'old-module');
+    const body = clean(render(SendStep, { props: { page, sending } }).body);
+    expect(hasAction(body, 'replace-uncopied')).toBe(true);
+    expect(hasAction(body, 'leave-uncopied')).toBe(false);
   });
 
   it('with none, says to open a world and Send is off', () => {
@@ -177,9 +238,8 @@ describe('SendStep', () => {
     const body = html(page);
     expect(sendOff(body)).toBe(true);
     expect(body).toContain('being sent');
-    const dialog = clean(render(FoundryExportModal, { props: { page, onclose: () => {} } }).body);
-    expect(isDisabled(actionTag(dialog, 'send-with-options'))).toBe(true);
-    expect(dialog).toContain('being sent');
+    expect(isDisabled(actionTag(dialog(page), 'send-with-options'))).toBe(true);
+    expect(dialog(page)).toContain('being sent');
     expect(html()).not.toContain('being sent');
   });
 
@@ -192,7 +252,34 @@ describe('SendStep', () => {
 });
 
 describe('More options', () => {
-  const dialog = (page: SendPage): string => clean(render(FoundryExportModal, { props: { page, onclose: () => {} } }).body);
+  it('has Replace everything, off at first, where the module can keep edits', () => {
+    bridge.clients = [world('a', 'http://localhost:30000')];
+    const tag = actionTag(dialog(pageOf(TWO)), 'replace-everything');
+    expect(tag).not.toBe('');
+    expect(tag).not.toContain('checked');
+    bridge.clients = [world('a', 'http://localhost:30000', OLDER)];
+    expect(hasAction(dialog(pageOf(TWO)), 'replace-everything')).toBe(false);
+  });
+
+  it('says how many edits would be lost, and holds Send until it knows', async () => {
+    bridge.clients = [world('a', 'http://localhost:30000')];
+    const told = async (editsLost: () => Promise<unknown>) => {
+      const page = pageOf(TWO, { editsLost });
+      const sending = new BookSend(page);
+      const looked = sending.look(bridge.clients[0]);
+      const during = dialog(page, sending);
+      expect(isDisabled(actionTag(during, 'send-with-options'))).toBe(true);
+      await looked;
+      const body = dialog(page, sending).replace(/\s+/g, ' ');
+      expect(isDisabled(actionTag(body, 'send-with-options'))).toBe(false);
+      return body;
+    };
+    expect(await told(async () => ({ edits: 12, untold: [] }))).toContain('12 edits made in Foundry will be lost.');
+    expect(await told(async () => ({ edits: 1, untold: ['Tide Bell'] }))).toContain('1 edit made in Foundry will be lost.');
+    expect(await told(async () => ({ edits: 0, untold: ['Tide Bell'] }))).toMatch(/can't tell what was edited[^<]*Tide Bell/);
+    expect(await told(async () => ({ edits: 0, untold: [] }))).not.toContain('will be lost');
+    expect(await told(async () => Promise.reject(new Error('It took too long.')))).toContain('It took too long.');
+  });
 
   it('says the chosen world is gone, and never turns to the other one', () => {
     const [a, b] = [world('a', 'http://localhost:30000'), world('b', 'http://localhost:30001')];

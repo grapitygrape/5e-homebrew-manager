@@ -4,18 +4,19 @@
 
   What goes is what the page has ticked. Each compendium that gets some of it is
   named here (editable); types the exporter can't write yet are listed so
-  nothing is silently skipped. The result says what landed, what was replaced,
-  what the world refused and what the exporter couldn't carry over.
+  nothing is silently skipped. A send keeps what was edited in Foundry, unless
+  "Replace everything" or "Empty each compendium first" is ticked; then it says
+  first how many edits that loses. The result says what landed, what was
+  replaced, what was left as it was, what the world refused and what the
+  exporter couldn't carry over.
 -->
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { BRIDGE_FEATURES } from '#lib/engine/foundry/types.ts';
   import {
     planFoundryExport,
     type ExportChoice,
     type ExportIo,
-    type ExportOutcome,
-    type ExportProgress,
     type ExportRequest,
   } from '#lib/foundry-export.ts';
   import {
@@ -25,10 +26,14 @@
     type ModuleExportOutcome,
   } from '#lib/foundry-module-export.ts';
   import FolderName from '#lib/components/foundry-send/FolderName.svelte';
+  import KeptEntries from '#lib/components/foundry-send/KeptEntries.svelte';
   import ManualNotes from '#lib/components/foundry-send/ManualNotes.svelte';
+  import OverwritesNote from '#lib/components/foundry-send/OverwritesNote.svelte';
+  import ReplaceQuestion from '#lib/components/foundry-send/ReplaceQuestion.svelte';
+  import { BookSend, canKeepEdits } from '#lib/state/book-send.svelte.ts';
   import { foundry } from '#lib/state/foundry.svelte.ts';
   import type { SendPage } from '#lib/state/send-page.svelte.ts';
-  import { errorText, formatNumber, plural } from '#lib/util.ts';
+  import { errorText, formatNumber, listNames, plural } from '#lib/util.ts';
   import Button from '#lib/ui/Button.svelte';
   import Modal from '#lib/ui/Modal.svelte';
   import TextInput from '#lib/ui/TextInput.svelte';
@@ -36,9 +41,11 @@
   interface Props {
     page: SendPage;
     onclose: () => void;
+    /** Its own; a test hands one that has been somewhere. */
+    sending?: BookSend;
   }
 
-  let { page, onclose }: Props = $props();
+  let { page, onclose, sending = new BookSend(page) }: Props = $props();
 
   /** What the file has that the exporter can't write yet. */
   let unsupported = $state<ExportChoice[]>([]);
@@ -47,6 +54,8 @@
   /** What the book's folder is called (FolderName). */
   let folderName = $state('');
   let clear = $state(false);
+  /** Write over what was edited in Foundry. */
+  let replace = $state(false);
   /** Copy a creature's spells onto it instead of linking the world's. */
   let copies = $state(false);
   /** Export into a Foundry module of the book's own ("Export as module"). */
@@ -62,11 +71,8 @@
   /** Links may land on the world's own items and actors too. */
   let worldTargets = $state(false);
   let loadError = $state('');
-  let running = $state(false);
-  let progress = $state<ExportProgress | null>(null);
-  let outcome = $state<ExportOutcome | null>(null);
-  let runError = $state('');
 
+  const { working: running, progress, outcome, asks, lost, lookProblem, looking } = $derived(sending);
   const file = $derived(page.file);
   const title = $derived(page.title || page.file);
   const clients = $derived(foundry.status.clients);
@@ -90,6 +96,25 @@
       ? modLoadError || moduleFieldProblem(modId, modVersion)
       : '',
   );
+  /** A module's compendia are its own. */
+  const canKeep = $derived(!!client && canKeepEdits(client) && !asModule);
+  /** What the send loses of what is there: what goes there again, or all of it. */
+  const loses = $derived(
+    !canKeep ? '' : clear && page.allTicked ? 'all' : replace ? 'sent' : '',
+  );
+  // Derived first: the bridge is polled, and only another question is news.
+  const toLook = $derived(
+    loses && !outcome && !running
+      ? [loses, client!.clientId, page.written].join(' ')
+      : '',
+  );
+  $effect(() => {
+    void toLook;
+    untrack(() => {
+      if (toLook) void sending.look(client!, { emptied: loses === 'all' });
+      else sending.dropLook();
+    });
+  });
   const canExport = $derived(
     !!client &&
       !tooOld &&
@@ -97,6 +122,8 @@
       !running &&
       page.sending === null &&
       !page.busy &&
+      !asks &&
+      !looking &&
       !modProblem,
   );
 
@@ -137,40 +164,26 @@
 
   async function run() {
     if (!client) return;
-    running = true;
-    runError = '';
-    progress = null;
-    let step = '';
-    outcome = null;
-    try {
-      const origin = client.origin;
-      const moduleId = modId.trim();
-      const moduleVersion = modVersion.trim();
-      outcome = await page.send(client, {
-        packs: Object.fromEntries(
-          page.compendia.map((c) => [c.key, labels[c.key]?.trim() || c.label]),
-        ),
-        clear: clear && page.allTicked,
-        references: copies ? 'copies' : 'links',
-        worldTargets,
-        // A module's compendia go in the module's own folder.
-        ...(asModule && modulePacks
-          ? {
-              module: true,
-              run: (r: ExportRequest, io: ExportIo) =>
-                runModuleExport({ ...r, origin, moduleId, moduleVersion }, io),
-            }
-          : { folderName }),
-        onProgress: (p) => {
-          progress = p;
-          step = p.step;
-        },
-      });
-    } catch (e) {
-      runError = [step, errorText(e)].filter(Boolean).join(': ');
-    } finally {
-      running = false;
-    }
+    const origin = client.origin;
+    const moduleId = modId.trim();
+    const moduleVersion = modVersion.trim();
+    await sending.send(client, {
+      packs: Object.fromEntries(
+        page.compendia.map((c) => [c.key, labels[c.key]?.trim() || c.label]),
+      ),
+      clear: clear && page.allTicked,
+      references: copies ? 'copies' : 'links',
+      worldTargets,
+      ...(replace && canKeep && { existing: 'replace' }),
+      // A module's compendia go in the module's own folder.
+      ...(asModule && modulePacks
+        ? {
+            module: true,
+            run: (r: ExportRequest, io: ExportIo) =>
+              runModuleExport({ ...r, origin, moduleId, moduleVersion }, io),
+          }
+        : { folderName }),
+    });
   }
 </script>
 
@@ -251,7 +264,7 @@
     {#if loadError}
       <p class="export-error">{loadError}</p>
     {:else}
-      <fieldset class="export-types" disabled={running || !!outcome}>
+      <fieldset class="export-types" disabled={running || !!outcome || !!asks}>
         <legend>Which compendium each kind goes to</legend>
         {#if client && !asModule}
           <div class="export-type-row">
@@ -344,6 +357,20 @@
             {#if modProblem}<p class="export-error">{modProblem}</p>{/if}
           {/if}
         {/if}
+        {#if canKeep}
+          <label class="export-clear">
+            <input
+              type="checkbox"
+              data-action="replace-everything"
+              bind:checked={replace}
+            />
+            Replace everything
+            <span class="export-muted"
+              >Otherwise what was edited in Foundry stays, and the rest becomes
+              what the file has.</span
+            >
+          </label>
+        {/if}
         <label class="export-clear">
           <input
             type="checkbox"
@@ -354,11 +381,43 @@
           Empty each compendium first
           <span class="export-muted"
             >{page.allTicked
-              ? 'Otherwise documents from an earlier export are replaced in place and anything else in the compendium stays.'
+              ? 'Everything in it goes, also what you added there yourself. Otherwise that stays.'
               : 'Only when the whole book is ticked, or the rest would be lost.'}</span
           >
         </label>
+        {#if looking}
+          <p class="export-muted" role="status">
+            Looking for edits made in Foundry…
+          </p>
+        {:else if lookProblem}
+          <p class="export-warning" role="status">
+            Couldn't look for edits made in Foundry: {lookProblem} Any there are will
+            be lost.
+          </p>
+        {:else if lost?.edits || lost?.untold.length}
+          <p class="export-warning" role="status">
+            {#if lost.edits}
+              {formatNumber(lost.edits)}
+              {plural(lost.edits, 'edit')} made in Foundry will be lost.
+            {/if}
+            {#if lost.untold.length}
+              It can't tell what was edited in {listNames(
+                lost.untold.map((name) => ({ name })),
+              )}: any edits there will be lost too.
+            {/if}
+          </p>
+        {/if}
       </fieldset>
+    {/if}
+    {#if asks}
+      <ReplaceQuestion
+        {asks}
+        disabled={running || page.sending !== null || page.busy}
+        onanswer={(how) => void sending.answer(how)}
+        oncancel={() => sending.dropQuestion()}
+      />
+    {:else if !outcome && !asModule && !clear}
+      <OverwritesNote rows={sending.overwrites} />
     {/if}
 
     <!-- ── Progress ──────────────────────────────────────────────── -->
@@ -372,7 +431,7 @@
         <progress max="100" value={percent}></progress>
       </div>
     {/if}
-    {#if runError}<p class="export-error">{runError}</p>{/if}
+    {#if sending.error}<p class="export-error">{sending.error}</p>{/if}
 
     <!-- ── Result ────────────────────────────────────────────────── -->
     {#if outcome}
@@ -386,6 +445,8 @@
             : '.'}
         </p>
       {/if}
+      {#if sending.leftNote}<p>{sending.leftNote}</p>{/if}
+      <KeptEntries {outcome} {file} />
       {#each outcome.packs as p (p.key)}
         <section class="export-result">
           <h3>

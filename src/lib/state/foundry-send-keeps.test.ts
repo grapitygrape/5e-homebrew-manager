@@ -1,9 +1,12 @@
 /**
- * What a send must never write over: an edit made in Foundry. Two ways in, both
- * through the fake world: `sendTicked` (lib/foundry-send.ts), and a plain Send
- * from the editor's tab, whose own idea of what the world has can be wrong.
+ * What a send must never write over: an edit made in Foundry. Three ways in, all
+ * through the fake world: `sendTicked` (lib/foundry-send.ts), a plain Send
+ * from the editor's tab, whose own idea of what the world has can be wrong, and
+ * the Send to Foundry page.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { render } from 'svelte/server';
+import { actionTags } from '../__tests__/actions.ts';
 import {
   BRIDGE_FEATURES,
   type BridgeClientInfo,
@@ -11,7 +14,7 @@ import {
 import type { ExportIo, ExportOutcome } from '../foundry-export.ts';
 import type { TickedSend } from '../foundry-send.ts';
 import type { Obj } from '../util.ts';
-import { disk, readableWorld, resetDisk } from './fake-world.ts';
+import { catalog, disk, readableWorld, resetDisk } from './fake-world.ts';
 
 const open = vi.hoisted(() => ({
   io: null as unknown as ExportIo,
@@ -67,6 +70,9 @@ vi.mock('#lib/api/index.ts', async (original) => {
 });
 
 const { SendPage } = await import('./send-page.svelte.ts');
+const { BookSend } = await import('./book-send.svelte.ts');
+const { default: SendProblems } =
+  await import('../components/foundry-send/SendProblems.svelte');
 const { AgentPick } = await import('./agent-pick.svelte.ts');
 const { FoundryTab } = await import('./foundry-tab.svelte.ts');
 const { sendBook, sendTicked } = await import('../foundry-send.ts');
@@ -192,18 +198,24 @@ const send = (
     w.io,
   );
 
-describe('a plain Send from the editor', () => {
-  /** The tab over the page, as one window has them. */
-  async function appOf() {
-    const pick = new AgentPick({
+const newPage = () =>
+  new SendPage(
+    'f',
+    {},
+    new AgentPick({
       agent: async () => null,
       setAgent: async () => undefined,
       options: async () => [],
       ask: async () => ({ text: '', stopReason: 'end_turn' }),
       stop: async () => undefined,
       end: async () => undefined,
-    } as never);
-    const page = new SendPage('f', {}, pick);
+    } as never),
+  );
+
+describe('a plain Send from the editor', () => {
+  /** The tab over the page, as one window has them. */
+  async function appOf() {
+    const page = newPage();
     const tab = new FoundryTab({ page, saveFirst: async () => '' });
     await page.checkWorld(client);
     await tab.read(1);
@@ -619,9 +631,288 @@ describe('a send of the ticked entries', () => {
   it("writes nothing when what the world has can't be read", async () => {
     await send(['Bloom']);
     edit('Bloom');
-    const { catalog } = await import('./fake-world.ts');
     catalog.packs.mockRejectedValueOnce(new Error('It took too long.'));
     await expect(send(['Bloom'])).rejects.toThrow('It took too long.');
     expect(texts('Bloom')).toEqual([EDIT]);
+  });
+});
+
+describe('the editor opens at the entry an address names', () => {
+  const tabAt = (row: string) => {
+    const tab = new FoundryTab({ page: newPage(), saveFirst: async () => '' });
+    tab.openAt(row);
+    return tab;
+  };
+
+  it('with its Update card, once the file is read, and only once', async () => {
+    await send(['Soot Deck']);
+    const [key, deck] = [...w.docs].find(([k]) => k.startsWith('world.deck/'))!;
+    w.docs.set(key, { ...deck, description: EDIT });
+    const tab = tabAt(idOf('Soot Deck'));
+    expect(tab.open).toBeNull();
+    tab.follow({
+      prop: 'spell',
+      entity: inFile('spell', 'Spark'),
+      dirty: false,
+    });
+    await tab.page!.checkWorld(client);
+    await tab.read(1);
+    expect([tab.open, tab.row?.name]).toEqual(['update', 'Soot Deck']);
+    await vi.waitFor(() => expect(tab.comparison?.differences).toHaveLength(1));
+    tab.open = null;
+    await tab.read(2);
+    expect([tab.open, tab.row?.name]).toEqual([null, 'Spark']);
+  });
+
+  it("says so when that entry isn't in the file any more", async () => {
+    const tab = tabAt('spell|gone');
+    await tab.read(1);
+    expect([tab.open, tab.problem]).toEqual([
+      null,
+      "This entry isn't in the saved file any more.",
+    ]);
+  });
+});
+
+describe('Send to Foundry, the page', () => {
+  /** The page at Send with these ticked, and its Send button. */
+  async function pageOf(names: string[]) {
+    const page = newPage();
+    await page.open();
+    page.tickAll(false);
+    page.tick(names.map(idOf), true);
+    await page.checkWorld(open.clients[0] as BridgeClientInfo);
+    return { page, sending: new BookSend(page) };
+  }
+  type Sending = InstanceType<typeof BookSend>;
+  const press = (sending: Sending, options = {}) =>
+    sending.send(open.clients[0] as BridgeClientInfo, options);
+  const names = (sending: Sending) =>
+    sending.asks?.documents.map((d) => d.entry ?? d.name);
+
+  it("a send keeps an edit made in Foundry and brings the file's change", async () => {
+    await send(['Bloom', 'Spark']);
+    edit('Bloom');
+    reachTo('Bloom', 60);
+    const { sending } = await pageOf(['Bloom', 'Spark']);
+    expect(await press(sending)).toBe(true);
+    expect([texts('Bloom'), reach('Bloom')]).toEqual([[EDIT], '60']);
+    expect([sending.error, sending.asks, sending.sentTo]).toEqual([
+      '',
+      null,
+      'Greyhollow',
+    ]);
+  });
+
+  it("changed in both keeps Foundry's and is listed with a link", async () => {
+    await send(['Bloom', 'Spark']);
+    edit('Bloom');
+    inFile('spell', 'Bloom').entries = ['It grows fast.'];
+    edit('Spark');
+    const { page, sending } = await pageOf(['Bloom', 'Spark']);
+    await press(sending);
+    expect([texts('Bloom'), texts('Spark')]).toEqual([[EDIT], [EDIT]]);
+    const { body } = render(SendProblems, {
+      props: {
+        outcome: sending.outcome!,
+        one: 'entry',
+        many: 'entries',
+        file: page.file,
+      },
+    });
+    const links = actionTags(body, 'open-changed');
+    // Spark was changed in Foundry alone.
+    expect(links).toHaveLength(1);
+    const { searchParams, pathname } = new URL(
+      /href="([^"]+)"/.exec(links[0])![1].replaceAll('&amp;', '&'),
+      'http://app',
+    );
+    expect([
+      pathname,
+      searchParams.get('file'),
+      searchParams.get('at'),
+    ]).toEqual(['/parser', 'f', idOf('Bloom')]);
+  });
+
+  describe('with entries that were sent before the app kept copies', () => {
+    beforeEach(async () => {
+      await send(['Bloom', 'Waxy']);
+      forget();
+      edit('Bloom');
+      edit('Waxy');
+    });
+
+    it('asks once for entries without a copy, and Leave them writes none of them', async () => {
+      const { sending } = await pageOf(['Bloom', 'Waxy', 'Spark']);
+      const before = contents();
+      expect(await press(sending)).toBe(false);
+      expect(names(sending)?.sort()).toEqual(['Bloom', 'Waxy']);
+      expect([contents(), sending.outcome]).toEqual([before, null]);
+      expect(await sending.answer('leave')).toBe(true);
+      expect([texts('Bloom'), texts('Waxy')]).toEqual([[EDIT], [EDIT]]);
+      expect(w.named('Spark')).toHaveLength(1);
+      expect(sending.asks).toBeNull();
+    });
+
+    it('Replace these writes them, with the options Send was pressed with', async () => {
+      const { sending } = await pageOf(['Bloom', 'Waxy']);
+      await press(sending, { folderName: 'Mine' });
+      const opened = vi.spyOn(w.io, 'openPack');
+      expect(await sending.answer('replace')).toBe(true);
+      expect(texts('Bloom')[0]).toContain('It grows.');
+      expect(texts('Waxy')[0]).toContain('You are waxy.');
+      expect(JSON.stringify(opened.mock.calls[0])).toContain('Mine');
+    });
+
+    it('drops the question when it is about other entries, or the book went since', async () => {
+      const { page, sending } = await pageOf(['Bloom']);
+      await press(sending);
+      page.tick([idOf('Waxy')], true);
+      expect(sending.asks).toBeNull();
+      expect(await sending.answer('replace')).toBe(false);
+      await press(sending);
+      expect(names(sending)?.sort()).toEqual(['Bloom', 'Waxy']);
+      await page.writing(client, '', async () => undefined);
+      expect(sending.asks).toBeNull();
+      expect([texts('Bloom'), texts('Waxy')]).toEqual([[EDIT], [EDIT]]);
+    });
+  });
+
+  it("Replace everything writes the file's version", async () => {
+    await send(['Bloom', 'Spark', 'Chandler']);
+    edit('Bloom');
+    inFile('spell', 'Spark').entries = ['It is hotter.'];
+    edit('Spark');
+    w.edit(
+      String(journal().name),
+      (d) => void ((d.pages as Obj[])[0].name = 'Tricks of the trade'),
+    );
+    const { sending } = await pageOf(['Bloom', 'Spark', 'Chandler']);
+    await sending.look(client);
+    // Each spell's text, and the name of the page of spells that goes along.
+    expect([sending.lost, sending.lookProblem]).toEqual([
+      { edits: 3, untold: [] },
+      '',
+    ]);
+    await press(sending, { existing: 'replace' });
+    expect(texts('Bloom')[0]).toContain('It grows.');
+    expect(texts('Spark')[0]).toContain('It is hotter.');
+    expect(pages()).not.toContain('Tricks of the trade');
+  });
+
+  it('counts the edits to what left the file only when the compendium is emptied', async () => {
+    await send(['Bloom', 'Chandler']);
+    edit('Glow');
+    edit('Bloom');
+    w.file.brew.classFeature = (w.file.brew.classFeature as Obj[]).filter(
+      (f) => f.name !== 'Glow',
+    );
+    (inFile('class', 'Chandler').classFeatures as string[]).pop();
+    const { sending } = await pageOf(['Bloom', 'Chandler']);
+    await sending.look(client);
+    expect(sending.lost).toEqual({ edits: 1, untold: [] });
+    await sending.look(client, { emptied: true });
+    expect(sending.lost).toEqual({ edits: 2, untold: [] });
+  });
+
+  it("names the entries whose edits it can't tell", async () => {
+    await send(['Bloom', 'Spark']);
+    forget();
+    edit('Bloom');
+    const { sending } = await pageOf(['Bloom', 'Spark', 'Waxy']);
+    await sending.look(client);
+    expect(sending.lost).toEqual({ edits: 0, untold: ['Bloom'] });
+  });
+
+  it('says why it could not look for edits, and an answer that comes late is dropped', async () => {
+    await send(['Bloom']);
+    edit('Bloom');
+    const { sending } = await pageOf(['Bloom']);
+    catalog.packs.mockRejectedValueOnce(new Error('It took too long.'));
+    await sending.look(client);
+    expect([sending.lost, sending.lookProblem]).toEqual([
+      null,
+      'It took too long.',
+    ]);
+    const looking = sending.look(client);
+    sending.dropLook();
+    await looking;
+    expect([sending.lost, sending.looking]).toEqual([null, false]);
+  });
+
+  it("an entry that isn't there yet is sent whole", async () => {
+    await send(['Bloom']);
+    edit('Bloom');
+    const { sending } = await pageOf(['Bloom', 'Soot Deck']);
+    await press(sending);
+    expect([inPack('world.deck').length, inPack('world.card').length]).toEqual([
+      1, 1,
+    ]);
+    expect(texts('Bloom')).toEqual([EDIT]);
+  });
+
+  describe('with an older bridge', () => {
+    beforeEach(() => {
+      open.clients = [
+        {
+          ...client,
+          features: client.features!.filter(
+            (f) => f !== BRIDGE_FEATURES.packRead,
+          ),
+        },
+      ];
+    });
+
+    it('an older bridge replaces, and says so before', async () => {
+      await send(['Bloom', 'Chandler']);
+      edit('Bloom');
+      const { sending } = await pageOf(['Bloom', 'Chandler', 'Spark']);
+      expect(sending.overwrites.map((r) => r.name).sort()).toEqual([
+        'Bloom',
+        'Chandler',
+      ]);
+      await press(sending);
+      expect(texts('Bloom')[0]).toContain('It grows.');
+      expect([sending.asks, sending.outcome?.failed]).toEqual([null, []]);
+    });
+
+    it('names one with some of it left, and none that is gone', async () => {
+      await send(['Soot Deck', 'Bloom']);
+      w.remove('Bloom');
+      for (const k of w.docs.keys())
+        if (k.startsWith('world.card/')) w.docs.delete(k);
+      const { sending } = await pageOf(['Soot Deck', 'Bloom']);
+      expect(sending.overwrites.map((r) => r.name)).toEqual(['Soot Deck']);
+    });
+
+    it('asks first about what the warning did not name', async () => {
+      await send(['Bloom']);
+      const { sending } = await pageOf(['Bloom', 'Waxy']);
+      // From another computer, since the page looked.
+      await send(['Waxy']);
+      edit('Bloom');
+      edit('Waxy');
+      await press(sending);
+      expect([texts('Bloom'), texts('Waxy')]).toEqual([[EDIT], [EDIT]]);
+      expect(names(sending)?.sort()).toContain('Waxy');
+      await sending.answer('replace');
+      expect(texts('Waxy')[0]).toContain('You are waxy.');
+    });
+  });
+
+  it('a newer bridge gets no warning', async () => {
+    await send(['Bloom']);
+    const { sending } = await pageOf(['Bloom']);
+    expect(sending.overwrites).toEqual([]);
+  });
+
+  it('says what stopped it, with the step', async () => {
+    const { sending } = await pageOf(['Bloom']);
+    w.hooks.before = () => {
+      throw new Error('Foundry closed.');
+    };
+    expect(await press(sending)).toBe(false);
+    expect(sending.error).toContain('Foundry closed.');
+    expect(sending.working).toBe(false);
   });
 });

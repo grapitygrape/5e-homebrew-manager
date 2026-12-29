@@ -50,12 +50,14 @@
     foundryIcons,
     type FoundryIcons,
   } from '#lib/state/foundry-icons.svelte.ts';
+  import { objectAt } from '#lib/engine/foundry/send-rows.ts';
   import { FoundryTab } from '#lib/state/foundry-tab.svelte.ts';
   import { sendPageFor } from '#lib/state/send-page.svelte.ts';
 
   let {
     ctl,
     tab: picked = $bindable('preview'),
+    at = '',
     fillsWindow = false,
     oncollapse,
     devTools,
@@ -63,6 +65,8 @@
   }: {
     ctl: ParserController;
     tab?: 'nav' | 'preview' | 'validate' | 'foundry';
+    /** An entry of Send to Foundry, by its row's id, to go to and open Update of; read once. */
+    at?: string;
     fillsWindow?: boolean;
     oncollapse?: () => void;
     /** Show dev-only parts; defaults to the unreleased flag, tests set it. */
@@ -80,16 +84,31 @@
   const showsFoundry = $derived(
     !ctl.isEntry && foundryEnabled.on && unreleased.shows('send'),
   );
+  // Read once: a new source that gets its file isn't about it.
+  let toOpen = untrack(() => at);
+  let toShow = toOpen;
   // Made when the tab is first drawn, and again when a new source gets its file.
   const foundryTab = $derived.by(() => {
     const file = ctl.fileParam;
-    return untrack(
-      () =>
-        new FoundryTab({
-          page: file ? sendPageFor(file) : null,
-          saveFirst: ctl.saveFirst,
-        }),
-    );
+    return untrack(() => {
+      const made = new FoundryTab({
+        page: file ? sendPageFor(file) : null,
+        saveFirst: ctl.saveFirst,
+      });
+      if (toOpen) made.openAt(toOpen);
+      toOpen = '';
+      return made;
+    });
+  });
+  // The editor goes there too, once it and the tab have both read the file.
+  $effect(() => {
+    if (!toShow || !showsFoundry) return;
+    const rows = foundryTab.page?.rows;
+    const nodes = ctl.parsed?.nodes;
+    if (!rows?.length || !nodes) return;
+    const node = objectAt(rows, toShow, nodes);
+    toShow = '';
+    if (node) untrack(() => ctl.navigateTo(node));
   });
 
   // A bare entry has no separate Preview tab: its first tab is the preview.

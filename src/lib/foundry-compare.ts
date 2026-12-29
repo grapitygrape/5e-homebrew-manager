@@ -156,6 +156,10 @@ export interface LookedRows {
   groups: DocGroup[];
   /** Of all of them, by id. */
   differences: Map<string, Difference>;
+  /** What each group's comparison came to. */
+  compared: Map<DocGroup, ReturnType<typeof compareDocs>>;
+  /** What only Foundry has, by id; writing over a document takes it out. */
+  added: Map<string, Added>;
   /** The entries of the build, by row id. */
   rows: Map<string, SendRow>;
   /** The documents an update lost; `row`: whose undo has it, when that's another entry's. */
@@ -312,7 +316,7 @@ export async function findLost(
 }
 
 /** What the app has of a file: its entries, what was accepted and saved for them, and what went to the world. */
-async function readApp(
+export async function readApp(
   { file, world }: Omit<EntryTarget, 'row'>,
   io: ExportIo,
 ): Promise<Omit<Readings, 'present'>> {
@@ -695,6 +699,7 @@ export async function lookRows(
   const compared = new Map<DocGroup, ReturnType<typeof compareDocs>>();
   const files: LookedRows['files'] = {};
   const differences = new Map<string, Difference>();
+  const added = new Map<string, Added>();
   for (const g of could) {
     await giveWay();
     const got = compareDocs(
@@ -704,6 +709,7 @@ export async function lookRows(
     compared.set(g, { ...got, differences: its });
     for (const [key, one] of Object.entries(got.files)) files[key] ??= one;
     for (const d of its) if (!differences.has(d.id)) differences.set(d.id, d);
+    for (const a of got.added) if (!lost[a.doc]) added.set(a.id, a);
   }
 
   const lists = could.filter(
@@ -763,6 +769,8 @@ export async function lookRows(
     problems,
     groups: could,
     differences,
+    compared,
+    added,
     rows: byRow,
     lost,
     docs,

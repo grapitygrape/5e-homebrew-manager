@@ -20,13 +20,14 @@
 import { isObj, type Obj } from '../../util.ts';
 import {
   compareDoc,
+  partIds,
   takeUnits,
   type Added,
   type Difference,
   type PartPath,
   type Versions,
 } from './doc-merge.ts';
-import { partKey, partsIn, STEP_KINDS } from './doc-parts.ts';
+import { isGear, partKey, partsIn, STEP_KINDS } from './doc-parts.ts';
 
 /** One document of an entry; `versions` as `packRead` gives them. */
 export interface EntryDoc {
@@ -89,6 +90,27 @@ function movedIn(before: Obj, after: Obj): [string, string][] {
 export const pathOf = (docId: unknown, part: PartPath): string =>
   [String(docId), ...part.map(partKey)].join('|');
 
+const textOf = (doc: Obj): string =>
+  JSON.stringify(doc, (key, value: unknown) =>
+    key === '_stats' ? undefined : value,
+  );
+
+/**
+ * Whether the file and Foundry both have a document just as it last went, so
+ * `compareDoc` would list nothing: most of a book that's sent again. Listed also
+ * when nobody touched them since: a part Foundry has that wasn't sent, and a
+ * creature's gear that is another in its compendium now.
+ */
+function isAsSent({ sent, stored, file, foundry }: Versions): boolean {
+  if (!sent || !stored || !file || !foundry) return false;
+  if (textOf(file) !== textOf(sent) || textOf(foundry) !== textOf(stored))
+    return false;
+  if (partsIn(file).some((p) => p.kind === 'items' && isGear(p.data)))
+    return false;
+  const went = partIds([sent]);
+  return [...partIds([foundry])].every((id) => went.has(id));
+}
+
 /** A part paired by what it links to can move once that has: rarely twice. */
 const PASSES = 4;
 
@@ -107,7 +129,10 @@ export function compareDocs(docs: Readonly<Record<string, EntryDoc>>): {
         ...d.versions,
         file: file && followParts(file, moved),
       };
-      return { key, was: file, ...compareDoc(key, d.name, versions) };
+      const got = isAsSent(versions)
+        ? { differences: [], added: [], file: versions.file }
+        : compareDoc(key, d.name, versions);
+      return { key, was: file, ...got };
     });
     const now = new Map(
       compared.flatMap(({ was, file }) =>

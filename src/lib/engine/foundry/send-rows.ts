@@ -363,6 +363,15 @@ export function rowAt(rows: SendRow[], prop: string, entity: Obj): SendRow | und
   return owner ? byId(owner.id) : undefined;
 }
 
+/** The object of the file an entry is about, the other way round from `rowAt`: its own, else the first that belongs to it. */
+export function objectAt<T extends { type: string; entity: Obj }>(rows: SendRow[], id: string, objects: readonly T[]): T | undefined {
+  const row = rows.find((r) => r.id === id);
+  if (!row) return undefined;
+  const isIts = ({ type, entity }: T): boolean => rowAt(rows, type, entity)?.id === id;
+  const isNamed = ({ type, entity }: T): boolean => type === row.prop && low(entity.name) === low(row.entity?.name);
+  return objects.find((o) => isNamed(o) && isIts(o)) ?? objects.find(isIts);
+}
+
 /** A build's documents by `docKey`, and which go along with others: those in no row that they link to, and so on. */
 function carried(rows: SendRow[], packs: BuiltPack[]) {
   const inRow = new Set(rows.flatMap((r) => r.docs));

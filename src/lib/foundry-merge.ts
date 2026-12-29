@@ -190,13 +190,20 @@ export function mergeInto(
         ? { ...d, versions: { ...d.versions, file: formed.get(key)! } }
         : d;
     };
+    const isAsCompared = (key: string): boolean =>
+      !formed.has(key) ||
+      JSON.stringify(formed.get(key)) === JSON.stringify(versionsOf(key).file);
     const files: Record<string, Obj | null> = {};
     const differences: Difference[] = [];
     for (const i of new Set(keys.map((key) => owned.get(key)!))) {
       await giveWay();
-      const got = compareDocs(
-        Object.fromEntries(now.groups[i].keys.map((key) => [key, docOf(key)])),
-      );
+      const g = now.groups[i];
+      // Mostly the file's are what was compared: only a new compendium or picture makes another.
+      const got = g.keys.every(isAsCompared)
+        ? now.compared.get(g)!
+        : compareDocs(
+            Object.fromEntries(g.keys.map((key) => [key, docOf(key)])),
+          );
       const isIts = (key: string) => owned.get(key) === i;
       differences.push(...got.differences.filter((d) => isIts(d.doc)));
       for (const [key, one] of Object.entries(got.files))

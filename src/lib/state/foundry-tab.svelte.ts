@@ -200,6 +200,8 @@ export class FoundryTab {
   #acting = $state(false);
   /** Cards opened and closed, so `act` can tell its card was left. */
   #turns = 0;
+  /** The entry `openAt` is to open once the file is read; '' for none. */
+  #toOpen = '';
   /** The entry and world Replace was asked about. */
   #replacing = $state('');
   /** The entry and world a send wrote nothing to, as it found some of the entry there that nothing here knew of. */
@@ -258,6 +260,20 @@ export class FoundryTab {
     this.#say('');
     if (card === 'view') void this.look();
     if (card === 'update') void this.updating.compareOnce();
+  }
+
+  /** Open an entry's Update card, by its row's id, once the file is read: from its link on Send to Foundry. */
+  openAt(row: string): void {
+    this.#toOpen = row;
+  }
+
+  #openAsked(): void {
+    const id = this.#toOpen;
+    if (!id || this.page?.loadError) return;
+    this.#toOpen = '';
+    if (!this.page?.rows.some((r) => r.id === id)) return this.#say(GONE);
+    this.#held = id;
+    this.open = 'update';
   }
 
   get #heldRow(): SendRow | undefined {
@@ -887,6 +903,7 @@ export class FoundryTab {
     if (saved === this.#read) return;
     this.#read = saved;
     await this.#track(this.page.open());
+    this.#openAsked();
   }
 
   /**

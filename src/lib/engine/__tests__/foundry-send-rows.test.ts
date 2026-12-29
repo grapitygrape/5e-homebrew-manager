@@ -4,7 +4,7 @@
  * of document that names no entry of its own. Built with the real exporter.
  */
 import { describe, expect, it } from 'vitest';
-import { docKey, goingDocuments, missingLinks, rowAt, sendRows, versionHash, type SendRow } from '../foundry/send-rows.ts';
+import { docKey, goingDocuments, missingLinks, objectAt, rowAt, sendRows, versionHash, type SendRow } from '../foundry/send-rows.ts';
 import { brewFamilies } from '../intake/families.ts';
 import { emptyOverlay, type IntakeOverlay } from '../intake/overlay.ts';
 import type { Obj } from '../../util.ts';
@@ -192,6 +192,26 @@ describe('the row that holds an object of the file', () => {
     // A rolled table with no row isn't one of those nobody rolls on.
     const brew = { ...copy(), table: [{ name: 'Candle Prices', source: S, colLabels: ['Candle'], rows: [['Tallow']] }] };
     expect(at('table', first('table'), rowsOf(brew))).toBeUndefined();
+  });
+});
+
+describe("a row's object in the file", () => {
+  const rows = rowsOf(BREW);
+  const objects = Object.entries(BREW).flatMap(([type, of]) => (Array.isArray(of) ? (of as Obj[]).map((entity) => ({ type, entity })) : []));
+  const of = (name: string) => objectAt(rows, named(rows, name).id, objects);
+
+  it('is its own, not a feature that comes before it, else the first that belongs to it', () => {
+    const last = [...objects].sort((a, b) => Number(a.type === 'class') - Number(b.type === 'class'));
+    expect(objectAt(rows, named(rows, 'Chandler').id, last)).toMatchObject({ type: 'class', entity: { name: 'Chandler' } });
+    expect(of('Grave Bloom')).toMatchObject({ type: 'spell', entity: { name: 'Grave Bloom' } });
+    expect(of('Conditions')?.type).toBe('condition');
+    expect(objectAt(rows, 'spell|gone', objects)).toBeUndefined();
+  });
+
+  it('is found for every row, but for one made of a part of another', () => {
+    const none = rows.filter((r) => !objectAt(rows, r.id, objects)).map((r) => r.name);
+    // A version of a creature, and a table in the book's text.
+    expect(none).toEqual(['Candle Wight (Snuffed)', 'Road Weather']);
   });
 });
 

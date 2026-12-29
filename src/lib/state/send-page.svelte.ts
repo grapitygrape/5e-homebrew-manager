@@ -77,12 +77,13 @@ import {
   type ReviewItem,
   type StagedDecision,
 } from '#lib/engine/intake/index.ts';
-import { emptySendLog, inWorld, lastWorld, type InWorld, type Present, type SendLog, type SentLine, type WorldLog } from '#lib/engine/foundry/send-log.ts';
+import { emptySendLog, inWorld, isGone, lastWorld, type InWorld, type Present, type SendLog, type SentLine, type WorldLog } from '#lib/engine/foundry/send-log.ts';
 import { leftOutOf } from '#lib/engine/foundry/left-out.ts';
 import { applyEdits, type SavedEdit } from '#lib/engine/foundry/saved-edits.ts';
 import { isEditOf, SEND_GROUPS, versionHash, type SendGroup, type SendRow } from '#lib/engine/foundry/send-rows.ts';
 import type { BridgeClientInfo, WantedCopy } from '#lib/engine/foundry/types.ts';
 import type { ExportOutcome } from '#lib/foundry-export.ts';
+import { editsLost, type LostEdits } from '#lib/foundry-keep.ts';
 import type { ExportedPack } from '#lib/engine/json-renderer/foundry/index.ts';
 import { compendiaFor, copyNeedsBuild, linksLeftOut, readPresent, readSendBook, sendTicked, wantedCopy, type SendBook, type TickedSend } from '#lib/foundry-send.ts';
 import { sendTarget, type SendProvider } from '#lib/intake-send.ts';
@@ -189,6 +190,8 @@ export interface SendPageIo {
   /** What a world has now. */
   present: (clientId: string, logged?: WorldLog) => Promise<Present>;
   send: (req: TickedSend) => Promise<ExportOutcome>;
+  /** What writing over what's there would lose. */
+  lost: typeof editsLost;
 }
 
 /** What a send leaves to its caller; the page knows the rest. */
@@ -207,6 +210,7 @@ const appIo: SendPageIo = {
   saveTicked,
   present: readPresent,
   send: (req) => sendTicked(req),
+  lost: editsLost,
 };
 
 export class SendPage {
@@ -581,6 +585,19 @@ export class SendPage {
 
   inWorld(row: SendRow): InWorld {
     return inWorld(row, this.#versions.get(row.id) ?? '', this.#worldLog?.rows[row.id], this.#present);
+  }
+
+  /** The world has it, or some of it: one that's removed can have a part left. */
+  isThere(row: SendRow): boolean {
+    const { is } = this.inWorld(row);
+    if (is !== 'removed') return is !== 'not-sent';
+    const line = this.lineOf(row);
+    return !line || !this.#present || !isGone(line, this.#present);
+  }
+
+  /** What sending the ticked entries over what's in a world would lose. `emptied`: with its compendia emptied first. */
+  editsLost(to: BridgeClientInfo, { emptied, onProgress }: { emptied?: boolean; onProgress?: (done: number, total: number) => void } = {}): Promise<LostEdits> {
+    return this.#io.lost({ ...this.#target(to), rows: this.allTicked ? 'all' : this.#tickedIds, emptied }, { onProgress });
   }
 
   /** Read what the world has: when the page opens, when another is chosen, after a send. It never blocks. */
@@ -1008,15 +1025,17 @@ export class SendPage {
     return this.#send(to, options, row.id);
   }
 
+  #target(to: BridgeClientInfo): Pick<TickedSend, 'file' | 'clientId' | 'world'> {
+    return { file: this.file, clientId: to.clientId, world: { key: worldKey(to), name: to.world } };
+  }
+
   #send(to: BridgeClientInfo, options: SendOptions, only?: string): Promise<ExportOutcome> {
     return this.writing(to, only ?? '', () =>
       this.#io.send({
         clear: false,
         ...options,
-        file: this.file,
-        clientId: to.clientId,
+        ...this.#target(to),
         ticked: only !== undefined ? new Set([only]) : this.allTicked ? 'all' : this.#tickedIds,
-        world: { key: worldKey(to), name: to.world },
         // A module holds the book; what a GM does by hand is this world's.
         ...(!options.module && { manualSteps: this.manual }),
       }),

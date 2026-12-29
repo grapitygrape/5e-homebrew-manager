@@ -17,7 +17,8 @@
     and the Validate tab: Fix issues, the homebrew repo's CI rules +
     collisions for the whole document (POST /api/lint with the editor text),
     every object's schema and link issues, and where to submit the file. And
-    the Foundry tab: the entry under the cursor, to prepare and send.
+    the Foundry tab: the entry under the cursor, to prepare and send. With
+    ?at=<entry> the page opens there, on that entry's Update card.
   - CompactOutline: every object's name, small, left of the editor; shown
     only when the Parser is wider than 1100px.
 -->
@@ -45,8 +46,13 @@
       replaceState(`/parser?file=${encodeURIComponent(file)}`, {}),
   });
 
+  /** An entry a send left to the creator, from its link on Send to Foundry. */
+  const at = page.url.searchParams.get('at') ?? '';
+
   // Here so the header's scan and lint can open Validate.
-  let tab = $state<'nav' | 'preview' | 'validate' | 'foundry'>('preview');
+  let tab = $state<'nav' | 'preview' | 'validate' | 'foundry'>(
+    at ? 'foundry' : 'preview',
+  );
   function validate(): void {
     tab = 'validate';
     ctl.revalidate();
@@ -121,6 +127,7 @@
     <OutlinePane
       {ctl}
       bind:tab
+      {at}
       fillsWindow={expanded}
       oncollapse={collapse}
     />
