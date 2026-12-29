@@ -208,7 +208,8 @@ export function gateForPlan(ctx: IntakeContext, state: IntakeState, gapsOnly = f
   return gateAll(ctx, {
     redo: ids((r) => r.redo !== undefined),
     // A failed answer is asked again even when only gaps are asked for, and stays in the plan until the next one comes.
-    retry: ids((r) => !!r.problems),
+    // One the creator rejected keeps its problems, but is settled.
+    retry: ids((r) => !!r.problems && (r.status === 'invalid' || r.status === 'sent')),
     held: ids(mayHoldSomething),
     ...(gapsOnly ? {} : { all: new Set(ctx.families.map((f) => f.id)) }),
   });

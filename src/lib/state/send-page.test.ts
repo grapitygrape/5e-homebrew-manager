@@ -138,7 +138,7 @@ vi.mock('#lib/api/intake.ts', () => ({
 
 const { SendPage, runText } = await import('./send-page.svelte.ts');
 const { AgentPick } = await import('./agent-pick.svelte.ts');
-const { applyIntakeOverlay, dropCall, emptyIntakeState, emptyOverlay } = await import('#lib/engine/intake/index.ts');
+const { applyIntakeOverlay, decide, dropCall, emptyIntakeState, emptyOverlay } = await import('#lib/engine/intake/index.ts');
 const { getIntakeFiles } = await import('#lib/api/index.ts');
 const { readIntakeContext } = await import('#lib/intake-run.ts');
 const { planIntakeRun, previewApplyToFile, startOver } = await import('#lib/intake-run.ts');
@@ -1482,6 +1482,33 @@ describe.each(GOES_ALONG)('the own record of a $what', (entry) => {
     expect(page.todo).toEqual([]);
   });
 
+  it('causes no request by itself when its failed answer was rejected, and still goes along with a part', async () => {
+    await prepared(KEEP);
+    const id = Object.entries((disk.state as IntakeState).records).find(([, r]) => r.key.prop === prop)![0];
+    Object.assign((disk.state as IntakeState).records[id], { status: 'invalid', problems: 'no quote', retried: true });
+    disk.state = decide(disk.state as IntakeState, id, 'rejected', 't9');
+    edit(prop, (r) => ({ ...r, ...own }));
+    const page = await reopened();
+    expect([page.prepared(page.rows[0]), page.todo]).toEqual(['text-only', []]);
+    await page.prepareOnly(page.rows[0]);
+    expect(requests()).toEqual([]);
+    edit(partOf, editPart);
+    const later = await reopened();
+    await later.prepareOnly(later.rows[0]);
+    expect(requests()).toEqual([`${name}+${part}`]);
+  });
+
+  it('is asked again after a failed answer, also when that request is planned again', async () => {
+    await prepared(KEEP);
+    const at = () => Object.values((disk.state as IntakeState).records).find((r) => r.key.prop === prop)!;
+    Object.assign(at(), { status: 'invalid', problems: 'no quote', retried: true });
+    for (const _ of [1, 2]) {
+      await planIntakeRun('Tallow.json', { gapsOnly: true });
+      expect(at().status).toBe('sent');
+      expect(disk.prompts[at().call!]).toContain('picked because: your last answer failed the checks');
+    }
+  });
+
   it('reads as changed, not new, when a request is left out and an earlier answer is in use', async () => {
     await prepared(HOLDS);
     edit(prop, (r) => ({ ...r, ...own }));
@@ -1585,6 +1612,17 @@ describe('the spells a subclass gives', () => {
 
   it('are not asked about while no feature names one', async () => {
     await twoFeatures(KEEP);
+    edit('subclassFeature', (r) => ({ ...r, entries: ['You can read by candlelight, and by moonlight.'] }));
+    const page = await reopened();
+    await page.prepareOnly(page.rows[0]);
+    expect(requests().join().split(/[+,]/).sort()).toEqual(['Candle Lore', entry.part]);
+  });
+
+  it('are not asked about after a rejected failed answer either, while no feature names one', async () => {
+    await twoFeatures(KEEP);
+    const id = Object.entries((disk.state as IntakeState).records).find(([, r]) => r === own())![0];
+    Object.assign(own(), { status: 'invalid', problems: 'no quote', retried: true });
+    disk.state = decide(disk.state as IntakeState, id, 'rejected', 't9');
     edit('subclassFeature', (r) => ({ ...r, entries: ['You can read by candlelight, and by moonlight.'] }));
     const page = await reopened();
     await page.prepareOnly(page.rows[0]);
