@@ -72,6 +72,7 @@ vi.mock('#lib/api/index.ts', async (original) => {
   };
 });
 
+const { updateEntry } = await import('../foundry-update.ts');
 const { FoundryTab } = await import('./foundry-tab.svelte.ts');
 const { SendPage } = await import('./send-page.svelte.ts');
 
@@ -250,20 +251,22 @@ async function opened() {
   return tab;
 }
 type Tab = Awaited<ReturnType<typeof opened>>;
-/** All of it, whatever is there. */
-async function send() {
+/** All of it, whatever is there. `says`: why it stops. */
+async function send(says = '') {
   const tab = await opened();
   tab.open = 'send';
   await tab.send([], { replace: true });
   await settle();
-  expect(tab.sendError).toBe('');
+  expect(tab.sendError).toContain(says);
+  if (!says) expect(tab.sendError).toBe('');
 }
-async function update() {
+async function update(says = '') {
   const tab = await opened();
   expect(tab.updating.canUpdate).toBe(true);
   await tab.updating.update();
   await settle();
-  expect(tab.updating.result?.error).toBe('');
+  expect(tab.updating.result?.error).toContain(says);
+  if (!says) expect(tab.updating.result?.error).toBe('');
 }
 const updateLine = (tab: Tab) => tab.cards.find((c) => c.id === 'update')!.line;
 const system = () => w.named(key.name)[0].system as Obj;
@@ -340,21 +343,10 @@ describe('an entry sent with what was prepared, once the answer to its new text 
 describe('an entry sent as text, then prepared, of which not all was noted', () => {
   const burns = (start: string) =>
     `${start} A creature makes a DC 13 Dexterity saving throw, taking {@damage 2d6} fire damage on a failed save.`;
-  const refused = () => void w.refuse.add('Snuff');
-  it.each([
-    { what: 'a send Foundry took part of', go: send, fails: refused },
-    { what: 'an update Foundry took part of', go: update, fails: refused },
-    {
-      what: "an update whose copies couldn't be saved",
-      go: update,
-      fails: () => void (disk.noCopies = true),
-    },
-  ])('$what: only the mark on its line is new', async ({ go, fails }) => {
+  /** Sent as text, then prepared; the line it has. */
+  const ready = async () => {
     writeClass(burns('Wax drips.'));
     await send();
-    const before = structuredClone(line());
-    expect(before.prepared).toBe(false);
-
     prepared({
       system: { uses: { max: '3' } },
       activities: [
@@ -364,16 +356,58 @@ describe('an entry sent as text, then prepared, of which not all was noted', () 
         },
       ],
     });
-    fails();
-    await go();
+    expect(line().prepared).toBe(false);
+    return structuredClone(line());
+  };
+  const refused = () => void w.refuse.add('Snuff');
+  /** Foundry goes away once it has written, before it says so. */
+  const lost = () =>
+    void (w.hooks.written = () => void (w.state.closed = true));
+  const AWAY = 'Foundry went away.';
+  it.each([
+    { what: 'a send Foundry took part of', go: send, fails: refused },
+    { what: 'an update Foundry took part of', go: update, fails: refused },
+    {
+      what: "an update whose copies couldn't be saved",
+      go: update,
+      fails: () => void (disk.noCopies = true),
+    },
+    { what: 'a send without an answer', go: send, fails: lost, says: AWAY },
+    { what: 'an update without one', go: update, fails: lost, says: AWAY },
+  ])('$what: only the mark on its line is new', async (c) => {
+    const before = await ready();
+    c.fails();
+    await c.go(c.says);
     w.refuse.clear();
     disk.noCopies = false;
+    w.hooks.written = () => undefined;
+    w.state.closed = false;
     expect(w.named('Hot Wax')[0].system).toMatchObject({ uses: { max: '3' } });
     expect(line()).toStrictEqual({ ...before, prepared: true });
 
     writeClass(burns('Hot wax drips.'));
     answered('invalid');
     await isHeld();
+  });
+
+  it.each([
+    { what: 'a send', go: send },
+    { what: 'an update', go: update },
+  ])("$what writes nothing when that can't be noted", async ({ go }) => {
+    const before = await ready();
+    const docs = structuredClone([...w.docs]);
+    disk.noLog = true;
+    await go('The disk is full.');
+    expect([...w.docs]).toEqual(docs);
+    expect(line()).toStrictEqual(before);
+  });
+
+  it('an update that leaves everything as it is adds no mark', async () => {
+    await ready();
+    const { comparison } = (await opened()).updating;
+    const none = comparison!.differences.map((d) => [d.id, 'foundry']);
+    await updateEntry(comparison!, Object.fromEntries(none));
+    expect(line().prepared).toBe(false);
   });
 });
 

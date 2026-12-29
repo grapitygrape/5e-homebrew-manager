@@ -93,7 +93,7 @@ describe('sending the ticked entries', () => {
     expect(lines()[idOf('Spark')]).toEqual(old);
   });
 
-  describe('of an entry with something prepared, when part of it is refused', () => {
+  describe('of an entry with something prepared since', () => {
     const feature = (name: string, level: number): Obj => ({ name, source: S, className: 'Chandler', classSource: S, level, entries: ['You drip wax.'] });
     const features = [feature('Hot Wax', 1), feature('Snuff', 2)];
     const chandler: Obj = {
@@ -101,43 +101,76 @@ describe('sending the ticked entries', () => {
       classFeatures: features.map((f) => `${String(f.name)}|Chandler|${S}|${String(f.level)}`),
     };
     const brew = (): Obj => structuredClone({ ...book(), class: [chandler], classFeature: features });
-    const row = sendBook(brew(), []).rows.find((r) => r.name === 'Chandler')!;
+    const { rows } = sendBook(brew(), []);
+    const row = rows.find((r) => r.name === 'Chandler')!;
+    const echoes = rows.filter((r) => r.name === 'Echo');
     const drip = row.records.find((id) => id.includes('hot wax'))!;
-    const overlay = { ...emptyOverlay(), records: { [drip]: { id: drip, key: { ...features[0], prop: 'classFeature' }, side: { array: 'foundryClassFeature', entry: features[0] } } } } as unknown as IntakeOverlay;
-    /** Sent as text, then prepared, with a feature Foundry refuses. */
-    const refusing = async () => {
+    const one = (id: string, prop: string, array: string, entry: Obj) => [id, { id, key: { ...entry, prop }, side: { array, entry } }];
+    const overlay = {
+      ...emptyOverlay(),
+      records: Object.fromEntries([
+        one(drip, 'classFeature', 'foundryClassFeature', features[0]),
+        ...echoes.map((r) => one(r.records[0], 'spell', 'foundrySpell', { name: 'Echo', source: r.id.endsWith('otherbook') ? 'OtherBook' : S, system: { uses: { max: '3' } } })),
+      ]),
+    } as unknown as IntakeOverlay;
+    /** The book was sent as text. */
+    const ready = async () => {
       const w = world(brew());
       await sendTicked(req('all'), w.io);
-      expect(lines()[row.id].prepared).toBe(false);
-      w.refuse.add('Snuff');
-      return { ...w, io: { ...w.io, intake: async () => overlay } as ExportIo };
+      expect(Object.values(lines()).map((l) => l.prepared)).toEqual(rows.map(() => false));
+      return { ...w, io: { ...w.io, intake: async () => overlay } as ExportIo, before: structuredClone(lines()) };
     };
 
-    it('its line only says that now', async () => {
-      const w = await refusing();
-      const before = structuredClone(lines());
+    it('when part of it is refused, its line only says that now, and no other line changes', async () => {
+      const w = await ready();
+      w.refuse.add('Snuff');
       await sendTicked(req([row.id]), w.io);
-      expect(lines()).toStrictEqual({ ...before, [row.id]: { ...before[row.id], prepared: true } });
+      expect(lines()).toStrictEqual({ ...w.before, [row.id]: { ...w.before[row.id], prepared: true } });
     });
 
-    it('one that was never sent gets no line', async () => {
-      const w = await refusing();
+    it('two of one name, one refused: which one went is unknown, so both lines say it', async () => {
+      const w = await ready();
+      const write = w.io.writePack;
+      w.io.writePack = async (c, pack, documents) => ({ ...(await write(c, pack, documents.slice(1))), failed: [{ name: 'Echo', error: 'no' }] });
+      const ids = echoes.map((r) => r.id);
+      await sendTicked(req(ids), w.io);
+      expect(w.named('Echo').filter((d) => JSON.stringify(d).includes('"max":"3"'))).toHaveLength(1);
+      expect(lines()).toStrictEqual({ ...w.before, ...Object.fromEntries(ids.map((id) => [id, { ...w.before[id], prepared: true }])) });
+    });
+
+    it('never sent before, it gets no line when part of it is refused', async () => {
+      const w = await ready();
       disk.log = emptySendLog();
+      w.refuse.add('Snuff');
       await sendTicked(req([row.id]), w.io);
       expect(lines()).toEqual({});
     });
 
-    it.each([
-      ['its own compendium', undefined],
-      // The log is read once, and the spells go before the classes.
-      ['one before it in the same send', ['Compendium.world.spell.Item.0123456789abcdef']],
-    ])('a line that went with %s, emptied, stays gone', async (_what, docs) => {
-      const w = await refusing();
-      if (docs) lines()[row.id].docs = docs;
+    it('its line goes with a compendium that was emptied', async () => {
+      const w = await ready();
+      w.refuse.add('Snuff');
       await sendTicked(req('all', { clear: true }), w.io);
       expect(w.named('Hot Wax')).toHaveLength(1);
       expect(lines()).not.toHaveProperty([row.id]);
       expect(Object.keys(lines())).toHaveLength(5);
+    });
+
+    it("empties nothing when that can't be noted", async () => {
+      const w = await ready();
+      const docs = new Map(w.docs);
+      disk.noLog = true;
+      await expect(sendTicked(req('all', { clear: true }), w.io)).rejects.toThrow('The disk is full.');
+      expect(w.docs).toEqual(docs);
+    });
+
+    it('a send that has nothing to write, or stops before it writes, leaves the log as it was', async () => {
+      const w = await ready();
+      const log = structuredClone(disk.log);
+      await sendTicked(req(['spell:gone']), w.io);
+      expect(disk.log).toStrictEqual(log);
+      const io = { ...w.io, openPack: async () => { throw new Error('Foundry went away.'); } } as ExportIo;
+      await expect(sendTicked(req([row.id]), io)).rejects.toThrow('Foundry went away.');
+      expect(disk.log).toStrictEqual(log);
     });
   });
 
