@@ -1516,8 +1516,8 @@ describe('build run, through fake files', () => {
     expect(disk.state.build?.stage).toBe('foundry');
 
     await leaveOut(SOURCE.file, 'item-2', io);
-    // Never asked, as far as Send to Foundry knows, so it offers it again.
-    expect(disk.state.records[rod]).toBeUndefined();
+    // Without an answer, so Send to Foundry offers it again.
+    expect(disk.state.records[rod]).toMatchObject({ status: 'queued', hash: '' });
     expect(disk.state.build?.stage).toBe('foundry');
 
     expect((await leaveOut(SOURCE.file, 'item-3', io)).stage).toBe('done');

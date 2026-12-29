@@ -173,8 +173,9 @@ describe('plan and check steps', () => {
     expect(asked()).toContain('Plain Cup');
     expect(asked(true)).not.toContain('Plain Cup');
     expect(asked(true)).toContain('Old Cup');
+    // What is open is what a plan asks: every record, though only one has a gap.
     const { gaps } = brewStatus(c, emptyIntakeState());
-    expect(gaps.open).toBe(asked(true).length);
+    expect(gaps.open).toBe(asked().length);
   });
 
   it('checks a reply into a results file with before/after lines, and the state records it', () => {
@@ -204,7 +205,7 @@ describe('plan and check steps', () => {
   });
 
   it('counts what the gate picks, what is open and what went stale', () => {
-    const plan = planStep(ctx, emptyIntakeState(), { now: NOW, gapsOnly: true });
+    const plan = planStep(ctx, emptyIntakeState(), { now: NOW });
     const { records, gaps } = brewStatus(ctx, plan.state);
     expect(records).toBe(ctx.record.size);
     expect(gaps.gated).toBe(plan.gated);

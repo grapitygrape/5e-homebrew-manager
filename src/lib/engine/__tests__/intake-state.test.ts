@@ -5,6 +5,7 @@ import {
   decide,
   dropCall,
   emptyIntakeState,
+  freshOf,
   intakeStateText,
   markQueued,
   markReplied,
@@ -308,14 +309,41 @@ describe('intake state: a request given up on', () => {
   const ember1 = recordKeyId(emberKey);
   const edited = [gated(emberKey, { ...ember, entries: ['A whip of ash.'] })];
 
-  it('forgets one never answered, and keeps asking about one whose earlier answer is in use', () => {
-    const never = markSent(emptyIntakeState(), { id: 'c1', sentAt: T0 }, edited);
-    expect(dropCall(never, 'c1', T1).records).toEqual({});
+  it('keeps asking about it, and knows of an earlier answer in use', () => {
+    const never = dropCall(markSent(emptyIntakeState(), { id: 'c1', sentAt: T0 }, edited), 'c1', T1);
+    expect(never.records[ember1]).toEqual({ key: emberKey, hash: '', status: 'queued', at: T1 });
+    expect(planRun(never, [{ ...edited[0], family: 'f', along: true }]).send).toHaveLength(1);
     const used = markSent(decide(answered(), ember1, 'accepted', T1, { applied: 'f00d' }), { id: 'c2', sentAt: T1 }, edited);
     const s = dropCall(used, 'c2', T2);
     expect(s.records[ember1]).toEqual({ key: emberKey, hash: '', status: 'queued', at: T2, applied: 'f00d' });
     // Also when it is only there for the rest of its family.
     expect(planRun(s, [{ ...edited[0], family: 'f', along: true }]).send).toHaveLength(1);
+  });
+});
+
+describe('intake state: an answer made from other parts too', () => {
+  const ember1 = recordKeyId(emberKey);
+  const own = (part: string) => ({ ...gated(emberKey, ember), parts: { p: part }, family: 'f', along: true });
+  const accepted = () =>
+    decide(markReplied(markSent(emptyIntakeState(), { id: 'c1', sentAt: T0 }, [own('1')]), 'c1', [{ id: ember1, outcome: 'change' }], T1), ember1, 'accepted', T1, { applied: 'f00d' });
+
+  it('is asked about again when a part changed, as another request than the last, also after the file is read again', () => {
+    const s = parseIntakeState(intakeStateText(accepted())).state;
+    expect(planRun(s, [own('1')]).send).toHaveLength(0);
+    expect(planRun(s, [own('2')]).send).toHaveLength(1);
+    expect(freshOf(s.records[ember1], own('1'))).toBeUndefined();
+    const id = freshOf(s.records[ember1], own('2'));
+    expect(id).toBeTruthy();
+    // The same id while it waits, or its answer would be for another request.
+    const sent = markSent(s, { id: 'c2', sentAt: T2 }, [own('2')]);
+    expect(freshOf(sent.records[ember1], own('2'))).toBe(id);
+  });
+
+  it('drops the tries at the text before, and keeps its parts when it starts over', () => {
+    const s = requestRedo(accepted(), ember1, 'Make it a save.', T1);
+    expect(markSent(s, { id: 'c2', sentAt: T2 }, [own('1')]).records[ember1].first).toBeTruthy();
+    expect(markSent(s, { id: 'c2', sentAt: T2 }, [own('2')]).records[ember1].first).toBeUndefined();
+    expect(requestFresh(accepted(), [ember1], T2).records[ember1].parts).toEqual({ p: '1' });
   });
 });
 

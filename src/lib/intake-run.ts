@@ -42,8 +42,8 @@ import {
   DEFAULT_CALL_TOKENS,
   FIX_KIND,
   fixStep,
-  gateAll,
   gatedRecords,
+  gateForPlan,
   entryState,
   markReplied,
   lastAnswers,
@@ -63,8 +63,10 @@ import {
   unreadDocuments,
   unreadItems,
   staleCalls,
+  textMoved,
   withCreatorNotes,
   withoutCalls,
+  withParts,
   reportText,
   type Applied,
   type CreatorNote,
@@ -453,7 +455,10 @@ export interface FileEntry {
   name: string;
   /** families.ts `IntakeKind`. */
   kind: string;
-  /** `new`: never asked about. `changed`: its text is another than the one answered, and a plan would ask again. */
+  /**
+   * `new`: never asked about, or without any answer since. `changed`: its text is another than the one answered,
+   * or its last request was left out with an earlier answer in use. Either way a plan would ask.
+   */
   is: 'new' | 'changed' | 'same';
 }
 
@@ -462,16 +467,17 @@ export interface FileEntry {
  * New and changed are what a plan would ask about: a record that only goes along (engine/intake/state.ts
  * `planRun`) stays the same when nothing would, and isn't listed when nobody ever did.
  */
-export function fileEntries(ctx: IntakeContext, state: IntakeState): FileEntry[] {
-  const gated = gatedRecords(gateAll(ctx, { all: new Set(ctx.families.map((f) => f.id)) }));
+export function fileEntries(ctx: IntakeContext, saved: IntakeState): FileEntry[] {
+  const state = withParts(ctx, saved);
+  const gated = gatedRecords(ctx, gateForPlan(ctx, state));
   const asked = new Set(planRun(state, gated).send.map((g) => recordKeyId(g.key)));
-  return gated.flatMap(({ key, hash, family, along }): FileEntry[] => {
-    const id = recordKeyId(key);
-    const was = state.records[id]?.hash;
-    const settled = along && !asked.has(id);
-    if (settled && !was) return [];
-    const kind = ctx.family.get(family!)?.kind ?? 'item';
-    return [{ id, name: key.name, kind, is: !was ? 'new' : settled || was === hash ? 'same' : 'changed' }];
+  return gated.flatMap((g): FileEntry[] => {
+    const id = recordKeyId(g.key);
+    const was = state.records[id];
+    if (g.along && !was && !asked.has(id)) return [];
+    const kind = ctx.family.get(g.family!)?.kind ?? 'item';
+    const is = !was || (!was.hash && !was.applied) ? 'new' : asked.has(id) && textMoved(was, g) ? 'changed' : 'same';
+    return [{ id, name: g.key.name, kind, is }];
   });
 }
 

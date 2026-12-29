@@ -277,7 +277,7 @@ export function staleRecords(state: IntakeState, hashes: ReadonlyMap<string, str
 }
 
 export interface IntakeGaps {
-  /** Records the gate picks now. */
+  /** Records the gate picks now: every one with a document, and own records that go along. */
   gated: number;
   /** Picked and not settled: never asked, changed, failed, or waiting on a reply or a decision. */
   open: number;
@@ -287,7 +287,7 @@ export interface IntakeGaps {
   stale: number;
 }
 
-/** What Export to Foundry warns about: records with gaps the intake hasn't closed. */
+/** What a plan would ask about, and what waits for the creator. */
 export function intakeGaps(
   state: IntakeState,
   gated: GatedRecord[],
@@ -298,7 +298,7 @@ export function intakeGaps(
     gated: gated.length,
     open: plan.send.length + plan.review.length,
     review: plan.review.length,
-    stale: staleRecords(state, hashes).length,
+    stale: new Set([...plan.stale, ...staleRecords(state, hashes)]).size,
   };
 }
 

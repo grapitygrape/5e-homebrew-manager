@@ -6,6 +6,7 @@ import {
   enumBlock,
   applyIntakeOverlay,
   brewFamilies,
+  callSizeOptions,
   checkCall,
   checkReply,
   currentOverlay,
@@ -769,6 +770,16 @@ describe('native fields and scales', () => {
     expect(given).toMatch(/level 1: bless/);
     expect(given).toMatch(/level 7: fear, 1 free use per (?:short|long) rest/);
     expect(text()).not.toContain('already puts on the sheet');
+  });
+  it('says nothing of an earlier answer to an own record that is first asked in a request by itself', () => {
+    const long = 'You shed a soft light that no wind puts out. '.repeat(120);
+    const b = { _meta: brew._meta, race: [{ name: 'Waxborn', source: 'TestBrew', entries: [{ type: 'entries', name: 'Glow', entries: [long] }] }] };
+    const c = prepareIntake(b, { exporter, refs });
+    const calls = planIntake(c, emptyIntakeState(), gateAll(c, { all: new Set(c.families.map((f) => f.id)) }), callSizeOptions(1000));
+    expect(calls.map((x) => x.records.map((r) => r.key.name))).toEqual([['Waxborn'], ['Glow']]);
+    const { text } = promptForCall(c, calls[0], emptyIntakeState());
+    expect(text).toContain('picked because: its traits are asked about');
+    expect(text).not.toContain('its other parts');
   });
   it("shows a species' own record the traits it isn't asked with, when its answer is replaced", () => {
     const trait = (name: string, text: string) => ({ type: 'entries', name, entries: [text] });

@@ -19,8 +19,10 @@
  *     rejected one isn't, until its text changes.
  *   - A record that only goes along (`along`) is asked about with the rest of
  *     its family, or by itself when its text changed and its last answer may
- *     have held something for Foundry. Whatever asks what is left to do goes
- *     by `planRun`, so nothing reads as changed that no request is made for.
+ *     have held something for Foundry. That answer was made from the parts of
+ *     the family too, so theirs counts as its text (`parts`). Whatever asks
+ *     what is left to do goes by `planRun`, so nothing reads as changed that
+ *     no request is made for.
  *   - Every transition returns a new state; nothing here reads or writes
  *     files or calls a model.
  */
@@ -80,6 +82,8 @@ export interface IntakeRecordState {
   key: IntakeRecordKey;
   /** `recordHash` of the record when it was last sent or decided. */
   hash: string;
+  /** The parts of its family when it was last sent, id → hash (families.ts `READS_PARTS`). */
+  parts?: Record<string, string>;
   status: IntakeRecordStatus;
   /** The call it was last sent in. */
   call?: string;
@@ -103,7 +107,7 @@ export interface IntakeRecordState {
   last?: string;
   /** The answer the second read or the creator sent back. It comes back, called wrong, when no later one passes the checks. */
   first?: { call: string; status: 'proposed' | 'kept'; second: SecondRead };
-  /** Translated again from scratch, since then: part of the request's id, or the old answer would be taken for the new one. */
+  /** Translated again from scratch, since then, or for other parts (`freshOf`): part of the request's id, or the old answer would be taken for the new one. */
   fresh?: string;
 }
 
@@ -254,6 +258,8 @@ export function callId(
 export interface GatedRecord {
   key: IntakeRecordKey;
   hash: string;
+  /** The parts of its family its answer is made from too, id → hash. */
+  parts?: Record<string, string>;
   /** The family it's in; set on every record of a plan that has some going along. */
   family?: string;
   /** It's there for the rest of its family (gate.ts `parent`), not for itself. */
@@ -277,7 +283,16 @@ export interface RunPlan {
  * `kept` or `rejected` one leaves nothing there. One that failed, or hasn't
  * come, can't be told, so it counts.
  */
-const mayHoldSomething = (s: IntakeRecordState | undefined): boolean => !!s && s.status !== 'kept' && s.status !== 'rejected';
+export const mayHoldSomething = (s: IntakeRecordState | undefined): boolean => !!s && s.status !== 'kept' && s.status !== 'rejected';
+
+const partsMoved = (s: IntakeRecordState, g: GatedRecord): boolean => !!s.parts && !!g.parts && canonical(s.parts) !== canonical(g.parts);
+
+/** Whether a record's text is another than the one last asked about. Its parts' text only matters to an answer that holds something. */
+export const textMoved = (s: IntakeRecordState, g: GatedRecord): boolean => s.hash !== g.hash || (mayHoldSomething(s) && partsMoved(s, g));
+
+/** The `fresh` of a request about it now: with only its parts changed, its own hash would give the last request's id. */
+export const freshOf = (s: IntakeRecordState, g: GatedRecord | undefined): string | undefined =>
+  g && s.hash === g.hash && textMoved(s, g) ? valueHash(g.parts) : s.fresh;
 
 /**
  * `answered`: calls with a reply on disk not checked yet; their records
@@ -293,7 +308,7 @@ export function planRun(state: IntakeState, gated: GatedRecord[], answered?: Rea
       plan.send.push(g);
       continue;
     }
-    if (s.hash !== g.hash) {
+    if (textMoved(s, g)) {
       if (s.status === 'accepted') plan.stale.push(id);
       plan.send.push(g);
       continue;
@@ -352,17 +367,22 @@ const withRecord = (
 ): IntakeState => ({ ...state, records: { ...state.records, [id]: rec } });
 
 /** The retry a record carries on, while its text is the same; changed text starts afresh. */
-const retryOf = (prev: IntakeRecordState | undefined, hash: string): Pick<IntakeRecordState, 'problems' | 'retried' | 'secondFix' | 'last' | 'first' | 'fresh'> =>
-  prev?.hash === hash
-    ? {
-        ...(prev.problems ? { problems: prev.problems } : {}),
-        ...(prev.retried ? { retried: true as const } : {}),
-        ...(prev.secondFix ? { secondFix: true as const } : {}),
-        ...(prev.last ? { last: prev.last } : {}),
-        ...(prev.first ? { first: prev.first } : {}),
-        ...(prev.fresh ? { fresh: prev.fresh } : {}),
-      }
-    : {};
+const retryOf = (prev: IntakeRecordState | undefined, r: GatedRecord): Pick<IntakeRecordState, 'problems' | 'retried' | 'secondFix' | 'last' | 'first' | 'fresh'> => {
+  if (prev?.hash !== r.hash) return {};
+  const fresh = freshOf(prev, r);
+  return {
+    ...(textMoved(prev, r)
+      ? {}
+      : {
+          ...(prev.problems ? { problems: prev.problems } : {}),
+          ...(prev.retried ? { retried: true as const } : {}),
+          ...(prev.secondFix ? { secondFix: true as const } : {}),
+          ...(prev.last ? { last: prev.last } : {}),
+          ...(prev.first ? { first: prev.first } : {}),
+        }),
+    ...(fresh ? { fresh } : {}),
+  };
+};
 
 /** The call whose answer a record has, to show the model when it is asked to correct it. */
 const answered = (rec: IntakeRecordState): Pick<IntakeRecordState, 'last'> =>
@@ -381,9 +401,10 @@ export function markQueued(
     out = withRecord(out, id, {
       ...(prev?.applied ? { applied: prev.applied } : {}),
       ...(prev?.redo !== undefined ? { redo: prev.redo } : {}),
-      ...retryOf(prev, r.hash),
+      ...retryOf(prev, r),
       key: r.key,
       hash: r.hash,
+      ...(r.parts ? { parts: r.parts } : {}),
       status: 'queued',
       at,
     });
@@ -411,9 +432,10 @@ export function markSent(
       ...(prev?.applied ? { applied: prev.applied } : {}),
       // Kept until the reply comes, so a lost call is asked again with it.
       ...(prev?.redo !== undefined ? { redo: prev.redo } : {}),
-      ...retryOf(prev, r.hash),
+      ...retryOf(prev, r),
       key: r.key,
       hash: r.hash,
+      ...(r.parts ? { parts: r.parts } : {}),
       status: 'sent',
       call: call.id,
       at: call.sentAt,
@@ -492,17 +514,17 @@ export function markReplied(
 
 /**
  * Go on without a request that gets no answer. An answer it was to correct
- * comes back, still called wrong; a record with none counts as never asked,
- * so Send to Foundry offers it again. One with an earlier answer in use stays
- * queued: forgotten, that answer would pass for one to the text as it is now.
+ * comes back, still called wrong; a record with none stays queued, so Send to
+ * Foundry offers it again. Forgotten, one that goes along would never be asked
+ * by itself, and an earlier answer in use would pass for one to its text now.
  */
 export function dropCall(state: IntakeState, id: string, at: string): IntakeState {
   const records = Object.fromEntries(
-    Object.entries(state.records).flatMap(([rid, rec]): [string, IntakeRecordState][] => {
-      if (rec.call !== id || rec.status !== 'sent') return [[rid, rec]];
+    Object.entries(state.records).map(([rid, rec]): [string, IntakeRecordState] => {
+      if (rec.call !== id || rec.status !== 'sent') return [rid, rec];
       const { redo: _d, problems: _p, last: _l, first, ...rest } = rec;
-      if (first) return [[rid, { ...rest, status: first.status, call: first.call, second: first.second, at }]];
-      return rec.applied ? [[rid, { key: rec.key, hash: '', status: 'queued', at, applied: rec.applied }]] : [];
+      if (first) return [rid, { ...rest, status: first.status, call: first.call, second: first.second, at }];
+      return [rid, { key: rec.key, hash: '', status: 'queued', at, ...(rec.applied ? { applied: rec.applied } : {}) }];
     }),
   );
   return { ...state, records };
@@ -574,7 +596,7 @@ export function requestFresh(state: IntakeState, ids: Iterable<string>, at: stri
   for (const id of ids) {
     const rec = out.records[id];
     if (!rec || rec.status === 'queued' || rec.status === 'sent') continue;
-    const { key, hash, status, call, applied, first } = rec;
+    const { key, hash, parts, status, call, applied, first } = rec;
     const had =
       call && (status === 'proposed' || status === 'accepted' || status === 'kept')
         ? { call, status: status === 'kept' ? ('kept' as const) : ('proposed' as const) }
@@ -582,6 +604,7 @@ export function requestFresh(state: IntakeState, ids: Iterable<string>, at: stri
     out = withRecord(out, id, {
       key,
       hash,
+      ...(parts ? { parts } : {}),
       status,
       ...(call ? { call } : {}),
       ...(applied ? { applied } : {}),
@@ -728,6 +751,7 @@ export function parseIntakeState(text: string): {
     };
     for (const f of ['call', 'reason', 'redo', 'problems', 'applied', 'last', 'fresh'] as const)
       if (typeof r[f] === 'string') rec[f] = r[f] as string;
+    if (isObj(r.parts)) rec.parts = Object.fromEntries(Object.entries(r.parts).filter((x): x is [string, string] => typeof x[1] === 'string'));
     if (r.retried === true) rec.retried = true;
     if (r.secondFix === true) rec.secondFix = true;
     const second = readSecond(r.second);
@@ -788,6 +812,7 @@ function ordered<T extends object>(
 const RECORD_ORDER = [
   'key',
   'hash',
+  'parts',
   'status',
   'at',
   'call',

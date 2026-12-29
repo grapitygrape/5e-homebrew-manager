@@ -138,10 +138,10 @@ vi.mock('#lib/api/intake.ts', () => ({
 
 const { SendPage, runText } = await import('./send-page.svelte.ts');
 const { AgentPick } = await import('./agent-pick.svelte.ts');
-const { emptyIntakeState, emptyOverlay } = await import('#lib/engine/intake/index.ts');
+const { applyIntakeOverlay, dropCall, emptyIntakeState, emptyOverlay } = await import('#lib/engine/intake/index.ts');
 const { getIntakeFiles } = await import('#lib/api/index.ts');
 const { readIntakeContext } = await import('#lib/intake-run.ts');
-const { previewApplyToFile } = await import('#lib/intake-run.ts');
+const { planIntakeRun, previewApplyToFile } = await import('#lib/intake-run.ts');
 const { versionHash } = await import('#lib/engine/foundry/send-rows.ts');
 
 const item = (name: string, text: string) => ({ name, source: 'TTR', rarity: 'uncommon', wondrous: true, entries: [text] });
@@ -768,7 +768,7 @@ describe('asking a failed answer again', () => {
   it('leaves the requests under way as they are', async () => {
     const many = Array.from({ length: 40 }, (_, i) => item(`Tallow Charm ${i + 1}`, `You have Resistance to poison damage while you wear charm ${i + 1}.`));
     disk.brew.item = many;
-    const { askFailedAgain, planIntakeRun } = await import('#lib/intake-run.ts');
+    const { askFailedAgain } = await import('#lib/intake-run.ts');
     await planIntakeRun('Tallow.json', { callTokens: 2000 });
     const before = disk.calls.map((c) => c.id);
     expect(before.length).toBeGreaterThan(2);
@@ -1273,7 +1273,7 @@ const GOES_ALONG = [
       ],
     },
     own: { speed: 35 },
-    native: { field: 'languageProficiencies', value: [{ primordial: true }], quote: 'You can speak Primordial.' },
+    native: { field: 'languageProficiencies', value: [{ primordial: true }], quote: 'You can speak' },
     editPart: (r: Obj) => ({ ...r, entries: [{ type: 'entries', name: 'Guttering Tongue', entries: ['You can speak and read Primordial.'] }] }),
     partOf: 'race',
   },
@@ -1292,7 +1292,7 @@ const GOES_ALONG = [
       ],
     },
     own: { skillProficiencies: [{ insight: true }] },
-    native: { field: 'languageProficiencies', value: [{ primordial: true }], quote: 'You can speak Primordial.' },
+    native: { field: 'languageProficiencies', value: [{ primordial: true }], quote: 'You can speak' },
     editPart: (r: Obj) => ({ ...r, entries: [{ type: 'entries', name: 'Feature: Market Stall', entries: ['You can speak and read Primordial.'] }] }),
     partOf: 'background',
   },
@@ -1323,23 +1323,26 @@ const GOES_ALONG = [
   },
 ];
 
-describe.each(GOES_ALONG)('the own record of a $what', ({ prop, name, part, says, book, own, native, editPart, partOf }) => {
-  const KEEP = { verdict: 'keep', why: 'It has what the text says.' };
-  const HOLDS = { verdict: 'change', why: 'The text gives it.', native: [native] };
+const KEEP = { verdict: 'keep', why: 'It has what the text says.' };
+const edit = (at: string, to: (r: Obj) => Obj) => (disk.brew[at] = (disk.brew[at] as Obj[]).map(to));
+const requests = () => asked.filter((a) => a !== 'read');
 
-  /** The entry prepared with this answer for its own record. */
-  async function prepared(answer: object) {
-    disk.brew = { _meta: disk.brew._meta, ...structuredClone(book) };
-    answers = { [name]: answer, [part]: KEEP };
-    const page = await opened();
-    await page.start();
-    expect(page.problem).toBe('');
-    expect(asked[0]).toBe(`${name}+${part}`);
-    expect(page.prepared(page.rows[0])).toBe('ready');
-    asked = [];
-  }
-  const edit = (at: string, to: (r: Obj) => Obj) => (disk.brew[at] = (disk.brew[at] as Obj[]).map(to));
-  const requests = () => asked.filter((a) => a !== 'read');
+/** One of them prepared, with this answer for its own record. */
+async function preparedAlong({ name, part, book }: (typeof GOES_ALONG)[number], answer: object) {
+  disk.brew = { _meta: disk.brew._meta, ...structuredClone(book) };
+  answers = { [name]: answer, [part]: KEEP };
+  const page = await opened();
+  await page.start();
+  expect(page.problem).toBe('');
+  expect(asked[0]).toBe(`${name}+${part}`);
+  expect(page.prepared(page.rows[0])).toBe('ready');
+  asked = [];
+}
+
+describe.each(GOES_ALONG)('the own record of a $what', (entry) => {
+  const { prop, name, part, says, own, native, editPart, partOf } = entry;
+  const HOLDS = { verdict: 'change', why: 'The text gives it.', native: [native] };
+  const prepared = (answer: object) => preparedAlong(entry, answer);
   const held = () => Object.values((disk.overlay as IntakeOverlay).records).find((r) => r.key.prop === prop);
 
   it('asks nothing when nothing is edited', async () => {
@@ -1397,5 +1400,102 @@ describe.each(GOES_ALONG)('the own record of a $what', ({ prop, name, part, says
     expect([page.prepared(page.rows[0]), page.todo]).toEqual(['ready', []]);
     await page.prepareOnly(page.rows[0]);
     expect(requests()).toEqual([]);
+  });
+
+  it('is asked about again with an edited part when its answer held something', async () => {
+    await prepared(HOLDS);
+    edit(partOf, editPart);
+    const page = await reopened();
+    expect(page.todo.map((e) => e.name)).toEqual([name, part]);
+    await page.prepareOnly(page.rows[0]);
+    expect(requests()).toEqual([`${name}+${part}`]);
+    expect([page.prepared(page.rows[0]), page.todo]).toEqual(['ready', []]);
+  });
+
+  it('is still asked about when its answer failed and the next request is left out', async () => {
+    await prepared(KEEP);
+    const id = Object.entries((disk.state as IntakeState).records).find(([, r]) => r.key.prop === prop)![0];
+    const at = (over: object) => {
+      const state = disk.state as IntakeState;
+      disk.state = { ...state, records: { ...state.records, [id]: { ...state.records[id], ...over } } };
+    };
+    at({ status: 'invalid', problems: 'no quote', retried: true });
+    await planIntakeRun('Tallow.json');
+    const sent = (disk.state as IntakeState).records[id];
+    expect(sent.status).toBe('sent');
+    disk.state = dropCall(disk.state as IntakeState, sent.call!, 't9');
+    const page = await reopened();
+    expect(page.todo.map((e) => [e.name, e.is])).toEqual([[name, 'new']]);
+    await page.prepareOnly(page.rows[0]);
+    expect(requests()).toEqual([name]);
+    expect(page.todo).toEqual([]);
+  });
+
+  it('reads as changed, not new, when a request is left out and an earlier answer is in use', async () => {
+    await prepared(HOLDS);
+    edit(prop, (r) => ({ ...r, ...own }));
+    await planIntakeRun('Tallow.json');
+    const sent = Object.values((disk.state as IntakeState).records).find((r) => r.key.prop === prop)!;
+    disk.state = dropCall(disk.state as IntakeState, sent.call!, 't9');
+    expect((await reopened()).todo.map((e) => [e.name, e.is])).toEqual([[name, 'changed']]);
+  });
+});
+
+describe('the spells a subclass gives', () => {
+  const entry = GOES_ALONG[2];
+  const HOLDS = { verdict: 'change', why: 'The text gives it.', native: [entry.native] };
+  const spellsUsed = () => ((applyIntakeOverlay(disk.brew, disk.overlay as IntakeOverlay).brew.subclass as Obj[])[0].additionalSpells);
+
+  it('are asked about again when the creator writes them in the file, and then follow the file', async () => {
+    await preparedAlong(entry, HOLDS);
+    const command = [{ prepared: { 1: ['command|phb'] } }];
+    edit('subclass', (r) => ({ ...r, additionalSpells: command }));
+    const page = await reopened();
+    expect(page.prepared(page.rows[0])).toBe('changed');
+    answers[entry.name] = KEEP;
+    await page.prepareOnly(page.rows[0]);
+    expect(requests()).toEqual([entry.name]);
+    expect(page.todo).toEqual([]);
+    expect(spellsUsed()).toEqual(command);
+  });
+
+  it('are asked about again when no feature names a spell any more', async () => {
+    await preparedAlong(entry, HOLDS);
+    edit('subclassFeature', (r) => ({ ...r, entries: ['You always have a candle prepared.'] }));
+    const page = await reopened();
+    answers[entry.name] = KEEP;
+    await page.prepareOnly(page.rows[0]);
+    expect(requests()).toEqual([`${entry.name}+${entry.part}`]);
+    expect(spellsUsed()).toBeUndefined();
+  });
+
+  it('are asked about again when a feature was edited and asked about by itself', async () => {
+    await preparedAlong(entry, HOLDS);
+    // As the answers from before the parts were kept.
+    for (const r of Object.values((disk.state as IntakeState).records)) delete r.parts;
+    edit('subclassFeature', entry.editPart);
+    const page = await reopened();
+    const feature = Object.entries((disk.state as IntakeState).records).find(([, r]) => r.key.name === entry.part)![0];
+    await page.askAgain(feature, 'Read it again.', { only: page.rows[0] });
+    asked = [];
+    const later = await reopened();
+    expect(later.todo.map((e) => e.name)).toEqual([entry.name]);
+    await later.prepareOnly(later.rows[0]);
+    expect(requests()).toEqual([entry.name]);
+    expect(later.todo).toEqual([]);
+  });
+
+  it('need no new answer when a fix of a feature is written into the file', async () => {
+    await preparedAlong(entry, HOLDS);
+    const feature = Object.values((disk.state as IntakeState).records).find((r) => r.key.name === entry.part)!;
+    const overlay = disk.overlay as IntakeOverlay;
+    const id = 'feature-fix';
+    const native = [{ field: 'skillProficiencies', value: [{ religion: true }], quote: 'You always have bless prepared.' }];
+    disk.overlay = { ...overlay, records: { [id]: { ...Object.values(overlay.records)[0], id, key: feature.key, hash: feature.hash, native } } };
+    const write = await previewApplyToFile('Tallow.json', {});
+    disk.brew = JSON.parse(write.plan.text) as Record<string, unknown>;
+    disk.state = write.plan.state;
+    expect((disk.brew.subclassFeature as Obj[])[0].skillProficiencies).toBeDefined();
+    expect((await reopened()).todo).toEqual([]);
   });
 });

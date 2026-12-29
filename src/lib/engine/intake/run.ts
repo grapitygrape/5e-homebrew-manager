@@ -12,7 +12,7 @@ import { brewRules } from '../json-renderer/foundry/dnd5e/index.ts';
 import type { Entity } from '../json-renderer/foundry/entity.ts';
 import { featureIndex, slugify } from '../json-renderer/foundry/read/class.ts';
 import { readSideData } from '../json-renderer/foundry/read/side-data.ts';
-import { brewFamilies, type IntakeFamily, type IntakeRecord, type ResolvedRecords } from './families.ts';
+import { brewFamilies, READS_PARTS, type IntakeFamily, type IntakeRecord, type ResolvedRecords } from './families.ts';
 import { gateFamily, type GateOptions, type GateResult } from './gate.ts';
 import { dryRun, markedExport, type DryRunRecord, type Exporter } from './dry-run.ts';
 import { findRecord, inlineHash, type IntakeOverlay } from './overlay.ts';
@@ -38,7 +38,17 @@ import {
 } from './prompt.ts';
 import { sideEntryKeys, type ExportLike, type ExportReading, type RecordDoc } from './reading.ts';
 import { checkReply, parseReplyText, type CheckedRecord, type CheckOptions, type ReplyInput } from './reply.ts';
-import { planRun, recordKeyId, valueHash, type GatedRecord, type IntakeRecordKey, type IntakeRecordState, type IntakeState } from './state.ts';
+import {
+  freshOf,
+  mayHoldSomething,
+  planRun,
+  recordKeyId,
+  valueHash,
+  type GatedRecord,
+  type IntakeRecordKey,
+  type IntakeRecordState,
+  type IntakeState,
+} from './state.ts';
 import { TEMPLATE_VERSION } from './templates.ts';
 
 export interface IntakeContext {
@@ -187,11 +197,58 @@ export function gateAll(
   return out;
 }
 
+/**
+ * The gate as a plan has it: every record, unless `gapsOnly`, with what the
+ * run's state asks for again or has an answer in use for. What counts what is
+ * left to do goes by this one too, or it would miss some.
+ */
+export function gateForPlan(ctx: IntakeContext, state: IntakeState, gapsOnly = false): Map<string, GateResult[]> {
+  const ids = (which: (r: IntakeRecordState) => boolean) => new Set(Object.entries(state.records).filter(([, r]) => which(r)).map(([id]) => id));
+  return gateAll(ctx, {
+    redo: ids((r) => r.redo !== undefined),
+    // A failed answer is asked again even when only gaps are asked for.
+    retry: ids((r) => r.status === 'invalid' && !!r.problems),
+    held: ids(mayHoldSomething),
+    ...(gapsOnly ? {} : { all: new Set(ctx.families.map((f) => f.id)) }),
+  });
+}
+
+/** An own record's `parts` now; none for a record made from its own text only. */
+function partsNow(ctx: IntakeContext, id: string): Record<string, string> | undefined {
+  if (!READS_PARTS.has(ctx.record.get(id)?.key.prop ?? '')) return undefined;
+  const parts = ctx.family.get(ctx.familyOfRecord.get(id)!)!.records.filter((r) => !r.parent);
+  // The first of two with one name is the one that's asked about.
+  return Object.fromEntries(parts.map((r) => [r.id, r.hash] as const).reverse());
+}
+
+/** A record as the state's steps take it (`planRun`, `markSent`). */
+export function gatedRecord(ctx: IntakeContext, r: { id: string; key: IntakeRecordKey; hash: string }): GatedRecord {
+  const parts = partsNow(ctx, r.id);
+  return { key: r.key, hash: r.hash, ...(parts ? { parts } : {}) };
+}
+
 /** The gate's picks as `planRun` takes them. */
-export const gatedRecords = (gated: ReadonlyMap<string, GateResult[]>): GatedRecord[] =>
+export const gatedRecords = (ctx: IntakeContext, gated: ReadonlyMap<string, GateResult[]>): GatedRecord[] =>
   [...gated].flatMap(([family, results]) =>
-    results.map(({ record, reasons }) => ({ key: record.key, hash: record.hash, family, along: reasons.every((r) => r === 'parent') })),
+    results.map(({ record, reasons }) => ({ ...gatedRecord(ctx, record), family, along: reasons.every((r) => r === 'parent') })),
   );
+
+/**
+ * The state with `parts` on the answers from before it was kept: the parts as
+ * they were last asked about. It can't tell a part that was never asked about,
+ * or is gone since. To save before a part is asked again, or its edit is
+ * forgotten.
+ */
+export function withParts(ctx: IntakeContext, state: IntakeState): IntakeState {
+  const added = Object.entries(state.records).flatMap(([id, r]): [string, IntakeRecordState][] => {
+    const now = r.parts || !mayHoldSomething(r) ? undefined : partsNow(ctx, id);
+    if (!now) return [];
+    // One without a document isn't asked about, so what the state says of it may be of long ago.
+    const was = (part: string) => (ctx.reading.byRecord.has(part) ? state.records[part]?.hash : undefined);
+    return [[id, { ...r, parts: Object.fromEntries(Object.entries(now).map(([part, hash]) => [part, was(part) || hash])) }]];
+  });
+  return added.length ? { ...state, records: { ...state.records, ...Object.fromEntries(added) } } : state;
+}
 
 /**
  * The gate's picks kept to the records named, by `recordKeyId` (a fixed
@@ -225,15 +282,19 @@ const partsHeld = (ctx: IntakeContext, id: string): [string, string][] =>
 
 /**
  * What a species' or subclass's own record needs beside it when it's asked
- * about by itself or again: the parts of its family the request (`asked`)
- * isn't about. Its answer comes from their text, which isn't in its own as a
- * background's feature is, and a new one replaces one made from all of them.
+ * about again: the parts of its family the request (`asked`) isn't about. Its
+ * answer comes from their text, which isn't in its own as a background's
+ * feature is, and a new one replaces one made from all of them. They aren't
+ * split, so a request about a long one can pass the call size: without them
+ * its answer would be wrong.
  */
-function partsBeside(ctx: IntakeContext, id: string, asked: ReadonlySet<string>, rec: Partial<IntakeRecordState> = {}): Pick<PromptRecord, 'beside' | 'alone'> {
+function partsBeside(ctx: IntakeContext, id: string, asked: ReadonlySet<string>, rec?: IntakeRecordState): Pick<PromptRecord, 'beside' | 'alone'> {
+  if (!rec) return {};
+  const { prop } = ctx.record.get(id)!.key;
   const parts = ctx.family.get(ctx.familyOfRecord.get(id)!)!.records.filter((r) => r.id !== id && !r.within);
   const alone = !parts.some((r) => asked.has(r.id));
-  const answered = !!rec.applied || (!!rec.status && rec.status !== 'queued' && rec.status !== 'sent');
-  const reads = ['race', 'subclass'].includes(ctx.record.get(id)!.key.prop) && (alone || answered);
+  const answered = !!rec.applied || (rec.status !== 'queued' && rec.status !== 'sent');
+  const reads = READS_PARTS.has(prop) && prop !== 'background' && (alone || answered);
   return { ...(alone ? { alone } : {}), ...(reads ? { beside: parts.filter((r) => !asked.has(r.id)) } : {}) };
 }
 
@@ -243,7 +304,7 @@ const promptRecord = (
   id: string,
   reasons: PromptRecord['reasons'],
   asked: ReadonlySet<string>,
-  rec?: Partial<IntakeRecordState>,
+  rec?: IntakeRecordState,
   last?: Obj,
 ): PromptRecord => ({
   record: ctx.record.get(id)!,
@@ -283,22 +344,24 @@ function sharedParts(ctx: IntakeContext, state: IntakeState, send: Set<string>):
   return out;
 }
 
-/** The calls to send now: the gate's records the state hasn't settled. */
+/** The calls to send now: the gate's records (`gateForPlan`) the state hasn't settled. */
 export function planIntake(
   ctx: IntakeContext,
-  state: IntakeState,
+  saved: IntakeState,
   gated: Map<string, GateResult[]>,
   opts: PlanOptions & { answered?: ReadonlySet<string>; only?: ReadonlySet<string> } = {},
 ): PlannedCall[] {
   // Kept to `only` first: a record goes along with what is asked now, not with what waits.
-  const wanted = gatedRecords(gated).filter((g) => !opts.only || opts.only.has(recordKeyId(g.key)));
+  const state = withParts(ctx, saved);
+  const wanted = gatedRecords(ctx, gated).filter((g) => !opts.only || opts.only.has(recordKeyId(g.key)));
   const send = new Set(planRun(state, wanted, opts.answered).send.map((g) => recordKeyId(g.key)));
   const twins = sharedParts(ctx, state, send);
   // A note or a failed answer's problems change the prompt, so they're part of the call id;
   // `fresh` is what tells a request made again from scratch from the first.
+  const now = new Map(wanted.map((g) => [recordKeyId(g.key), g]));
   const redo = new Map<string, string>();
   for (const [id, r] of Object.entries(state.records)) {
-    const salt = [r.redo, r.problems, r.fresh].filter(Boolean).join('\n');
+    const salt = [r.redo, r.problems, freshOf(r, now.get(id))].filter(Boolean).join('\n');
     if (salt) redo.set(id, salt);
   }
   const reasons = new Map([...gated.values()].flat().map((g) => [g.record.id, g.reasons]));
@@ -341,7 +404,7 @@ export function replyInputs(ctx: IntakeContext, call: PlannedCall): ReplyInput[]
     const fam = ctx.family.get(ctx.familyOfRecord.get(pr.id) ?? '');
     // A species', background's or subclass's native fields quote its traits' text.
     const quoteText =
-      fam && ['race', 'background', 'subclass'].includes(rec.key.prop)
+      fam && READS_PARTS.has(rec.key.prop)
         ? fam.records.map((r) => r.text)
         : [rec.text, ...namedConditions(rec.text, ctx.brew)];
     // dnd5e's own classes' too: most subclasses and feats are for one of them.

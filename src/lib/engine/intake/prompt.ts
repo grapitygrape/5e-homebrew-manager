@@ -18,7 +18,7 @@ import { KIT_NAMES } from './plain.ts';
 import { MODEL_GAP_KINDS, noteKind, type GateReason } from './gate.ts';
 import { grantedSpells, readingOf, type ExportReading, type RecordDoc } from './reading.ts';
 import { untag } from './reply.ts';
-import { ENCHANT, ENCHANT_KINDS, EXAMPLE_KIND, kindGuide, RULES, SHAPES } from './templates.ts';
+import { ENCHANT, ENCHANT_KINDS, EXAMPLE_KIND, kindGuide, NATIVE_FIELDS, RULES, SHAPES } from './templates.ts';
 
 /** Rough tokens: JSON-heavy text runs ~3.3 characters a token, prose ~4. */
 export function estimateTokens(s: string): number {
@@ -501,7 +501,7 @@ export function recordBundle(
     r === 'gap' && work.length && !gaps.length
       ? 'nobody has read its text yet'
       : r === 'parent' && p.alone
-        ? 'it changed since it was last asked about; propose native fields here only'
+        ? `it is asked about again${NATIVE_FIELDS[p.record.key.prop] ? '; propose native fields here only' : ''}`
         : REASON_WORDS[r];
   const lines = [
     `RECORD ${n}`,
@@ -528,7 +528,7 @@ export function recordBundle(
   if (p.materials?.length) lines.push(`items its text could spend (a "material" target): ${p.materials.join(', ')}`);
   if (p.beside?.length)
     lines.push(
-      `its other parts, to read with it and quote from (they are answered already; give no record for them): ${JSON.stringify(p.beside.map((r) => r.text))}`,
+      `its other parts, to read with it and quote from (this request isn't about them: give no record for them): ${JSON.stringify(p.beside.map((r) => r.text))}`,
     );
   if (p.last)
     lines.push(

@@ -315,6 +315,12 @@ export function planFileWrite(
     for (const [id, s] of Object.entries(recs)) {
       const m = moved.get(fixBaseId(s.key));
       if (m && s.hash === m.before) recs[id] = { ...s, hash: m.after };
+      // The same for the parts an own record's answer was made from.
+      if (Object.entries(s.parts ?? {}).some(([part, hash]) => moved.get(part)?.before === hash))
+        recs[id] = {
+          ...recs[id],
+          parts: Object.fromEntries(Object.entries(s.parts!).map(([part, hash]) => [part, moved.get(part)?.before === hash ? moved.get(part)!.after : hash])),
+        };
     }
     nextState = { ...state, records: recs };
     for (const r of Object.values(next.records)) {

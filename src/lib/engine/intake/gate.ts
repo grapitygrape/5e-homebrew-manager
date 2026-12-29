@@ -21,8 +21,10 @@
  * for these reasons alone, except a class whose multiclassing is only prose;
  * a species or background record goes along when any of its traits does
  * (its native fields are proposed on it), and a background with no feature
- * goes by itself. Whether one that goes along is asked about is `planRun`'s to
- * say (state.ts). Pure.
+ * goes by itself. An own record with an answer that may hold something (`held`)
+ * goes along whatever it or its parts say now: that answer is still in use.
+ * Whether one that goes along is asked about is `planRun`'s to say (state.ts).
+ * Pure.
  */
 import { isObj, type Obj } from '../../util.ts';
 import { MODEL_GAP_KINDS as EXPORTER_MODEL_GAPS } from '../json-renderer/foundry/dnd5e/gaps.ts';
@@ -137,6 +139,8 @@ export interface GateOptions {
   redo?: ReadonlySet<string>;
   /** Record ids whose last answer failed: asked again however they were first picked. */
   retry?: ReadonlySet<string>;
+  /** Record ids with an answer that may hold something for Foundry (state.ts `mayHoldSomething`). */
+  held?: ReadonlySet<string>;
   /** Family ids whose every record goes, gap or not. */
   all?: ReadonlySet<string>;
 }
@@ -199,10 +203,10 @@ export function gateFamily(
   const lists = family.kind === 'feature' && family.records.some((r) => !r.parent && tagsSpells(r.text));
   // A background may have no feature of its own (the 2024 rules' have a feat): its record goes by itself.
   const alone = family.kind === 'background' && !!opts.all?.has(family.id) && family.records.every((r) => r.parent);
-  if ((out.length || alone) && (family.kind === 'species' || family.kind === 'background' || lists)) {
-    const own = family.records.find((r) => r.key.prop === 'race' || r.key.prop === 'background' || (r.key.prop === 'subclass' && !r.text.additionalSpells));
-    if (own && !out.some((g) => g.record === own))
-      out.unshift({ record: own, reasons: [alone ? 'all' : 'parent'], gaps: [] });
-  }
+  const own = family.records.find((r) => r.parent);
+  const goes =
+    own?.key.prop === 'subclass' ? lists && !own.text.additionalSpells : family.kind === 'species' || family.kind === 'background';
+  if (own && !out.some((g) => g.record === own) && (((out.length || alone) && goes) || opts.held?.has(own.id)))
+    out.unshift({ record: own, reasons: [alone ? 'all' : 'parent'], gaps: [] });
   return out;
 }

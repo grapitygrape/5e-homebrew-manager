@@ -77,7 +77,8 @@ import {
   fixedParts,
   estimateTokens,
   familyOf,
-  gateAll,
+  gatedRecord,
+  gateForPlan,
   onlyRecords,
   recordKeyId,
   lastAnswers,
@@ -108,6 +109,7 @@ import {
   stripMarkers,
   TEMPLATE_VERSION,
   withAccepted,
+  withParts,
   type CallCheck,
   type CheckedRecord,
   type IntakeContext,
@@ -270,7 +272,7 @@ async function plan() {
   const t0 = performance.now();
   const brew = loadBrew();
   const ctx = context(brew);
-  const loaded = (await loadIntakeState(brewFile)).state;
+  const loaded = withParts(ctx, (await loadIntakeState(brewFile)).state);
   // The call size: --call-tokens (kept as this book's), the book's, the app's, the default.
   const given = Number(opt('call-tokens') ?? 0);
   const state: IntakeState = given > 0 ? { ...loaded, callTokens: Math.round(given) } : loaded;
@@ -289,11 +291,7 @@ async function plan() {
         ),
       )
     : undefined;
-  const all = only || !flag('gaps-only') ? new Set(ctx.families.map((f) => f.id)) : undefined;
-  const redo = new Set(Object.entries(state.records).filter(([, r]) => r.redo).map(([id]) => id));
-  // A failed answer is asked again, a species' or background's own record too.
-  const retry = new Set(Object.entries(state.records).filter(([, r]) => r.status === 'invalid' && r.problems).map(([id]) => id));
-  let gated = gateAll(ctx, { redo, retry, ...(all ? { all } : {}) });
+  let gated = gateForPlan(ctx, state, !only && flag('gaps-only'));
   if (only) {
     const kept = onlyRecords(gated, only);
     gated = kept.gated;
@@ -325,7 +323,7 @@ async function plan() {
     next = markSent(
       next,
       { id: call.id, sentAt: now(), transport: 'agent' },
-      call.records.map((r) => ({ key: r.key, hash: r.hash })),
+      call.records.map((r) => gatedRecord(ctx, r)),
     );
   }
   // Unanswered calls of an earlier split: out of the state, their files set aside.

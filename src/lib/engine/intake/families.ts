@@ -113,6 +113,9 @@ export const CREATURE_PARTS = [
   'mythic',
 ] as const;
 
+/** The own records whose answers are made from the text of the family's parts too, not only from their own. */
+export const READS_PARTS: ReadonlySet<string> = new Set(['race', 'background', 'subclass']);
+
 /** Keys that are noise in a prompt: page numbers, reprint links, class
  * lists, fluff flags, the record's own Foundry fields (shown apart). */
 const NOISE = new Set([
