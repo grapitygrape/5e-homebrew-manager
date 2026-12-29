@@ -2169,6 +2169,31 @@ describe('Undo after something was sent', () => {
       ]);
   });
 
+  it('a part saved from an item another entry shares is still that part, once this one is undone', async () => {
+    feats(tallow());
+    await send('Wick Eater', 'Wax Eater');
+    const id = 'gmMelt0000000000';
+    w.edit(
+      'Tallow',
+      (d) =>
+        void (system(d).activities = {
+          [id]: { ...flare('Melt'), _id: id },
+        }),
+    );
+    const c = await compare('Wick Eater');
+    const edit = editFrom(c, c.added[0]);
+    if ('no' in edit) throw new Error(edit.no);
+    await fakeApi.changeSavedEdits('f', { add: [edit] });
+    list(brew, 'feat')[0].entries = ['Eat some.'];
+    await update('Wick Eater');
+    await update('Wax Eater');
+    expect(await undoUpdate(target('Wick Eater'), {}, w.io)).toBe('done');
+    expect(said((await compare('Wax Eater')).differences)).toEqual([]);
+    expect(said((await compare('Wick Eater')).differences)).toEqual([
+      ['Wick Eater', 'Description', 'file', 'file'],
+    ]);
+  });
+
   it('the entry itself: it says so, and told to go on it keeps that line and its copies', async () => {
     await send(FURY);
     fileDice(3);

@@ -50,6 +50,7 @@ import {
 } from '#lib/engine/foundry/entry-undo.ts';
 import type { SentLine, WorldLog } from '#lib/engine/foundry/send-log.ts';
 import {
+  idsSince,
   wentAt,
   type PackCopies,
   type SentCopy,
@@ -361,7 +362,12 @@ export async function undoUpdate(
     const counted = copy && !lines.some((l) => l.at > copy.at && l.at < at);
     const kept =
       counted && newest > copy.at
-        ? { ...copy, at: newest, written: wentAt(copy) }
+        ? {
+            ...copy,
+            at: newest,
+            written: wentAt(copy),
+            whole: idsSince(copy),
+          }
         : copy;
     copies.set(pack, { ...copies.get(pack), [split(key)[1]]: kept });
   }
