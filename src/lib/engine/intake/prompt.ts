@@ -481,6 +481,10 @@ export interface PromptRecord {
   materials?: string[];
   /** The features its text names, "feat:identifier (name)". */
   pools?: string[];
+  /** The parts of its family to read with it, which this request doesn't ask about. */
+  beside?: IntakeRecord[];
+  /** Nothing else of its family is in the request. */
+  alone?: boolean;
 }
 
 /** One record's part of the prompt. */
@@ -493,7 +497,12 @@ export function recordBundle(
   const work = doc?.gaps?.filter((g) => MODEL_GAP_KINDS.has(g.kind)) ?? [];
   // That its text is unread goes for every item, and the guide says it.
   const gaps = work.filter((g) => g.kind !== 'unread-text');
-  const why = (r: GateReason) => (r === 'gap' && work.length && !gaps.length ? 'nobody has read its text yet' : REASON_WORDS[r]);
+  const why = (r: GateReason) =>
+    r === 'gap' && work.length && !gaps.length
+      ? 'nobody has read its text yet'
+      : r === 'parent' && p.alone
+        ? 'it changed since it was last asked about; propose native fields here only'
+        : REASON_WORDS[r];
   const lines = [
     `RECORD ${n}`,
     `key: ${JSON.stringify(p.record.key)}`,
@@ -517,6 +526,10 @@ export function recordBundle(
   if (uncast.length) lines.push(`attached spells the creator's side data doesn't cast: ${uncast.join(', ')}`);
   if (p.pools?.length) lines.push(`features its text names (an "itemUses" target, when it spends one's uses): ${p.pools.join(', ')}`);
   if (p.materials?.length) lines.push(`items its text could spend (a "material" target): ${p.materials.join(', ')}`);
+  if (p.beside?.length)
+    lines.push(
+      `its other parts, to read with it and quote from (they are answered already; give no record for them): ${JSON.stringify(p.beside.map((r) => r.text))}`,
+    );
   if (p.last)
     lines.push(
       `your last answer for this record: ${JSON.stringify(p.last)}`,

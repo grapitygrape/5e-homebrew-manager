@@ -118,8 +118,6 @@ export function planCalls(
   const toSend = (f: IntakeFamily): PlannedRecord[] => {
     const g = gated.get(f.id) ?? [];
     const picked = g.filter((x) => send.has(x.record.id));
-    // A family whose only pick is its own record going along ("parent") has nothing to ask.
-    if (picked.every((x) => x.reasons.every((r) => r === 'parent'))) return [];
     // A brew can repeat an entry word for word (a creature with the same
     // trait twice): one record id, asked once, or the reply can't answer both.
     const seen = new Set<string>();

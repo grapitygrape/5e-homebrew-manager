@@ -14,7 +14,7 @@ import type { IntakeOverlay } from './overlay.ts';
 import { callSizeOptions, type PlannedCall } from './plan.ts';
 import type { CheckOptions } from './reply.ts';
 import { intakeGaps, type IntakeCallMeta, type IntakeFiles, type IntakeGaps, type IntakeResultFile, type IntakeResultRecord } from './review.ts';
-import { checkCall, gateAll, planIntake, promptForCall, type IntakeContext } from './run.ts';
+import { checkCall, gateAll, gatedRecords, planIntake, promptForCall, type IntakeContext } from './run.ts';
 import { markSent, noteRecord, type IntakeRecordKey, type IntakeState, type ReplyOutcome } from './state.ts';
 import { TEMPLATE_VERSION } from './templates.ts';
 
@@ -214,10 +214,8 @@ export function reportText(
 /** The brew as it is now against the run: its records, what the gate picks, what's open or stale. */
 export function brewStatus(ctx: IntakeContext, state: IntakeState): { records: number; gaps: IntakeGaps } {
   const redo = new Set(Object.entries(state.records).filter(([, r]) => r.redo !== undefined).map(([id]) => id));
-  const picked = [...gateAll(ctx, { redo }).values()].flat();
   const hashes = new Map([...ctx.record].map(([id, r]) => [id, r.hash]));
-  const gated = picked.map((g) => ({ key: g.record.key, hash: g.record.hash }));
-  return { records: ctx.record.size, gaps: intakeGaps(state, gated, hashes) };
+  return { records: ctx.record.size, gaps: intakeGaps(state, gatedRecords(gateAll(ctx, { redo })), hashes) };
 }
 
 /**

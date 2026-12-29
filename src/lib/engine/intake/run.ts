@@ -38,7 +38,7 @@ import {
 } from './prompt.ts';
 import { sideEntryKeys, type ExportLike, type ExportReading, type RecordDoc } from './reading.ts';
 import { checkReply, parseReplyText, type CheckedRecord, type CheckOptions, type ReplyInput } from './reply.ts';
-import { planRun, recordKeyId, valueHash, type IntakeRecordKey, type IntakeState } from './state.ts';
+import { planRun, recordKeyId, valueHash, type GatedRecord, type IntakeRecordKey, type IntakeRecordState, type IntakeState } from './state.ts';
 import { TEMPLATE_VERSION } from './templates.ts';
 
 export interface IntakeContext {
@@ -187,6 +187,12 @@ export function gateAll(
   return out;
 }
 
+/** The gate's picks as `planRun` takes them. */
+export const gatedRecords = (gated: ReadonlyMap<string, GateResult[]>): GatedRecord[] =>
+  [...gated].flatMap(([family, results]) =>
+    results.map(({ record, reasons }) => ({ key: record.key, hash: record.hash, family, along: reasons.every((r) => r === 'parent') })),
+  );
+
 /**
  * The gate's picks kept to the records named, by `recordKeyId` (a fixed
  * eval list, or records a person chose). Gate with every family whole
@@ -217,11 +223,27 @@ const partsHeld = (ctx: IntakeContext, id: string): [string, string][] =>
     return held ? [[held, r.key.name] as [string, string]] : [];
   });
 
+/**
+ * What a species' or subclass's own record needs beside it when it's asked
+ * about by itself or again: the parts of its family the request (`asked`)
+ * isn't about. Its answer comes from their text, which isn't in its own as a
+ * background's feature is, and a new one replaces one made from all of them.
+ */
+function partsBeside(ctx: IntakeContext, id: string, asked: ReadonlySet<string>, rec: Partial<IntakeRecordState> = {}): Pick<PromptRecord, 'beside' | 'alone'> {
+  const parts = ctx.family.get(ctx.familyOfRecord.get(id)!)!.records.filter((r) => r.id !== id && !r.within);
+  const alone = !parts.some((r) => asked.has(r.id));
+  const answered = !!rec.applied || (!!rec.status && rec.status !== 'queued' && rec.status !== 'sent');
+  const reads = ['race', 'subclass'].includes(ctx.record.get(id)!.key.prop) && (alone || answered);
+  return { ...(alone ? { alone } : {}), ...(reads ? { beside: parts.filter((r) => !asked.has(r.id)) } : {}) };
+}
+
+/** `asked`: every record its request is about. */
 const promptRecord = (
   ctx: IntakeContext,
   id: string,
   reasons: PromptRecord['reasons'],
-  rec?: { redo?: string; problems?: string },
+  asked: ReadonlySet<string>,
+  rec?: Partial<IntakeRecordState>,
   last?: Obj,
 ): PromptRecord => ({
   record: ctx.record.get(id)!,
@@ -232,6 +254,7 @@ const promptRecord = (
   ...(rec?.redo ? { redo: rec.redo } : {}),
   ...(rec?.problems ? { problems: rec.problems } : {}),
   ...(last && (rec?.redo || rec?.problems) ? { last } : {}),
+  ...partsBeside(ctx, id, asked, rec),
 });
 
 /**
@@ -267,13 +290,9 @@ export function planIntake(
   gated: Map<string, GateResult[]>,
   opts: PlanOptions & { answered?: ReadonlySet<string>; only?: ReadonlySet<string> } = {},
 ): PlannedCall[] {
-  const all = [...gated.values()].flat();
-  const plan = planRun(
-    state,
-    all.map((g) => ({ key: g.record.key, hash: g.record.hash })),
-    opts.answered,
-  );
-  const send = new Set(plan.send.map((g) => recordKeyId(g.key)).filter((id) => !opts.only || opts.only.has(id)));
+  // Kept to `only` first: a record goes along with what is asked now, not with what waits.
+  const wanted = gatedRecords(gated).filter((g) => !opts.only || opts.only.has(recordKeyId(g.key)));
+  const send = new Set(planRun(state, wanted, opts.answered).send.map((g) => recordKeyId(g.key)));
   const twins = sharedParts(ctx, state, send);
   // A note or a failed answer's problems change the prompt, so they're part of the call id;
   // `fresh` is what tells a request made again from scratch from the first.
@@ -282,9 +301,9 @@ export function planIntake(
     const salt = [r.redo, r.problems, r.fresh].filter(Boolean).join('\n');
     if (salt) redo.set(id, salt);
   }
-  const reasons = new Map(all.map((g) => [g.record.id, g.reasons]));
+  const reasons = new Map([...gated.values()].flat().map((g) => [g.record.id, g.reasons]));
   const size = (id: string) =>
-    estimateTokens(recordBundle(1, promptRecord(ctx, id, reasons.get(id) ?? [], state.records[id]), ctx.reading));
+    estimateTokens(recordBundle(1, promptRecord(ctx, id, reasons.get(id) ?? [], send, state.records[id]), ctx.reading));
   const { answered: _a, only: _o, ...limits } = opts;
   return planCalls(ctx.families, gated, send, size, {
     salt: `${TEMPLATE_VERSION}|dnd5e ${ctx.refs.dnd5e}`,
@@ -308,7 +327,8 @@ export function promptForCall(
     .filter(Boolean);
   const texts = call.records.map((r) => ctx.record.get(r.id)?.text).filter((t): t is Obj => !!t);
   const context = [...new Set([...contexts, conditionContext(texts, ctx.brew), creatureContext(call.records.flatMap((r) => ctx.record.get(r.id) ?? []), ctx.creatures)])].filter(Boolean).join('\n\n');
-  const records = call.records.map((r) => promptRecord(ctx, r.id, r.reasons, state?.records[r.id], last?.get(r.id)));
+  const asked = new Set(call.records.map((r) => r.id));
+  const records = call.records.map((r) => promptRecord(ctx, r.id, r.reasons, asked, state?.records[r.id], last?.get(r.id)));
   return buildPrompt(call.kind, context, records, ctx.reading, ctx.refs);
 }
 

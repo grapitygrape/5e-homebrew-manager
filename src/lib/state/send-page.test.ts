@@ -12,6 +12,7 @@ import type { ExportOutcome } from '#lib/foundry-export.ts';
 import type { TickedSend } from '#lib/foundry-send.ts';
 import type { BridgeClientInfo } from '#lib/engine/foundry/types.ts';
 import type { IntakeFiles, IntakeOverlay, IntakeState } from '#lib/engine/intake/index.ts';
+import type { Obj } from '#lib/util.ts';
 
 const disk = vi.hoisted(() => ({
   brew: {} as Record<string, unknown>,
@@ -174,11 +175,10 @@ async function ask({ prompt }: AgentAsk) {
     for (const [, n, name] of prompt.matchAll(/===== ENTRY (\d+): (.+)/g)) out[n] = verdicts[name] ?? { verdict: 'fine', why: '' };
     return { text: fenced(out), stopReason: 'end_turn' };
   }
-  const all = (['item', 'spell'] as const).flatMap((prop) => ((disk.brew[prop] ?? []) as { name: string }[]).map((r) => ({ prop, name: r.name })));
-  const about = all.filter((r) => prompt.includes(`"name":"${r.name}"`));
+  const about = [...prompt.matchAll(/^key: (.+)$/gm)].map((m) => JSON.parse(m[1]) as { name: string });
   asked.push(about.map((r) => r.name).join('+'));
   if (about.some((r) => refused.includes(r.name))) return { text: '', stopReason: 'refusal' };
-  const records = about.map(({ prop, name }) => ({ key: { prop, name, source: 'TTR' }, ...(answers[name] as object) }));
+  const records = about.map((key) => ({ key, ...(answers[key.name] as object) }));
   return { text: fenced({ records }), stopReason: 'end_turn' };
 }
 
@@ -1253,5 +1253,149 @@ describe('one entry at a time, after review', () => {
     await page.prepareOnly(boots, { again: true });
     expect([asked, page.problem]).toEqual([[], '']);
     expect(records()[0].redo).toBeUndefined();
+  });
+});
+
+/** An entry whose own record goes along with its traits or features, and what an answer sets on it. */
+const GOES_ALONG = [
+  {
+    what: 'species',
+    prop: 'race',
+    name: 'Waxborn',
+    part: 'Guttering Tongue',
+    says: '"entries":["You can speak Primordial."]',
+    book: {
+      race: [
+        {
+          name: 'Waxborn', source: 'TTR', size: ['M'], speed: 30,
+          entries: [{ type: 'entries', name: 'Guttering Tongue', entries: ['You can speak Primordial.'] }],
+        },
+      ],
+    },
+    own: { speed: 35 },
+    native: { field: 'languageProficiencies', value: [{ primordial: true }], quote: 'You can speak Primordial.' },
+    editPart: (r: Obj) => ({ ...r, entries: [{ type: 'entries', name: 'Guttering Tongue', entries: ['You can speak and read Primordial.'] }] }),
+    partOf: 'race',
+  },
+  {
+    what: 'background',
+    prop: 'background',
+    name: 'Wick Trader',
+    part: 'Market Stall',
+    says: '"entries":["You can speak Primordial."]',
+    book: {
+      background: [
+        {
+          name: 'Wick Trader', source: 'TTR', skillProficiencies: [{ history: true }],
+          entries: [{ type: 'entries', name: 'Feature: Market Stall', entries: ['You can speak Primordial.'] }],
+        },
+      ],
+    },
+    own: { skillProficiencies: [{ insight: true }] },
+    native: { field: 'languageProficiencies', value: [{ primordial: true }], quote: 'You can speak Primordial.' },
+    editPart: (r: Obj) => ({ ...r, entries: [{ type: 'entries', name: 'Feature: Market Stall', entries: ['You can speak and read Primordial.'] }] }),
+    partOf: 'background',
+  },
+  {
+    what: 'subclass',
+    prop: 'subclass',
+    name: 'Tallow Domain',
+    part: 'Domain Spells',
+    says: '"entries":["You always have {@spell bless} prepared."]',
+    book: {
+      subclass: [
+        {
+          name: 'Tallow Domain', shortName: 'Tallow', source: 'TTR', className: 'Cleric', classSource: 'PHB',
+          subclassFeatures: ['Domain Spells|Cleric|PHB|Tallow|TTR|1'],
+        },
+      ],
+      subclassFeature: [
+        {
+          name: 'Domain Spells', source: 'TTR', className: 'Cleric', classSource: 'PHB', subclassShortName: 'Tallow', subclassSource: 'TTR', level: 1,
+          entries: ['You always have {@spell bless} prepared.'],
+        },
+      ],
+    },
+    own: { spellcastingAbility: 'wis' },
+    native: { field: 'additionalSpells', value: [{ prepared: { 1: ['bless|phb'] } }], quote: 'You always have bless prepared.' },
+    editPart: (r: Obj) => ({ ...r, entries: ['You always have {@spell bless} prepared, whatever you pray for.'] }),
+    partOf: 'subclassFeature',
+  },
+];
+
+describe.each(GOES_ALONG)('the own record of a $what', ({ prop, name, part, says, book, own, native, editPart, partOf }) => {
+  const KEEP = { verdict: 'keep', why: 'It has what the text says.' };
+  const HOLDS = { verdict: 'change', why: 'The text gives it.', native: [native] };
+
+  /** The entry prepared with this answer for its own record. */
+  async function prepared(answer: object) {
+    disk.brew = { _meta: disk.brew._meta, ...structuredClone(book) };
+    answers = { [name]: answer, [part]: KEEP };
+    const page = await opened();
+    await page.start();
+    expect(page.problem).toBe('');
+    expect(asked[0]).toBe(`${name}+${part}`);
+    expect(page.prepared(page.rows[0])).toBe('ready');
+    asked = [];
+  }
+  const edit = (at: string, to: (r: Obj) => Obj) => (disk.brew[at] = (disk.brew[at] as Obj[]).map(to));
+  const requests = () => asked.filter((a) => a !== 'read');
+  const held = () => Object.values((disk.overlay as IntakeOverlay).records).find((r) => r.key.prop === prop);
+
+  it('asks nothing when nothing is edited', async () => {
+    await prepared(HOLDS);
+    const page = await reopened();
+    expect([page.prepared(page.rows[0]), page.todo]).toEqual(['ready', []]);
+    await page.prepareOnly(page.rows[0]);
+    expect(requests()).toEqual([]);
+  });
+
+  it('has nothing to prepare when its answer held nothing and only its own fields are edited', async () => {
+    await prepared(KEEP);
+    edit(prop, (r) => ({ ...r, ...own }));
+    const page = await reopened();
+    expect([page.prepared(page.rows[0]), page.todo]).toEqual(['ready', []]);
+    await page.prepareOnly(page.rows[0]);
+    expect(requests()).toEqual([]);
+    expect(page.prepared(page.rows[0])).toBe('ready');
+  });
+
+  it('is asked about again, with its parts to read, when its answer held something', async () => {
+    await prepared(HOLDS);
+    expect(held()?.native).toHaveLength(1);
+    edit(prop, (r) => ({ ...r, ...own }));
+    const page = await reopened();
+    expect(page.prepared(page.rows[0])).toBe('changed');
+    expect(page.todo.map((e) => e.name)).toEqual([name]);
+
+    await page.prepareOnly(page.rows[0]);
+    expect(requests()).toEqual([name]);
+    const call = (disk.state as IntakeState).records[page.rows[0].records[0]].call!;
+    // The part whose words its answer quotes.
+    expect(disk.prompts[call]).toContain(says);
+    expect(disk.prompts[call]).not.toContain('its traits are asked about');
+    expect([page.prepared(page.rows[0]), page.todo]).toEqual(['ready', []]);
+    expect(held()?.hash).toBe((disk.state as IntakeState).records[page.rows[0].records[0]].hash);
+  });
+
+  it('goes along with an edited part as before', async () => {
+    await prepared(KEEP);
+    edit(partOf, editPart);
+    const page = await reopened();
+    expect(page.prepared(page.rows[0])).toBe('changed');
+    await page.prepareOnly(page.rows[0]);
+    // A species and a background hold the text of their parts, so they are edited with them.
+    expect(requests()).toEqual([partOf === prop ? `${name}+${part}` : part]);
+    expect(page.prepared(page.rows[0])).toBe('ready');
+  });
+
+  it('is nothing to prepare when it was never asked about and its parts are prepared', async () => {
+    await prepared(KEEP);
+    const { records } = disk.state as IntakeState;
+    for (const id of Object.keys(records)) if (records[id].key.prop === prop) delete records[id];
+    const page = await reopened();
+    expect([page.prepared(page.rows[0]), page.todo]).toEqual(['ready', []]);
+    await page.prepareOnly(page.rows[0]);
+    expect(requests()).toEqual([]);
   });
 });

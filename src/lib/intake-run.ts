@@ -43,15 +43,18 @@ import {
   FIX_KIND,
   fixStep,
   gateAll,
+  gatedRecords,
   entryState,
   markReplied,
   lastAnswers,
   markSecondRead,
   planFileWrite,
+  planRun,
   overlayExport,
   planStep,
   prepareIntake,
   readSecondReply,
+  recordKeyId,
   redoUnseenCasts,
   requestFresh,
   secondReadBatches,
@@ -450,17 +453,25 @@ export interface FileEntry {
   name: string;
   /** families.ts `IntakeKind`. */
   kind: string;
-  /** `new`: never asked about. `changed`: its text is another than the one answered. */
+  /** `new`: never asked about. `changed`: its text is another than the one answered, and a plan would ask again. */
   is: 'new' | 'changed' | 'same';
 }
 
-/** Every entry of the file that becomes something in Foundry, and what's new or changed since the run. */
+/**
+ * Every entry of the file that becomes something in Foundry, and what's new or changed since the run.
+ * New and changed are what a plan would ask about: a record that only goes along (engine/intake/state.ts
+ * `planRun`) stays the same when nothing would, and isn't listed when nobody ever did.
+ */
 export function fileEntries(ctx: IntakeContext, state: IntakeState): FileEntry[] {
-  const picked = [...gateAll(ctx, { all: new Set(ctx.families.map((f) => f.id)) }).values()].flat();
-  return picked.map(({ record: { id, hash, key } }) => {
+  const gated = gatedRecords(gateAll(ctx, { all: new Set(ctx.families.map((f) => f.id)) }));
+  const asked = new Set(planRun(state, gated).send.map((g) => recordKeyId(g.key)));
+  return gated.flatMap(({ key, hash, family, along }): FileEntry[] => {
+    const id = recordKeyId(key);
     const was = state.records[id]?.hash;
-    const kind = ctx.family.get(ctx.familyOfRecord.get(id) ?? '')?.kind ?? 'item';
-    return { id, name: key.name, kind, is: !was ? 'new' : was === hash ? 'same' : 'changed' };
+    const settled = along && !asked.has(id);
+    if (settled && !was) return [];
+    const kind = ctx.family.get(family!)?.kind ?? 'item';
+    return [{ id, name: key.name, kind, is: !was ? 'new' : settled || was === hash ? 'same' : 'changed' }];
   });
 }
 

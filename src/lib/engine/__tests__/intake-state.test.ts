@@ -3,6 +3,7 @@ import { describe, it, expect } from 'vitest';
 import {
   callId,
   decide,
+  dropCall,
   emptyIntakeState,
   intakeStateText,
   markQueued,
@@ -300,6 +301,21 @@ describe('intake state: translated again from scratch', () => {
   it('is still a new request after its file is read again', () => {
     const s = markQueued(requestFresh(answered(), [ember1], T2), recs, T2);
     expect(parseIntakeState(intakeStateText(s)).state.records[ember1].fresh).toBe(T2);
+  });
+});
+
+describe('intake state: a request given up on', () => {
+  const ember1 = recordKeyId(emberKey);
+  const edited = [gated(emberKey, { ...ember, entries: ['A whip of ash.'] })];
+
+  it('forgets one never answered, and keeps asking about one whose earlier answer is in use', () => {
+    const never = markSent(emptyIntakeState(), { id: 'c1', sentAt: T0 }, edited);
+    expect(dropCall(never, 'c1', T1).records).toEqual({});
+    const used = markSent(decide(answered(), ember1, 'accepted', T1, { applied: 'f00d' }), { id: 'c2', sentAt: T1 }, edited);
+    const s = dropCall(used, 'c2', T2);
+    expect(s.records[ember1]).toEqual({ key: emberKey, hash: '', status: 'queued', at: T2, applied: 'f00d' });
+    // Also when it is only there for the rest of its family.
+    expect(planRun(s, [{ ...edited[0], family: 'f', along: true }]).send).toHaveLength(1);
   });
 });
 

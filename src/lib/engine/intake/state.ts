@@ -17,6 +17,10 @@
  *     now and which are waiting on the creator or done. A record sent in a
  *     call that never got a reply (the app closed mid-run) is sent again; a
  *     rejected one isn't, until its text changes.
+ *   - A record that only goes along (`along`) is asked about with the rest of
+ *     its family, or by itself when its text changed and its last answer may
+ *     have held something for Foundry. Whatever asks what is left to do goes
+ *     by `planRun`, so nothing reads as changed that no request is made for.
  *   - Every transition returns a new state; nothing here reads or writes
  *     files or calls a model.
  */
@@ -250,6 +254,10 @@ export function callId(
 export interface GatedRecord {
   key: IntakeRecordKey;
   hash: string;
+  /** The family it's in; set on every record of a plan that has some going along. */
+  family?: string;
+  /** It's there for the rest of its family (gate.ts `parent`), not for itself. */
+  along?: boolean;
 }
 
 export interface RunPlan {
@@ -262,6 +270,14 @@ export interface RunPlan {
   /** Accepted earlier, but the record changed since: its side data may be out of date. */
   stale: string[];
 }
+
+/**
+ * Whether the last answer about a record put something in Foundry, or may have.
+ * An answer that changes something is only ever `proposed` or `accepted`; a
+ * `kept` or `rejected` one leaves nothing there. One that failed, or hasn't
+ * come, can't be told, so it counts.
+ */
+const mayHoldSomething = (s: IntakeRecordState | undefined): boolean => !!s && s.status !== 'kept' && s.status !== 'rejected';
 
 /**
  * `answered`: calls with a reply on disk not checked yet; their records
@@ -310,6 +326,14 @@ export function planRun(state: IntakeState, gated: GatedRecord[], answered?: Rea
         plan.send.push(g);
     }
   }
+  // One that goes along has nothing to ask by itself, unless what its last answer made is out of date.
+  const asked = new Set(plan.send.filter((g) => !g.along).map((g) => g.family));
+  const waits = (g: GatedRecord) => {
+    const s = state.records[recordKeyId(g.key)];
+    return !!g.along && !asked.has(g.family) && s?.redo === undefined && !mayHoldSomething(s);
+  };
+  plan.done.push(...plan.send.filter(waits).map((g) => recordKeyId(g.key)));
+  plan.send = plan.send.filter((g) => !waits(g));
   return plan;
 }
 
@@ -469,14 +493,16 @@ export function markReplied(
 /**
  * Go on without a request that gets no answer. An answer it was to correct
  * comes back, still called wrong; a record with none counts as never asked,
- * so Send to Foundry offers it again.
+ * so Send to Foundry offers it again. One with an earlier answer in use stays
+ * queued: forgotten, that answer would pass for one to the text as it is now.
  */
 export function dropCall(state: IntakeState, id: string, at: string): IntakeState {
   const records = Object.fromEntries(
-    Object.entries(state.records).flatMap(([rid, rec]) => {
+    Object.entries(state.records).flatMap(([rid, rec]): [string, IntakeRecordState][] => {
       if (rec.call !== id || rec.status !== 'sent') return [[rid, rec]];
       const { redo: _d, problems: _p, last: _l, first, ...rest } = rec;
-      return first ? [[rid, { ...rest, status: first.status, call: first.call, second: first.second, at }]] : [];
+      if (first) return [[rid, { ...rest, status: first.status, call: first.call, second: first.second, at }]];
+      return rec.applied ? [[rid, { key: rec.key, hash: '', status: 'queued', at, applied: rec.applied }]] : [];
     }),
   );
   return { ...state, records };

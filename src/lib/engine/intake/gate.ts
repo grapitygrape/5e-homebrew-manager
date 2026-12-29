@@ -21,7 +21,8 @@
  * for these reasons alone, except a class whose multiclassing is only prose;
  * a species or background record goes along when any of its traits does
  * (its native fields are proposed on it), and a background with no feature
- * goes by itself. Pure.
+ * goes by itself. Whether one that goes along is asked about is `planRun`'s to
+ * say (state.ts). Pure.
  */
 import { isObj, type Obj } from '../../util.ts';
 import { MODEL_GAP_KINDS as EXPORTER_MODEL_GAPS } from '../json-renderer/foundry/dnd5e/gaps.ts';

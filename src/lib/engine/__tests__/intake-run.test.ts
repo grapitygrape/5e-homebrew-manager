@@ -770,6 +770,22 @@ describe('native fields and scales', () => {
     expect(given).toMatch(/level 7: fear, 1 free use per (?:short|long) rest/);
     expect(text()).not.toContain('already puts on the sheet');
   });
+  it("shows a species' own record the traits it isn't asked with, when its answer is replaced", () => {
+    const trait = (name: string, text: string) => ({ type: 'entries', name, entries: [text] });
+    const book = (glow: string) => ({ _meta: brew._meta, race: [{ name: 'Waxborn', source: 'TestBrew', entries: [trait('Glow', glow), trait('Tongue', 'You can speak Primordial.')] }] });
+    const all = (c: ReturnType<typeof prepareIntake>) => gateAll(c, { all: new Set(c.families.map((f) => f.id)) });
+    const was = prepareIntake(book('You shed dim light.'), { exporter, refs });
+    const [first] = planIntake(was, emptyIntakeState(), all(was));
+    expect(promptForCall(was, first).text).not.toContain('its other parts');
+    let state = markSent(emptyIntakeState(), { id: first.id, sentAt: 't0' }, first.records);
+    state = markReplied(state, first.id, first.records.map((r) => ({ id: r.id, outcome: r.key.prop === 'race' ? 'change' : 'keep' })), 't1');
+    const now = prepareIntake(book('You shed bright light.'), { exporter, refs });
+    const calls = planIntake(now, state, all(now));
+    expect(calls.map((c) => c.records.map((r) => r.key.name))).toEqual([['Waxborn', 'Glow']]);
+    const line = promptForCall(now, calls[0], state).text.split('\n').find((l) => l.startsWith('its other parts'));
+    expect(line).toContain('You can speak Primordial.');
+    expect(line).not.toContain('bright light');
+  });
   it('asks about a background with no feature of its own', () => {
     const b = { _meta: brew._meta, background: [{ name: 'Ferrier', source: 'TestBrew', entries: ['You shod horses.'] }] };
     const c = prepareIntake(b, { exporter, refs });
