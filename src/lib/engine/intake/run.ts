@@ -43,6 +43,7 @@ import {
   mayHoldSomething,
   planRun,
   recordKeyId,
+  textMoved,
   valueHash,
   type GatedRecord,
   type IntakeRecordKey,
@@ -206,8 +207,8 @@ export function gateForPlan(ctx: IntakeContext, state: IntakeState, gapsOnly = f
   const ids = (which: (r: IntakeRecordState) => boolean) => new Set(Object.entries(state.records).filter(([, r]) => which(r)).map(([id]) => id));
   return gateAll(ctx, {
     redo: ids((r) => r.redo !== undefined),
-    // A failed answer is asked again even when only gaps are asked for.
-    retry: ids((r) => r.status === 'invalid' && !!r.problems),
+    // A failed answer is asked again even when only gaps are asked for, and stays in the plan until the next one comes.
+    retry: ids((r) => !!r.problems),
     held: ids(mayHoldSomething),
     ...(gapsOnly ? {} : { all: new Set(ctx.families.map((f) => f.id)) }),
   });
@@ -234,14 +235,14 @@ export const gatedRecords = (ctx: IntakeContext, gated: ReadonlyMap<string, Gate
   );
 
 /**
- * The state with `parts` on the answers from before it was kept: the parts as
+ * The state with `parts` on the answers from before they were kept: the parts as
  * they were last asked about. It can't tell a part that was never asked about,
  * or is gone since. To save before a part is asked again, or its edit is
  * forgotten.
  */
 export function withParts(ctx: IntakeContext, state: IntakeState): IntakeState {
   const added = Object.entries(state.records).flatMap(([id, r]): [string, IntakeRecordState][] => {
-    const now = r.parts || !mayHoldSomething(r) ? undefined : partsNow(ctx, id);
+    const now = r.parts ? undefined : partsNow(ctx, id);
     if (!now) return [];
     // One without a document isn't asked about, so what the state says of it may be of long ago.
     const was = (part: string) => (ctx.reading.byRecord.has(part) ? state.records[part]?.hash : undefined);
@@ -293,7 +294,9 @@ function partsBeside(ctx: IntakeContext, id: string, asked: ReadonlySet<string>,
   const { prop } = ctx.record.get(id)!.key;
   const parts = ctx.family.get(ctx.familyOfRecord.get(id)!)!.records.filter((r) => r.id !== id && !r.within);
   const alone = !parts.some((r) => asked.has(r.id));
-  const answered = !!rec.applied || (rec.status !== 'queued' && rec.status !== 'sent');
+  // One sent again and planned once more before its answer still counts: the same request needs the same text.
+  const again = rec.last ?? rec.first ?? freshOf(rec, gatedRecord(ctx, ctx.record.get(id)!));
+  const answered = !!rec.applied || !!again || (rec.status !== 'queued' && rec.status !== 'sent');
   const reads = READS_PARTS.has(prop) && prop !== 'background' && (alone || answered);
   return { ...(alone ? { alone } : {}), ...(reads ? { beside: parts.filter((r) => !asked.has(r.id)) } : {}) };
 }
@@ -357,11 +360,13 @@ export function planIntake(
   const send = new Set(planRun(state, wanted, opts.answered).send.map((g) => recordKeyId(g.key)));
   const twins = sharedParts(ctx, state, send);
   // A note or a failed answer's problems change the prompt, so they're part of the call id;
-  // `fresh` is what tells a request made again from scratch from the first.
+  // `fresh` is what tells a request made again from scratch from the first. A failure at
+  // another text is left out, as `markSent` leaves it out: planned again, the id is the same.
   const now = new Map(wanted.map((g) => [recordKeyId(g.key), g]));
   const redo = new Map<string, string>();
   for (const [id, r] of Object.entries(state.records)) {
-    const salt = [r.redo, r.problems, freshOf(r, now.get(id))].filter(Boolean).join('\n');
+    const g = now.get(id);
+    const salt = [r.redo, g && textMoved(r, g) ? undefined : r.problems, freshOf(r, g)].filter(Boolean).join('\n');
     if (salt) redo.set(id, salt);
   }
   const reasons = new Map([...gated.values()].flat().map((g) => [g.record.id, g.reasons]));

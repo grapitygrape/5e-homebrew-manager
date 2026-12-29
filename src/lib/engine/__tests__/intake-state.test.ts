@@ -339,6 +339,42 @@ describe('intake state: an answer made from other parts too', () => {
     expect(freshOf(sent.records[ember1], own('2'))).toBe(id);
   });
 
+  it('is the same request when planned again before its answer, whatever was edited', () => {
+    const edited = { hash: recordHash({ ...ember, level: 2 }) };
+    const again = markReplied(markSent(accepted(), { id: 'c2', sentAt: T2 }, [own('2')]), 'c2', [{ id: ember1, outcome: 'change' }], T2);
+    const { parts: _, ...plain } = own('1');
+    const spell = markReplied(markSent(emptyIntakeState(), { id: 'c1', sentAt: T0 }, [plain]), 'c1', [{ id: ember1, outcome: 'keep' }], T1);
+    const cases: [IntakeState, GatedRecord][] = [
+      [again, { ...own('2'), ...edited }],
+      [requestFresh(accepted(), [ember1], T2), { ...own('1'), ...edited }],
+      [requestFresh(spell, [ember1], T2), { ...plain, ...edited }],
+    ];
+    for (const [s, now] of cases) {
+      const first = freshOf(s.records[ember1], now);
+      expect(freshOf(markSent(s, { id: 'c3', sentAt: T2 }, [now]).records[ember1], now)).toBe(first);
+    }
+  });
+
+  it('is a request of its own after an edit there and back', () => {
+    const there = markSent(accepted(), { id: 'c2', sentAt: T2 }, [own('2')]);
+    const ids = [freshOf(there.records[ember1], own('2')), freshOf(there.records[ember1], own('1'))];
+    // Its own text there and back, with a part changed since: not the first request, which had the part's old text.
+    const edited = markSent(accepted(), { id: 'c2', sentAt: T2 }, [{ ...own('1'), hash: 'other' }]);
+    ids.push(freshOf(edited.records[ember1], own('3')));
+    expect(ids.every(Boolean)).toBe(true);
+    expect(new Set(ids).size).toBe(3);
+  });
+
+  it.each(['keep', 'rejected'])('goes along with a part it was not made from after "%s", and is never asked by itself for it', (last) => {
+    const sent = markSent(emptyIntakeState(), { id: 'c1', sentAt: T0 }, [own('1')]);
+    const kept = markReplied(sent, 'c1', [{ id: ember1, outcome: last === 'keep' ? 'keep' : 'change' }], T1);
+    const s = last === 'keep' ? kept : decide(kept, ember1, 'rejected', T1);
+    const part: GatedRecord = { ...gated(wardKey, ward), family: 'f' };
+    expect(planRun(s, [own('2'), part]).send).toEqual([own('2'), part]);
+    expect(planRun(s, [own('1'), part]).send).toEqual([part]);
+    expect(planRun(s, [own('2')]).send).toEqual([]);
+  });
+
   it('drops the tries at the text before, and keeps its parts when it starts over', () => {
     const s = requestRedo(accepted(), ember1, 'Make it a save.', T1);
     expect(markSent(s, { id: 'c2', sentAt: T2 }, [own('1')]).records[ember1].first).toBeTruthy();

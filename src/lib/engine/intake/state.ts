@@ -287,12 +287,16 @@ export const mayHoldSomething = (s: IntakeRecordState | undefined): boolean => !
 
 const partsMoved = (s: IntakeRecordState, g: GatedRecord): boolean => !!s.parts && !!g.parts && canonical(s.parts) !== canonical(g.parts);
 
-/** Whether a record's text is another than the one last asked about. Its parts' text only matters to an answer that holds something. */
-export const textMoved = (s: IntakeRecordState, g: GatedRecord): boolean => s.hash !== g.hash || (mayHoldSomething(s) && partsMoved(s, g));
+/** Whether a record's text, or its parts', is another than the one last asked about. */
+export const textMoved = (s: IntakeRecordState, g: GatedRecord): boolean => s.hash !== g.hash || partsMoved(s, g);
 
-/** The `fresh` of a request about it now: with only its parts changed, its own hash would give the last request's id. */
+/**
+ * The `fresh` of a request about it now. Another text's isn't carried over:
+ * `markSent` keeps what this says, so a plan made again before the answer has
+ * the same id. An own record gets one from its parts, which its hash leaves out.
+ */
 export const freshOf = (s: IntakeRecordState, g: GatedRecord | undefined): string | undefined =>
-  g && s.hash === g.hash && textMoved(s, g) ? valueHash(g.parts) : s.fresh;
+  !g || !textMoved(s, g) ? s.fresh : g.parts && valueHash(g.parts);
 
 /**
  * `answered`: calls with a reply on disk not checked yet; their records
@@ -368,7 +372,7 @@ const withRecord = (
 
 /** The retry a record carries on, while its text is the same; changed text starts afresh. */
 const retryOf = (prev: IntakeRecordState | undefined, r: GatedRecord): Pick<IntakeRecordState, 'problems' | 'retried' | 'secondFix' | 'last' | 'first' | 'fresh'> => {
-  if (prev?.hash !== r.hash) return {};
+  if (!prev) return {};
   const fresh = freshOf(prev, r);
   return {
     ...(textMoved(prev, r)

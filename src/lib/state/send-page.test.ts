@@ -141,7 +141,7 @@ const { AgentPick } = await import('./agent-pick.svelte.ts');
 const { applyIntakeOverlay, dropCall, emptyIntakeState, emptyOverlay } = await import('#lib/engine/intake/index.ts');
 const { getIntakeFiles } = await import('#lib/api/index.ts');
 const { readIntakeContext } = await import('#lib/intake-run.ts');
-const { planIntakeRun, previewApplyToFile } = await import('#lib/intake-run.ts');
+const { planIntakeRun, previewApplyToFile, startOver } = await import('#lib/intake-run.ts');
 const { versionHash } = await import('#lib/engine/foundry/send-rows.ts');
 
 const item = (name: string, text: string) => ({ name, source: 'TTR', rarity: 'uncommon', wondrous: true, entries: [text] });
@@ -1244,6 +1244,31 @@ describe('one entry at a time, after review', () => {
     expect(page.waitingOf(now).flatMap((c) => c.records.map((r) => r.key.name))).toContain('Bright Wick');
   });
 
+  it('says that the last answer failed also when its request is planned again', async () => {
+    disk.brew = { _meta: disk.brew._meta, race: [waxborn(trait('Bright Wick', 'Your hair is a wick.'))] };
+    const page = await byHand();
+    await page.prepareOnly(rowOf(page, 'Waxborn'));
+    const wick = () => records().find((r) => r.key.name === 'Bright Wick')!;
+    Object.assign(wick(), { status: 'invalid', problems: 'no quote', retried: true });
+    for (const _ of [1, 2]) {
+      await planIntakeRun('Tallow.json');
+      expect(disk.prompts[wick().call!]).toContain('picked because: your last answer failed the checks');
+    }
+  });
+
+  it('keeps its request when an entry whose answer failed is edited and planned twice', async () => {
+    const page = await reopened();
+    await page.prepareOnly(rowOf(page, 'Fenwalker Boots'));
+    const [id] = page.rows.find((r) => r.name === 'Fenwalker Boots')!.records;
+    const call = () => (disk.state as IntakeState).records[id].call;
+    Object.assign((disk.state as IntakeState).records[id], { status: 'invalid', problems: 'no quote', retried: true });
+    disk.brew.item = [{ ...BOOTS, rarity: 'rare' }];
+    await planIntakeRun('Tallow.json');
+    const first = call();
+    await planIntakeRun('Tallow.json');
+    expect(call()).toBe(first);
+  });
+
   it('asks nothing for an entry gone from the file since', async () => {
     const page = await reopened();
     await page.prepareOnly(rowOf(page, 'Fenwalker Boots'));
@@ -1381,14 +1406,13 @@ describe.each(GOES_ALONG)('the own record of a $what', (entry) => {
     expect(held()?.hash).toBe((disk.state as IntakeState).records[page.rows[0].records[0]].hash);
   });
 
-  it('goes along with an edited part as before', async () => {
+  it('goes along with an edited part, whatever its last answer', async () => {
     await prepared(KEEP);
     edit(partOf, editPart);
     const page = await reopened();
     expect(page.prepared(page.rows[0])).toBe('changed');
     await page.prepareOnly(page.rows[0]);
-    // A species and a background hold the text of their parts, so they are edited with them.
-    expect(requests()).toEqual([partOf === prop ? `${name}+${part}` : part]);
+    expect(requests()).toEqual([`${name}+${part}`]);
     expect(page.prepared(page.rows[0])).toBe('ready');
   });
 
@@ -1410,6 +1434,33 @@ describe.each(GOES_ALONG)('the own record of a $what', (entry) => {
     await page.prepareOnly(page.rows[0]);
     expect(requests()).toEqual([`${name}+${part}`]);
     expect([page.prepared(page.rows[0]), page.todo]).toEqual(['ready', []]);
+  });
+
+  it('is in the same request when planned again before the answer', async () => {
+    const requestsNow = () => disk.calls.filter((c) => !disk.replies[c.id]).map((c) => c.id);
+    const twice = async () => {
+      await planIntakeRun('Tallow.json');
+      const first = requestsNow();
+      expect(first).toHaveLength(1);
+      const prompt = disk.prompts[first[0]];
+      await planIntakeRun('Tallow.json');
+      expect(requestsNow()).toEqual(first);
+      expect(disk.prompts[first[0]]).toBe(prompt);
+    };
+    await prepared(HOLDS);
+    edit(partOf, editPart);
+    const page = await reopened();
+    await page.prepareOnly(page.rows[0]);
+    // Asked again for its part, then edited itself.
+    edit(prop, (r) => ({ ...r, ...own }));
+    await twice();
+
+    // The same when it was to be translated again from scratch.
+    await prepared(HOLDS);
+    for (const c of requestsNow()) disk.calls = disk.calls.filter((x) => x.id !== c);
+    await startOver('Tallow.json', new Set(Object.keys((disk.state as IntakeState).records)));
+    edit(prop, (r) => ({ ...r, ...own }));
+    await twice();
   });
 
   it('is still asked about when its answer failed and the next request is left out', async () => {
@@ -1483,6 +1534,61 @@ describe('the spells a subclass gives', () => {
     await later.prepareOnly(later.rows[0]);
     expect(requests()).toEqual([entry.name]);
     expect(later.todo).toEqual([]);
+  });
+
+  /** Prepared with two features, the first naming a spell it only casts, and this answer for the subclass itself. */
+  const twoFeatures = async (answer: object) => {
+    const [subclass] = entry.book.subclass!;
+    const [feature] = entry.book.subclassFeature!;
+    const casts = { ...feature, entries: ['Once a day, you can cast {@spell bless}.'] };
+    const lore = { ...feature, name: 'Candle Lore', entries: ['You can read by candlelight.'] };
+    answers['Candle Lore'] = KEEP;
+    const subclassFeatures = [...subclass.subclassFeatures, 'Candle Lore|Cleric|PHB|Tallow|TTR|1'];
+    disk.brew = { _meta: disk.brew._meta, subclass: [{ ...subclass, subclassFeatures }], subclassFeature: [casts, lore] };
+    answers = { ...answers, [entry.name]: answer, [entry.part]: KEEP };
+    const page = await opened();
+    await page.start();
+    expect(asked[0].split('+').sort()).toEqual(['Candle Lore', entry.part, entry.name]);
+    asked = [];
+  };
+  const teach = (says: string) => edit('subclassFeature', (r) => (r.name === 'Candle Lore' ? { ...r, entries: [says] } : r));
+  const TEACHES = 'You always have {@spell command} prepared.';
+  const own = () => Object.values((disk.state as IntakeState).records).find((r) => r.key.prop === 'subclass')!;
+
+  it.each(['kept', 'kept, saved before the parts were', 'rejected'])('are asked about when a feature starts to teach one and the subclass was %s', async (was) => {
+    await twoFeatures(KEEP);
+    if (was === 'rejected') own().status = 'rejected';
+    if (was.includes('saved before')) delete own().parts;
+    expect((await reopened()).todo).toEqual([]);
+    teach(TEACHES);
+    const page = await reopened();
+    expect(page.todo.map((e) => e.name)).toEqual([entry.name, 'Candle Lore']);
+    answers[entry.name] = { verdict: 'change', why: 'It teaches it.', native: [{ field: 'additionalSpells', value: [{ prepared: { 1: ['command|phb'] } }], quote: 'You always have command prepared.' }] };
+    await page.prepareOnly(page.rows[0]);
+    expect(requests()).toEqual([`${entry.name}+Candle Lore`]);
+    expect(spellsUsed()).toEqual([{ prepared: { 1: ['command|phb'] } }]);
+    expect((await reopened()).todo).toEqual([]);
+  });
+
+  it('are read from every feature, also when the request is planned again before its answer', async () => {
+    await twoFeatures(KEEP);
+    const before = own().call;
+    teach(TEACHES);
+    await planIntakeRun('Tallow.json');
+    const call = own().call!;
+    expect(call).not.toBe(before);
+    const prompt = disk.prompts[call];
+    expect(prompt).toContain('Once a day, you can cast {@spell bless}.');
+    await planIntakeRun('Tallow.json');
+    expect([own().call, disk.prompts[call]]).toEqual([call, prompt]);
+  });
+
+  it('are not asked about while no feature names one', async () => {
+    await twoFeatures(KEEP);
+    edit('subclassFeature', (r) => ({ ...r, entries: ['You can read by candlelight, and by moonlight.'] }));
+    const page = await reopened();
+    await page.prepareOnly(page.rows[0]);
+    expect(requests().join().split(/[+,]/).sort()).toEqual(['Candle Lore', entry.part]);
   });
 
   it('need no new answer when a fix of a feature is written into the file', async () => {
