@@ -165,6 +165,15 @@ export function world(brew: Obj, prefix = 'world') {
       uuid: `Compendium.${pack}.${kinds.get(pack)}.${id}`,
     })),
   }));
+  /** As the module's packs.js finds one: by id alone when it's given, else by the type; a new one gets a name nobody has. */
+  const packFor = ({ key, id }: { key: string; id?: string }): string => {
+    const usual = `${prefix}.${key}`;
+    if (!id) return usual;
+    if (kinds.has(id)) return id;
+    let name = usual;
+    for (let n = 2; kinds.has(name); n++) name = `${usual}-${n}`;
+    return name;
+  };
   const io = {
     read: async () => structuredClone(file.brew),
     edits: fakeApi.getSavedEdits,
@@ -175,9 +184,9 @@ export function world(brew: Obj, prefix = 'world') {
       kind: string,
       clear: boolean,
       _f: unknown,
-      o: { key: string },
+      o: { key: string; id?: string },
     ) => {
-      const pack = `${prefix}.${o.key}`;
+      const pack = packFor(o);
       kinds.set(pack, kind);
       const there = [...docs.keys()].filter((k) => k.startsWith(`${pack}/`));
       if (clear) for (const k of there) docs.delete(k);
@@ -204,6 +213,7 @@ export function world(brew: Obj, prefix = 'world') {
     refuse,
     file,
     kinds,
+    packFor,
     named: (name: string) => [...docs.values()].filter((d) => d.name === name),
     /** A compendium deleted in Foundry. */
     drop(pack: string) {
@@ -301,7 +311,7 @@ export function readableWorld(brew: Obj) {
   const io: ExportIo = {
     ...w.io,
     openPack: async (...ask) => {
-      const pack = `world.${ask[5]?.key}`;
+      const pack = w.packFor(ask[5] as { key: string; id?: string });
       enter('open', pack);
       log.push({ action: 'open', pack, documents: [], remove: [] });
       return { ...(await openPack(...ask)), makesFolders: true };

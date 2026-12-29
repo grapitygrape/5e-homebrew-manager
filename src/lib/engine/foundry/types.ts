@@ -450,6 +450,8 @@ export interface PackOpenCommand {
   clear?: boolean;
   /** The Compendium sidebar folder to put it in, outermost first (module 1.15.0). */
   folder?: string[];
+  /** Its collection id, when it's known: found by that alone, else a new one is made (module 1.16.0). */
+  id?: string;
   /** Module 1.16.0: the export it belongs to, which finds it (book source and type key). */
   source?: string;
   key?: string;
