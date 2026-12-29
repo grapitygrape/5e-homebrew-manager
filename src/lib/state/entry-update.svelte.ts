@@ -155,21 +155,39 @@ export class EntryUpdate {
     return this.#hasTodo && page!.hasPrepared(row!);
   }
 
+  /** What the send log says went with it: see `SentLine.prepared`. */
+  get #sentPrepared(): boolean | undefined {
+    const { page, row } = this.#tab;
+    return row && page?.lineOf(row)?.prepared;
+  }
+
+  /** It was sent as text, so an update as text loses nothing. */
+  get wentAsText(): boolean {
+    return this.#sentPrepared === false;
+  }
+
   /**
-   * An update would take away activities or effects it was sent with, as its
-   * text isn't prepared. With nothing prepared only a comparison tells: what was
-   * is dropped when no answer passes. One sent as text has none to lose.
+   * An update would undo something it was sent with, as its text isn't prepared.
+   * What was prepared is dropped when no answer passes, so then the send log says
+   * whether there was any, and the comparison whether the update would touch it.
+   * The exporter makes activities by itself too, and they pair with prepared
+   * ones, so any change counts. A line from before the log noted it can't say:
+   * there only what the file has none of does, or one sent as text would be held
+   * by each change to its save.
    */
   get needsPreparing(): boolean {
     if (this.#isHalfPrepared) return true;
-    return (
-      this.#hasTodo &&
-      !!this.#current?.comparison?.differences.some(
-        ({ file, under, part }) =>
-          file === null &&
-          (under === 'file' || under === 'both') &&
-          ['activities', 'effects'].includes(part.at(-1)?.kind ?? ''),
-      )
+    if (!this.#hasTodo || this.wentAsText) return false;
+    const isKnown = this.#sentPrepared === true;
+    return !!this.#current?.comparison?.differences.some(
+      ({ file, under, part, paths }) => {
+        if (under !== 'file' && under !== 'both') return false;
+        const isPressed = ['activities', 'effects'].includes(
+          part.at(-1)?.kind ?? '',
+        );
+        if (!isKnown) return isPressed && file === null;
+        return isPressed || paths.some((p) => /^system\.uses\b/.test(p));
+      },
     );
   }
 

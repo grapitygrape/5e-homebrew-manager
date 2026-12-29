@@ -24,6 +24,12 @@ export interface SentLine {
   docs: string[];
   /** The ids of entries it links to that weren't in the world: those links are dead until it goes again. */
   unlinked?: string[];
+  /**
+   * Something prepared for Foundry went with it, for any of its parts, then or
+   * in an update since. False: it went as text. Lines from before this was noted
+   * have neither.
+   */
+  prepared?: boolean;
 }
 
 export interface WorldLog {
@@ -76,7 +82,7 @@ const stringsBy = (v: unknown): Record<string, string> =>
 function readWorld(v: Obj): WorldLog {
   const rows: Record<string, SentLine> = {};
   for (const [id, r] of Object.entries(isObj(v.rows) ? v.rows : {}))
-    if (isObj(r) && typeof r.at === 'string' && typeof r.hash === 'string') rows[id] = { at: r.at, ...(typeof r.written === 'string' && { written: r.written }), hash: r.hash, docs: strings(r.docs), ...(strings(r.unlinked).length && { unlinked: strings(r.unlinked) }) };
+    if (isObj(r) && typeof r.at === 'string' && typeof r.hash === 'string') rows[id] = { at: r.at, ...(typeof r.written === 'string' && { written: r.written }), hash: r.hash, docs: strings(r.docs), ...(strings(r.unlinked).length && { unlinked: strings(r.unlinked) }), ...(typeof r.prepared === 'boolean' && { prepared: r.prepared }) };
   return { name: String(v.name ?? ''), at: String(v.at ?? ''), packs: stringsBy(v.packs), rows };
 }
 

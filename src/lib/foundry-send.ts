@@ -384,6 +384,7 @@ export async function sendTicked(req: TickedSend, io: ExportIo = apiIo): Promise
   let uncopied: string | undefined;
   /** An update may leave everything as it was: then the entry didn't go again. */
   let wrote = !req.merge;
+  const withPrepared = new Set(book.rows.filter((r) => r.records.some((id) => overlay.records[id])).map((r) => r.id));
   let { readPack } = io;
   /** Log the entries that are whole now. `there`: the compendium has some of it. */
   const logTaken = (w: WrittenPack, there = true): Promise<void> => {
@@ -395,7 +396,9 @@ export async function sendTicked(req: TickedSend, io: ExportIo = apiIo): Promise
       if (hash === undefined || done.has(id) || !docs.every((d) => taken.has(d))) continue;
       const unlinked = [...(all?.get(id)?.links ?? [])].filter((l) => !links.has(l));
       const uuids = [...docs.flatMap((d) => taken.get(d) ?? []), ...(logged?.rows[id]?.docs ?? []).filter((d) => stuck.includes(d))];
-      lines[id] = { at, ...(!wrote && { written: wentAt(logged?.rows[id]) }), hash, docs: uuids, ...(unlinked.length && { unlinked }) };
+      // A whole send says it anew; an update keeps what the line has, also when it has neither.
+      const prepared = (wrote && withPrepared.has(id)) || (req.merge ? logged?.rows[id]?.prepared : false);
+      lines[id] = { at, ...(!wrote && { written: wentAt(logged?.rows[id]) }), hash, docs: uuids, ...(unlinked.length && { unlinked }), ...(prepared !== undefined && { prepared }) };
       done.add(id);
     }
     return recordSent(req.file, {

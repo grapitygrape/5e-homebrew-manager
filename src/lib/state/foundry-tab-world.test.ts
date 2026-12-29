@@ -1,9 +1,9 @@
 /**
- * The Foundry tab over the real Send to Foundry page, the app's files and a
- * made-up world: what Update may take away of an entry once nothing that was
- * prepared for it is left.
+ * The Foundry tab over the real Send to Foundry page, the app's files, the real
+ * comparison and a made-up world: what Update may change of an entry once
+ * nothing that was prepared for it is left, and what the send noted of that.
  */
-import { beforeEach, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { emptyOverlay } from '../engine/intake/overlay.ts';
 import {
   emptyIntakeState,
@@ -16,7 +16,7 @@ import {
   type BridgeClientInfo,
 } from '../engine/foundry/types.ts';
 import type { Obj } from '../util.ts';
-import { fakeApi, readableWorld, resetDisk } from './fake-world.ts';
+import { disk, fakeApi, readableWorld, resetDisk } from './fake-world.ts';
 
 const GREYHOLLOW = {
   clientId: 'c',
@@ -75,8 +75,12 @@ const { FoundryTab } = await import('./foundry-tab.svelte.ts');
 const { SendPage } = await import('./send-page.svelte.ts');
 
 const AT = '2026-12-20T12:00:00Z';
-const spark = (text: string): Obj => ({
-  name: 'Tallow Spark',
+const SPARK = { prop: 'spell', name: 'Tallow Spark', source: 'TTR' };
+const CANDLE = { prop: 'item', name: 'Cinderwax Candle', source: 'TTR' };
+type Key = typeof SPARK;
+
+const spark = (text: string, more: Obj = {}): Obj => ({
+  name: SPARK.name,
   source: 'TTR',
   level: 1,
   school: 'V',
@@ -85,9 +89,22 @@ const spark = (text: string): Obj => ({
   components: { v: true },
   duration: [{ type: 'instant' }],
   entries: [text],
+  ...more,
 });
-const KEY = { prop: 'spell', name: 'Tallow Spark', source: 'TTR' };
-const ID = recordKeyId(KEY);
+/** The exporter makes a save of this by itself. */
+const burning = (start: string) =>
+  spark(
+    `${start} The target makes a Dexterity saving throw, taking {@damage 2d6} fire damage on a failed save.`,
+    { savingThrow: ['dexterity'], damageInflict: ['fire'] },
+  );
+const candle = (text: string, more: Obj = {}): Obj => ({
+  name: CANDLE.name,
+  source: 'TTR',
+  rarity: 'uncommon',
+  wondrous: true,
+  entries: [text],
+  ...more,
+});
 
 let w: ReturnType<typeof readableWorld>;
 beforeEach(() => {
@@ -96,7 +113,6 @@ beforeEach(() => {
     _meta: {
       sources: [{ json: 'TTR', abbreviation: 'TTR', full: 'The Tallow Road' }],
     },
-    spell: [spark('Wax drips on a creature.')],
   });
   const { io } = w;
   fakeApi.readHomebrewFile.mockImplementation(io.read);
@@ -113,133 +129,245 @@ beforeEach(() => {
   });
 });
 
-const write = (text: string) => void (w.file.brew.spell = [spark(text)]);
+/** The one entry the file has. */
+let key: Key;
+const write = (of: Key, record: Obj): void => {
+  key = of;
+  w.file.brew[of.prop] = [record];
+};
+const record = () => (w.file.brew[key.prop] as Obj[])[0];
+
 /** How the last request about it went, for its text as it is now. */
-function answered(status: 'accepted' | 'invalid') {
-  const hash = recordHash((w.file.brew.spell as Obj[])[0]);
+function answered(status: 'accepted' | 'invalid'): string {
+  const hash = recordHash(record());
+  const id = recordKeyId(key);
   intake.state = {
     ...emptyIntakeState(),
-    records: { [ID]: { key: KEY, hash, status, call: 'c1', at: AT } },
-    calls: { c1: { id: 'c1', records: [ID], sentAt: AT, repliedAt: AT } },
+    records: { [id]: { key, hash, status, call: 'c1', at: AT } },
+    calls: { c1: { id: 'c1', records: [id], sentAt: AT, repliedAt: AT } },
   } as unknown as IntakeState;
   intake.calls = [
     {
       id: 'c1',
-      kind: 'spell',
-      label: 'Spells',
+      kind: key.prop,
+      label: 'All',
       families: [],
-      records: [{ id: ID, key: KEY, hash }],
+      records: [{ id, key, hash }],
     },
   ];
+  const verdict = status === 'invalid' ? 'invalid' : 'change';
+  const none = {
+    errors: [],
+    warnings: [],
+    flags: [],
+    leftOut: [],
+    quotes: [],
+    proposed: {},
+  };
   intake.results = {
     c1: {
       call: 'c1',
       checkedAt: AT,
       errors: [],
-      records: [
-        {
-          id: ID,
-          key: KEY,
-          verdict: status === 'invalid' ? 'invalid' : 'change',
-          why: '',
-          errors: [],
-          warnings: [],
-          flags: [],
-          leftOut: [],
-          quotes: [],
-          proposed: {},
-        },
-      ],
+      records: [{ id, key, verdict, why: '', ...none }],
     },
   };
   return hash;
 }
-/** It was prepared, with a button. */
-function prepared() {
+/** It was prepared, with this for Foundry. */
+function prepared(data: Obj): void {
   const hash = answered('accepted');
-  const entry = {
-    name: KEY.name,
-    source: KEY.source,
-    activities: [
-      {
-        type: 'save',
-        foundryId: 'drip',
-        name: 'Drip',
-        save: { ability: ['dex'], dc: { calculation: 'spellcasting' } },
-      },
-    ],
+  const id = recordKeyId(key);
+  const entry = { name: key.name, source: key.source, ...data };
+  const array = key.prop === 'spell' ? 'foundrySpell' : 'foundryItem';
+  const one = {
+    id,
+    key,
+    hash,
+    call: 'c1',
+    dnd5e: '6.1.2',
+    acceptedAt: AT,
+    why: '',
+    side: { array, entry },
   };
   intake.overlay = {
     ...emptyOverlay(),
-    records: {
-      [ID]: {
-        id: ID,
-        key: KEY,
-        hash,
-        call: 'c1',
-        dnd5e: '6.1.2',
-        acceptedAt: AT,
-        why: '',
-        side: { array: 'foundrySpell', entry },
-      },
-    },
+    records: { [id]: one },
   } as IntakeOverlay;
 }
+const COLD_SAVE = {
+  type: 'save',
+  foundryId: 'drip',
+  save: { ability: ['con'], dc: { calculation: 'spellcasting' } },
+  damage: {
+    onSave: 'half',
+    parts: [{ number: 4, denomination: 6, types: ['cold'] }],
+  },
+};
+const DRIP = { activities: [{ ...COLD_SAVE, name: 'Drip' }] };
+/** Only its values tell it from the save the exporter makes. */
+const NAMELESS = { activities: [COLD_SAVE] };
 
 const settle = () => new Promise((r) => setTimeout(r, 5));
-/** The tab with the spell's Update card open, compared. */
+/** The tab with the entry's Update card open, compared. */
 async function opened() {
   const page = new SendPage('Tallow.json');
   const tab = new FoundryTab({ page, saveFirst: async () => '' });
   await tab.read(1);
   await page.checkWorld(GREYHOLLOW);
-  tab.follow({
-    prop: 'spell',
-    entity: (w.file.brew.spell as Obj[])[0],
-    dirty: false,
-  });
+  tab.follow({ prop: key.prop, entity: record(), dirty: false });
   tab.open = 'update';
   await tab.updating.compareOnce();
+  expect(tab.updating.problem).toBe('');
   return tab;
 }
 type Tab = Awaited<ReturnType<typeof opened>>;
-async function send(tab: Tab) {
+/** All of it, whatever is there. */
+async function send() {
+  const tab = await opened();
   tab.open = 'send';
   await tab.send([], { replace: true });
   await settle();
   expect(tab.sendError).toBe('');
 }
+async function update() {
+  const tab = await opened();
+  expect(tab.updating.canUpdate).toBe(true);
+  await tab.updating.update();
+  await settle();
+  expect(tab.updating.result?.error).toBe('');
+}
 const updateLine = (tab: Tab) => tab.cards.find((c) => c.id === 'update')!.line;
+const system = () => w.named(key.name)[0].system as Obj;
 const buttons = () =>
-  Object.values((w.named(KEY.name)[0].system as Obj).activities as Obj).map(
-    (a) => (a as Obj).name,
-  );
+  Object.values((system().activities ?? {}) as Obj) as Obj[];
+const listed = (tab: Tab) =>
+  tab.updating.comparison!.differences.map((d) => d.what);
+const line = () => Object.values(Object.values(disk.log.worlds)[0].rows)[0];
 
-it('Update takes no button away that was sent, once the answer to its new text failed', async () => {
-  prepared();
-  await send(await opened());
-  expect(buttons()).toEqual(['Drip']);
-  write('Hot wax drips on a creature.');
-  answered('invalid');
-
+/** Update waits for Prepare, and pressed all the same it writes nothing. */
+async function isHeld() {
+  const before = structuredClone(system());
   const tab = await opened();
   // The page itself dropped what was prepared.
   expect((intake.overlay as IntakeOverlay).records).toEqual({});
-  expect(tab.updating.comparison!.differences.map((d) => d.what)).toContain(
-    'Not in this file any more',
-  );
   expect(updateLine(tab)).toBe('Look over the new text first');
   expect(tab.updating.canUpdate).toBe(false);
   await tab.updating.update();
-  expect(buttons()).toEqual(['Drip']);
+  expect(system()).toEqual(before);
+  return tab;
+}
 
-  // Sent as text since, it has no button to lose.
-  await send(tab);
-  expect(buttons()).not.toContain('Drip');
-  write('Cold wax drips on a creature.');
+describe('an entry sent with what was prepared, once the answer to its new text failed', () => {
+  it('keeps a button the file has none for any more', async () => {
+    write(SPARK, spark('Wax drips on a creature.'));
+    prepared(DRIP);
+    await send();
+    expect(buttons().map((a) => a.name)).toEqual(['Drip']);
+    write(SPARK, spark('Hot wax drips on a creature.'));
+    answered('invalid');
+    expect(listed(await isHeld())).toContain('Not in this file any more');
+  });
+
+  it('keeps the save and damage of one the exporter makes its own version of', async () => {
+    write(SPARK, burning('Wax drips.'));
+    prepared(NAMELESS);
+    await send();
+    write(SPARK, burning('Hot wax drips.'));
+    answered('invalid');
+    expect(listed(await isHeld())).toEqual(['Description', 'Save', 'Damage']);
+  });
+
+  it('keeps its uses', async () => {
+    write(CANDLE, candle('It burns.'));
+    prepared({
+      system: {
+        uses: { max: '3', recovery: [{ period: 'lr', type: 'recoverAll' }] },
+      },
+    });
+    await send();
+    expect(system().uses).toMatchObject({ max: '3' });
+    write(CANDLE, candle('It burns hot.'));
+    answered('invalid');
+    expect(listed(await isHeld())).toContain('Charges');
+  });
+});
+
+describe('an entry sent as text', () => {
+  const types = () => buttons().map((a) => a.type);
+  it.each([
+    {
+      what: 'a spell whose damage is gone',
+      of: SPARK,
+      sent: [burning('Wax drips.'), ['save']] as const,
+      now: [spark('Wax drips.'), ['utility']] as const,
+    },
+    {
+      what: 'an item whose spells are gone',
+      of: CANDLE,
+      sent: [
+        candle('You can cast a spell.', { attachedSpells: ['light'] }),
+        ['utility'],
+      ] as const,
+      now: [candle('It is just wax.'), []] as const,
+    },
+  ])('can be updated as text: $what', async ({ of, sent, now }) => {
+    write(of, sent[0]);
+    await send();
+    expect(types()).toEqual(sent[1]);
+    write(of, now[0]);
+    const tab = await opened();
+    expect(updateLine(tab)).toMatch(/changes to send/);
+    expect(tab.updating.wentAsText).toBe(true);
+    await update();
+    expect(types()).toEqual(now[1]);
+  });
+});
+
+it('a line from before sends noted it: only what would go for good is kept', async () => {
+  const unmarked = () => delete line().prepared;
+  write(SPARK, spark('Wax drips.'));
+  prepared(DRIP);
+  await send();
+  unmarked();
+  write(SPARK, spark('Hot wax drips.'));
   answered('invalid');
-  const later = await opened();
-  expect(updateLine(later)).toBe('1 change to send');
-  await later.updating.update();
-  expect(JSON.stringify(w.named(KEY.name)[0])).toContain('Cold wax');
+  const held = await isHeld();
+  expect(held.updating.wentAsText).toBe(false);
+
+  write(SPARK, burning('Wax drips.'));
+  prepared(NAMELESS);
+  await send();
+  unmarked();
+  write(SPARK, burning('Hot wax drips.'));
+  answered('invalid');
+  await update();
+  expect(line()).not.toHaveProperty('prepared');
+});
+
+it('the note outlasts an update, comes with one that takes what was prepared, and is made anew by a send', async () => {
+  write(SPARK, spark('Wax drips.'));
+  await send();
+  expect(line().prepared).toBe(false);
+  write(SPARK, spark('Hot wax drips.'));
+  await update();
+  expect(line().prepared).toBe(false);
+
+  prepared(DRIP);
+  await update();
+  expect(line().prepared).toBe(true);
+  const { updating } = await opened();
+  await updating.readUndo();
+  await updating.undo();
+  expect(line().prepared).toBe(false);
+  await update();
+  expect(line().prepared).toBe(true);
+  write(SPARK, spark('Cold wax drips.'));
+  intake.overlay = emptyOverlay();
+  intake.state = emptyIntakeState();
+  intake.results = {};
+  intake.calls = [];
+  expect((await opened()).updating.canUpdate).toBe(false);
+  await send();
+  expect(line().prepared).toBe(false);
 });
