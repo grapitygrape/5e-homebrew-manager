@@ -144,11 +144,15 @@ builds the book a few times, so for a book where that would hold the editor up
 for over a tenth of a second at a time (`SendBook.holdMs`) it waits until the
 card is open. The Send card compares too when the world has none of the entry's
 documents left: an update may have lost one, and a send must not write over that
-without asking. An entry with nothing prepared is compared as text, and updated
-so unless that takes away an activity or effect it was sent with: then its text
-is to be prepared first. The rule for each card's line, and for the one that is
-the next step, is in `FoundryTab.cards`. An update or undo holds the book as a
-send does (`SendPage.writing`), so only one of them goes at a time.
+without asking. An entry's line in the log says whether anything prepared for it
+may be in Foundry (`prepared`). That is noted before the first write, as one can
+stop halfway; when it can't be saved, nothing is written. With that note, a new
+or changed text is to be prepared before Update compares it, or set to text only
+once an answer to it needs a look. One that went as text is updated as text. For
+a line from before this was noted, only losing an activity or effect, or a value
+of one, asks for Prepare first. The rule for each card's line, and for the one
+that is the next step, is in `FoundryTab.cards`. An update or undo holds the
+book as a send does (`SendPage.writing`), so only one of them goes at a time.
 
 What it can't do:
 

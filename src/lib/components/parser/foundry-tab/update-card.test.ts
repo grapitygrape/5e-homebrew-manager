@@ -402,6 +402,11 @@ describe("Update's line", () => {
     expect(isDisabled(actionTag(card(tab), 'update-entry'))).toBe(false);
     await tab.update();
     expect(lib.updateEntry).toHaveBeenCalledTimes(1);
+    const line = { at: '', hash: 'v1', docs: [], prepared: false };
+    extra = { ...extra, lineOf: () => line };
+    expect(card(await tabOf('update'))).toMatch(
+      /needs a look, so for now\s+it goes as text\./,
+    );
   });
 
   it('one of which nothing is left goes to what can bring it back', async () => {
