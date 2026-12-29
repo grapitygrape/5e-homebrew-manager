@@ -74,6 +74,12 @@ describe('the second read: request and reply', () => {
     expect(secondReadPrompt([record()])).not.toContain('already puts on the sheet');
   });
 
+  it("shows a class what its features say, as its own text has none of it", () => {
+    const text = secondReadPrompt([{ ...record(), features: ['**Wicks** (level 1): You learn two wicks.'] }]);
+    expect(text).toMatch(/--- Its features' text\..*\n\*\*Wicks\*\* \(level 1\): You learn two wicks\.\n--- The Foundry document/);
+    expect(secondReadPrompt([record()])).not.toContain("Its features' text");
+  });
+
   it("says whether an attack adds the weapon's damage, which an empty field would hide", () => {
     const shown = documentToRead(doc) as { system: { activities: Record<string, { damage: { includeBase: boolean } }> } };
     expect(shown.system.activities.bbbbbbbbbbbbbbbb.damage.includeBase).toBe(true);

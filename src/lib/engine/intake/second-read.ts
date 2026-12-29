@@ -22,6 +22,7 @@ import { currentOverlay, overlayRecord, withAccepted } from './overlay.ts';
 import { grantedSpells, namedSpell, type RecordDoc } from './reading.ts';
 import { parseJsonReply } from './reply.ts';
 import { buildReview, recordParagraphs, type IntakeFiles, type ReviewItem } from './review.ts';
+import type { IntakeRecord } from './families.ts';
 import type { IntakeContext } from './run.ts';
 import type { IntakeRecordState, SecondRead } from './state.ts';
 
@@ -34,6 +35,8 @@ export interface SecondReadRecord {
   doc: Obj;
   /** The spells its class's or subclass's own document gives. */
   spells?: string[];
+  /** On a class or subclass: what its features say, a line of text each. */
+  features?: string[];
 }
 
 /** About this much of records in one request, and no more than this many. */
@@ -132,6 +135,12 @@ const entryText = (n: number, r: SecondReadRecord): string =>
     '--- Its own fields',
     JSON.stringify(ownFields(r.text)),
     ...(r.spells?.length ? ['--- Spells its class or subclass already puts on the sheet, prepared: no fault that this document lacks them', r.spells.join('; ')] : []),
+    ...(r.features?.length
+      ? [
+          "--- Its features' text. Each has a document of its own, which you don't see: its buttons, uses, effects and proficiencies are no fault here, nor is a choice written out in its text. One that is part of another comes with that one. One listed again at a later level is granted once when its text says the later step too: it isn't missing. The multiclass requirement has no field here. This document has to hold the features by level, the spell slots, the choices whose options are records of their own, the starting things, and the spells a subclass gives",
+          ...r.features,
+        ]
+      : []),
     '--- The Foundry document',
     JSON.stringify(documentToRead(r.doc)),
   ].join('\n');
@@ -197,17 +206,30 @@ export const unreadItems = (files: RunFiles, accepted?: ReadonlySet<string>): Re
     return open && !i.key.fix && !rec?.second && rec?.redo === undefined;
   });
 
+/** A class's features by name: a link alone tells a reader nothing. */
+function withItemNames(v: unknown, names: ReadonlyMap<string, string>): unknown {
+  if (Array.isArray(v)) return v.map((x) => withItemNames(x, names));
+  if (!isObj(v)) return v;
+  return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === 'uuid' && typeof x === 'string' ? (names.get(x.split('.').pop() ?? '') ?? x) : withItemNames(x, names)]));
+}
+
+const featureLine = (r: IntakeRecord, all: IntakeRecord[]): string =>
+  `**${r.key.name}** (level ${String(r.key.level ?? '?')}${r.within ? `, part of ${all.find((x) => x.id === r.within)?.key.name ?? 'another'}` : ''}): ${recordParagraphs(r.text).map((p) => p.text).join(' ')}`;
+
 /** Those with their text and their document, as the reader gets them. */
 export function unreadDocuments(ctx: IntakeContext, files: RunFiles, accepted?: ReadonlySet<string>): SecondReadRecord[] {
   const docs = finishedDocuments(ctx, files);
-  return unreadItems(files, accepted).flatMap((i) => {
+  return unreadItems(files, accepted).flatMap((i): SecondReadRecord[] => {
     const doc = docs.get(i.id);
     const text = ctx.record.get(i.id)?.text;
     const fam = ctx.family.get(ctx.familyOfRecord.get(i.id) ?? '');
     const parent = fam && /^(?:sub)?class:/.test(fam.id) ? fam.records.find((r) => r.parent) : undefined;
     const holder = parent && parent.id !== i.id ? docs.get(parent.id) : undefined;
     const spells = holder ? grantedSpells({ data: holder } as RecordDoc, ctx.reading.names) : [];
-    return doc && text ? [{ id: i.id, name: i.key.name, text, doc, ...(spells.length ? { spells } : {}) }] : [];
+    if (!doc || !text) return [];
+    if (parent?.id === i.id)
+      return [{ id: i.id, name: i.key.name, text, doc: withItemNames(doc, ctx.reading.names) as Obj, features: fam!.records.filter((r) => !r.parent).map((r) => featureLine(r, fam!.records)) }];
+    return [{ id: i.id, name: i.key.name, text, doc, ...(spells.length ? { spells } : {}) }];
   });
 }
 

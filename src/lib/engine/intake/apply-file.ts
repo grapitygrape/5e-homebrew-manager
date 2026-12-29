@@ -260,7 +260,8 @@ export function planFileWrite(
     let conflict = '';
     for (const { n, i } of open) {
       const cur = getPath(rec, n.field);
-      if (same(cur, n.value)) g.marks.push({ r, n: i });
+      const gone = cur === undefined && Array.isArray(n.value) && !n.value.length;
+      if (gone || same(cur, n.value)) g.marks.push({ r, n: i });
       else if (nativeApplies(rec, n)) {
         g.edits.push({ r, n: i });
         pending++;

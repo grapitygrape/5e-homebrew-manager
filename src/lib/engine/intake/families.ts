@@ -499,7 +499,7 @@ function summaryOf(mon: Obj): Obj {
  */
 export function brewFamilies(brew: Obj, resolved?: ResolvedRecords, shown: Obj = brew): IntakeFamily[] {
   const of = shownIn(brew, shown);
-  return [
+  return apart([
     ...speciesFamilies(brew, of),
     ...classFamilies(brew, of),
     ...single(brew, ['feat'], 'feat', 'feat', resolved),
@@ -508,7 +508,31 @@ export function brewFamilies(brew: Obj, resolved?: ResolvedRecords, shown: Obj =
     ...single(brew, ['spell'], 'spell', 'spell', resolved),
     ...single(brew, ['item', 'baseitem', 'magicvariant'], 'item', 'item', resolved),
     ...creatureFamilies(brew, resolved),
-  ];
+  ]);
+}
+
+/**
+ * Families of one id told apart: a book that has a subclass for both editions'
+ * class gives two of one name and source, and only the last was asked about.
+ * A record two of them share stays with the first.
+ */
+function apart(families: IntakeFamily[]): IntakeFamily[] {
+  const seen = new Map<string, Set<string>>();
+  return families.map((f) => {
+    const had = seen.get(f.id);
+    if (!had) {
+      seen.set(f.id, new Set(f.records.map((r) => r.id)));
+      return f;
+    }
+    const records = f.records.filter((r) => !had.has(r.id));
+    if (!records.length) return f;
+    const more = f.meta.classSource && `${f.id}|${lower(f.meta.classSource)}`;
+    let id = more && !seen.has(more) ? more : '';
+    for (let n = 2; !id; n++) if (!seen.has(`${f.id}|${n}`)) id = `${f.id}|${n}`;
+    seen.set(id, new Set(records.map((r) => r.id)));
+    for (const r of records) had.add(r.id);
+    return { ...f, id, records };
+  });
 }
 
 /** Every record of every family, by id. */

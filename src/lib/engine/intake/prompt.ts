@@ -218,6 +218,14 @@ export function mayCast(brew: Obj, record: Obj): boolean {
   });
 }
 
+/** The file's optional features by type, for a class or subclass that lets the player pick some: "WK (24): Blue Wick, …". */
+function optionTypes(brew: Obj): string[] {
+  const by = new Map<string, string[]>();
+  for (const r of (Array.isArray(brew.optionalfeature) ? brew.optionalfeature : []).filter(isObj))
+    for (const t of Array.isArray(r.featureType) ? r.featureType : []) by.set(str(t), [...(by.get(str(t)) ?? []), str(r.name)]);
+  return [...by].map(([t, names]) => `"${t}" (${names.length}): ${names.slice(0, 6).join(', ')}${names.length > 6 ? ', …' : ''}`);
+}
+
 /** The CONTEXT block for a call's families. */
 export function familyContext(
   family: IntakeFamily,
@@ -254,11 +262,13 @@ export function familyContext(
         return `${r.key.name} (level ${String(r.key.level ?? '?')}${holder ? `, part of ${holder}` : ''}${idOf(reading.byRecord.get(r.within ?? r.id))})`;
       });
     lines.push(`its features: ${feats.join('; ')}`);
+    const options = optionTypes(brew);
+    if (options.length) lines.push(`OPTIONS TO PICK in this file, by "featureType": ${options.join('; ')}`);
     const spells = grantedSpells(parentDoc, reading.names);
     if (spells.length)
       lines.push(`spells its own document already puts on the sheet, prepared (a feature that only teaches them needs nothing for them, and a second way to cast one goes on the feature only when its text gives a use or a cost these lack): ${spells.join('; ')}`);
   } else if (family.kind === 'species') {
-    const traits = family.records.filter((r) => !r.parent).map((r) => r.key.name);
+    const traits = family.records.filter((r) => !r.parent && reading.byRecord.get(r.id)).map((r) => r.key.name);
     lines.push(`species: ${family.meta.raceName ?? '?'}; traits and lineages (each its own item): ${traits.join(', ')}`);
     if (parentDoc) {
       const r = readingOf(parentDoc, reading.names);

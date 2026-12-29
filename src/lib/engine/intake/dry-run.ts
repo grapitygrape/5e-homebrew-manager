@@ -139,10 +139,15 @@ export function documentLines(doc: RecordDoc | undefined): string[] {
     const dur = isObj(e.duration) && e.duration.value ? ` for ${String(e.duration.value)} ${String(e.duration.units ?? '')}` : '';
     lines.push(`  ${e.type === 'enchantment' ? 'enchantment' : 'effect'} "${String(e.name)}"${Array.isArray(e.statuses) && e.statuses.length ? ` [${e.statuses.join(',')}]` : ''}${ch.length ? ` ${ch.join('; ')}` : ''}${dur}${e.transfer ? ' (transfer)' : ''}`);
   }
+  if (isObj(s.spellcasting) && s.spellcasting.progression && s.spellcasting.progression !== 'none') lines.push(`  spell slots: ${String(s.spellcasting.progression)}${s.spellcasting.ability ? ` (${String(s.spellcasting.ability)})` : ''}`);
   const adv = isObj(s.advancement) ? Object.values(s.advancement).filter(isObj) : [];
   for (const a of adv) {
     const c = isObj(a.configuration) ? a.configuration : {};
     if (a.type === 'ScaleValue') lines.push(`  scale ${String(c.identifier ?? '?')}`);
+    if (a.type === 'ItemChoice' && isObj(c.choices)) {
+      const at = Object.entries(c.choices).flatMap(([l, x]) => (isObj(x) && x.count ? [`${String(x.count)} @${l}`] : []));
+      lines.push(`  choice "${String(a.title || a.name || '')}": ${at.join(', ')} of ${Array.isArray(c.pool) && c.pool.length ? c.pool.length : 'any'}`);
+    }
     if (a.type === 'Trait') {
       const grants = [...(Array.isArray(c.grants) ? c.grants : []), ...(Array.isArray(c.choices) ? c.choices.filter(isObj).flatMap((x) => (Array.isArray(x.pool) ? x.pool : [])) : [])];
       lines.push(`  advancement Trait${a.level !== undefined ? ` @${String(a.level)}` : ''}: ${grants.join(', ')}`);
@@ -269,6 +274,14 @@ export function lostParts(before: RecordDoc, after: RecordDoc, r: CheckedRecord)
   delete asked.properties;
   // The advancements are written from the record's fields, so a field the reply corrects changes them.
   if (r.native?.length) asked.advancement = true;
+  // So do a class's equipment and spell slots.
+  for (const n of r.native ?? []) {
+    // And a species' senses and speeds.
+    if (/^(darkvision|blindsight|tremorsense|truesight)$/.test(n.field)) asked.senses = true;
+    if (n.field === 'speed' || n.field.startsWith('speed.')) asked.movement = true;
+    if (n.field.startsWith('startingEquipment')) asked.startingEquipment = asked.wealth = true;
+    if (n.field === 'casterProgression' || n.field === 'spellcastingAbility') asked.spellcasting = true;
+  }
   for (const f of lostFields(Object.fromEntries(kept), a, asked)) out.push(`it lost its ${f}`);
   return out;
 }
@@ -308,6 +321,12 @@ export function dryRun(
   /** Records of this one's name without a document (a feature listed again at a later level): their failures aren't its. */
   const twins = (r: CheckedRecord): number =>
     families.flatMap((f) => f.records).filter((x) => x.id !== r.id && x.sideKey === r.side!.array && x.key.name.toLowerCase() === r.key.name.toLowerCase() && !after.reading.byRecord.get(x.id)).length;
+  let unanswered: ReturnType<typeof overlayExport>['exp'] | undefined;
+  /** The species a trait belongs to, when it was answered too: the spells of its fields sit on the trait that names them. */
+  const fieldsOf = (r: CheckedRecord) =>
+    r.key.prop === 'raceFeature'
+      ? records.find((x) => x.key.prop === 'race' && x.key.name === r.key.raceName && x.key.source === r.key.raceSource)
+      : undefined;
   for (const r of records) {
     const b = before.byRecord.get(r.id);
     const a = after.reading.byRecord.get(r.id);
@@ -315,15 +334,19 @@ export function dryRun(
     const errors: string[] = [];
     if (r.verdict === 'change' && r.side) {
       if (!a) errors.push("dry run: the side data matched no document");
-      const failed = after.exp.failed.filter(
-        (f) => f.key === r.side!.array && String(f.name).toLowerCase() === r.key.name.toLowerCase(),
-      );
+      const mine = (exp: typeof after.exp) => exp.failed.filter((f) => f.key === r.side!.array && String(f.name).toLowerCase() === r.key.name.toLowerCase());
+      let failed = mine(after.exp);
+      // Side data of the creator's own that fits no record failed before, too: no fault of the reply's.
+      if (failed.length > (a ? twins(r) : 0)) {
+        const had = mine((unanswered ??= overlayExport(brew, base, families, exporter).exp)).map((f) => String(f.error));
+        failed = failed.filter((f) => !had.includes(String(f.error)));
+      }
       if (failed.length > (a ? twins(r) : 0)) for (const f of failed) errors.push(`dry run: ${f.error}`);
       for (const n of notes)
         if (/activities on a loot item|not applied|doesn't have$|left out, as Foundry drops/.test(n) && !b?.notes.includes(n)) errors.push(`dry run: ${n}`);
       // One asked again is compared with its first answer.
       if (a && b && !base.records[r.id])
-        for (const l of lostParts(b, a, r)) errors.push(`dry run: ${l}, though the reply doesn't change it`);
+        for (const l of lostParts(b, a, r.native?.length || !fieldsOf(r)?.native?.length ? r : { ...r, native: fieldsOf(r)!.native })) errors.push(`dry run: ${l}, though the reply doesn't change it`);
     }
     const now = a ? [...(isObj(a.data.system) ? byId(a.data.system.activities) : []), ...byId(a.data.effects)] : [];
     const stays = [...(r.proposed.activities ?? []), ...(r.proposed.effects ?? [])]
