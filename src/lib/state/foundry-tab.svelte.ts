@@ -51,6 +51,12 @@
  *   entry-update.svelte.ts, as `updating`. Its questions to the world wait
  *   their turn with View's.
  *
+ * EDITS SAVED FROM FOUNDRY
+ *   Update saves them (`keep`), Prepare lists and removes them (`savedEdits`,
+ *   `removeEdit`). So Prepare can be opened for an entry that has some, also
+ *   when there's nothing to prepare. While their file can't be read nothing of
+ *   the book can be prepared, sent or updated, and `nothing` says so.
+ *
  * REUSE NOTES
  *   - Getters, not $derived: a card asks for them a few times a draw, and the
  *     page's own values are already derived.
@@ -64,6 +70,7 @@ import {
   labelCopies,
   type LabelledCopy,
 } from '#lib/engine/foundry/found-copies.ts';
+import type { SavedEdit } from '#lib/engine/foundry/saved-edits.ts';
 import { iconSlots } from '#lib/engine/foundry/icon-edit.ts';
 import {
   inModule,
@@ -73,6 +80,7 @@ import {
   type InWorld,
 } from '#lib/engine/foundry/send-log.ts';
 import {
+  isEditOf,
   rowAt,
   type SendGroup,
   type SendRow,
@@ -367,6 +375,8 @@ export class FoundryTab {
   /** Why the file couldn't be read, or ''. */
   get #unread(): string {
     const { page } = this;
+    // That one says which file it is.
+    if (page?.editsUnread) return page.loadError;
     return page?.loadError
       ? `Couldn't read ${page.file}: ${page.loadError}`
       : '';
@@ -460,8 +470,13 @@ export class FoundryTab {
 
   #prepare(row: SendRow, parts: RowPart[], next: boolean): CardLine {
     const card = { id: 'prepare', tone: 'plain', off: false, next } as const;
-    if (!parts.length)
-      return { ...card, line: 'Nothing to prepare', off: true, next: false };
+    if (!parts.length) {
+      const edits = this.page!.edits.filter((e) => isEditOf(row, e)).length;
+      const line = edits
+        ? `${formatNumber(edits)} ${plural(edits, 'edit')} saved from Foundry`
+        : 'Nothing to prepare';
+      return { ...card, line, off: !edits, next: false };
+    }
     if (this.doing === 'prepare') return { ...card, line: 'Preparing…' };
     const many = this.#many(row, parts);
     const at = (stand: Prepared) =>
@@ -902,6 +917,37 @@ export class FoundryTab {
   /** What differs between the file and the world; null when nothing says yet. */
   get comparison(): EntryComparison | null {
     return this.updating.comparison;
+  }
+
+  /** What is ticked to be saved in the app with the next update: true by the difference's or added part's id. */
+  get keep(): Record<string, boolean> {
+    return this.updating.keep;
+  }
+
+  /** The entry's edits saved from Foundry. `aside`: not used, as what it was of isn't in the file any more. */
+  get savedEdits(): { edit: SavedEdit; aside: boolean }[] {
+    const { page, row, updating } = this;
+    if (!page || !row) return [];
+    const edits = page.editsOf(row);
+    if (!updating.isCurrent) return edits;
+    // A build for this world has its links; the page's own hasn't.
+    const { aside, edits: used } = updating.comparison!;
+    const has = (of: readonly SavedEdit[], id: string) =>
+      of.some((e) => e.id === id);
+    return edits.map((e) => ({
+      ...e,
+      aside: has(aside, e.edit.id) || (e.aside && !has(used, e.edit.id)),
+    }));
+  }
+
+  /** Take one out of the app. What Foundry has stays until the next update. */
+  async removeEdit(id: string): Promise<void> {
+    await this.act(async () => {
+      const page = this.page!;
+      // A send can have started while this one saved.
+      if (page.sending !== null) throw new Error(BUSY);
+      await page.changeEdits({ remove: [id] });
+    });
   }
 
   /** The side picked for each difference that has one, by its id. */

@@ -11,6 +11,7 @@ import {
   hasAction,
   isDisabled,
 } from '#lib/__tests__/actions.ts';
+import type { SavedEdit } from '#lib/engine/foundry/saved-edits.ts';
 import type { InWorld } from '#lib/engine/foundry/send-log.ts';
 import type { SendRow } from '#lib/engine/foundry/send-rows.ts';
 import {
@@ -110,6 +111,8 @@ function pageOf(): SendPage {
     rows: ROWS,
     entries: [],
     loadError: '',
+    edits: [],
+    editsOf: () => [],
     phase: '',
     running: null,
     problem: '',
@@ -290,6 +293,100 @@ describe('Prepare', () => {
     expect(hasAction(prepareCard(await tabOf('prepare')), 'drop-reply')).toBe(
       false,
     );
+  });
+});
+
+describe("Prepare's list of what was saved from Foundry", () => {
+  const edit = (
+    heading: string,
+    what: string,
+    value: string,
+    more: Partial<SavedEdit> = {},
+  ): SavedEdit => ({
+    id: `${heading} ${what}`,
+    at: '',
+    doc: 'class|fury',
+    row: 'fury',
+    part: [],
+    worlds: {},
+    heading,
+    what,
+    value,
+    changes: [{ path: 'system.range', was: '30', now: '60' }],
+    marks: [],
+    ...more,
+  });
+  const RANGE = edit('Guild of Fury › Hot Wax › Flare', 'Range', '60 ft');
+  const USES = edit('Long Wick', 'Uses', '3');
+  const NAME = edit('Guild of Fury', 'Name', 'Guild of Ash');
+  const saved = (...all: [edit: SavedEdit, aside?: boolean][]) => {
+    const edits = all.map(([e]) => e);
+    state = {
+      edits,
+      editsOf: () => all.map(([e, aside = false]) => ({ edit: e, aside })),
+      changeEdits: async ({ remove }: { remove: string[] }) => {
+        state.changed = remove;
+      },
+    };
+  };
+  /** The items of the list, without tags. */
+  const items = (body: string) =>
+    body
+      .split('<li')
+      .slice(1)
+      .map((li) => li.split('</li>')[0].replace(/^[^>]*>|<[^>]*>/g, ' '))
+      .map((li) => li.replace(/\s+/g, ' ').trim());
+
+  it('has each under its feature, and one of the entry itself under that', async () => {
+    saved([RANGE], [USES], [NAME]);
+    const body = prepareCard(await tabOf('prepare'));
+    expect(items(body)).toEqual([
+      'Hot Wax Ready From Foundry: Flare: Range 60 ft Remove',
+      'Long Wick Ready From Foundry: Uses 3 Remove',
+      'Guild of Fury From Foundry: Name Guild of Ash Remove',
+    ]);
+    expect(actionTag(body, 'remove-edit')).toContain(
+      'aria-label="Remove Flare: Range 60 ft"',
+    );
+    expect(body).toContain("puts this file's version back in Foundry");
+  });
+
+  it('one set aside says why', async () => {
+    const effect = 'keptBurned000000';
+    saved([RANGE, true], [{ ...USES, needs: [effect] }, true]);
+    const [wax, wick] = items(prepareCard(await tabOf('prepare')));
+    expect(wax).toContain('Not used: the file changed since.');
+    expect(wick).toContain("needs something that isn't saved in the app");
+  });
+
+  it('has them before anything is prepared, and when there is nothing to', async () => {
+    saved([RANGE]);
+    parts = [part('Hot Wax', 'new')];
+    const unread = prepareCard(await tabOf('prepare'));
+    expect(items(unread)).toEqual([
+      'Guild of Fury From Foundry: Hot Wax › Flare: Range 60 ft Remove',
+    ]);
+    expect(hasAction(unread, 'prepare')).toBe(true);
+    parts = [];
+    const tab = await tabOf('prepare');
+    expect(tab.cards.find((c) => c.id === 'prepare')).toMatchObject({
+      line: '1 edit saved from Foundry',
+      off: false,
+      next: false,
+    });
+    const none = prepareCard(tab);
+    expect(hasAction(none, 'remove-edit')).toBe(true);
+    for (const action of ['prepare', 'prepare-again'])
+      expect(hasAction(none, action)).toBe(false);
+  });
+
+  it('Remove is off, and does nothing, while the entry is being sent', async () => {
+    saved([RANGE]);
+    const tab = await tabOf('prepare');
+    (tab.page as { sending: string | null }).sending = 'fury';
+    expect(isDisabled(actionTag(prepareCard(tab), 'remove-edit'))).toBe(true);
+    await tab.removeEdit(RANGE.id);
+    expect(state.changed).toBeUndefined();
   });
 });
 

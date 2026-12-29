@@ -226,6 +226,8 @@ export class SendPage {
   /** The values taken from Foundry, of the whole book. */
   edits = $state.raw<SavedEdit[]>([]);
   loadError = $state('');
+  /** `loadError` is about the edits saved from Foundry, not the homebrew file. */
+  editsUnread = $state(false);
   entries = $state.raw<FileEntry[] | null>(null);
   /** The book's own name. */
   title = $state('');
@@ -525,10 +527,10 @@ export class SendPage {
     return its.map((edit) => ({ edit, aside: aside.includes(edit) }));
   }
 
-  /** Save some (lib/foundry-compare.ts's `editFrom`), or take some out by id. */
+  /** Save some (lib/foundry-compare.ts's `editsFrom`), or take some out by id. Throws only when that didn't happen: not being able to read them after it is `loadError`. */
   async changeEdits(change: EditChanges): Promise<void> {
     await this.#io.changeEdits(this.file, change);
-    this.edits = await this.#io.edits(this.file);
+    await this.load();
     if (this.#ctx) this.#look(await this.#ctx);
   }
 
@@ -614,10 +616,15 @@ export class SendPage {
   // ---- reading ----
 
   async load(): Promise<void> {
+    this.editsUnread = false;
     try {
-      const [files, edits] = await Promise.all([this.#io.files(this.file), this.#io.edits(this.file)]);
+      const edits = this.#io.edits(this.file).catch((e) => {
+        this.editsUnread = true;
+        throw e;
+      });
+      const [files] = await Promise.all([this.#io.files(this.file), edits]);
       this.files = files;
-      this.edits = edits;
+      this.edits = await edits;
       this.loadError = '';
     } catch (e) {
       this.loadError = errorText(e);

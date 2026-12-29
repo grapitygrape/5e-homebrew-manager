@@ -2,15 +2,23 @@
   PrepareCard - the Foundry tab's Prepare: who reads the entry and the button,
   then each part of it with where it stands and what a player gets. One that
   needs a look is decided here, and with no agent the requests are answered
-  here, as on the Send to Foundry page. Where focus goes after a press: press.ts.
+  here, as on the Send to Foundry page. Under each part are its edits saved from
+  Foundry (Update saves them), with Remove; also for an entry that has nothing
+  to prepare. Where focus goes after a press: press.ts.
 -->
 <script lang="ts">
   import ConfirmRow from '#lib/components/foundry-send/ConfirmRow.svelte';
   import LookDecisions from '#lib/components/foundry-send/LookDecisions.svelte';
   import WaitingCalls from '#lib/components/foundry-send/WaitingCalls.svelte';
   import WhoDoesIt from '#lib/components/foundry-send/WhoDoesIt.svelte';
+  import {
+    editText,
+    partOfEdit,
+    whyAside,
+    type SavedEdit,
+  } from '#lib/engine/foundry/saved-edits.ts';
   import type { FoundryTab } from '#lib/state/foundry-tab.svelte.ts';
-  import type { Prepared } from '#lib/state/send-page.svelte.ts';
+  import type { Prepared, RowPart } from '#lib/state/send-page.svelte.ts';
   import Button from '#lib/ui/Button.svelte';
   import { formatNumber, plural } from '#lib/util.ts';
   import { press } from './press.ts';
@@ -56,6 +64,22 @@
         : `Prepare the ${formatNumber(changed)} changed`,
   );
 
+  type Saved = (typeof tab.savedEdits)[number] & { text: string };
+  const saved = $derived(tab.savedEdits);
+  /** Under the part each is of; the rest under the entry itself, as all are while no part is listed. */
+  const byPart = $derived.by(() => {
+    const by = new Map<RowPart | undefined, Saved[]>();
+    for (const s of saved) {
+      const part = answered ? partOfEdit(s.edit, parts) : undefined;
+      const text = editText(s.edit, part?.name ?? row?.name);
+      by.set(part, [...(by.get(part) ?? []), { ...s, text }]);
+    }
+    return by;
+  });
+  const rest = $derived(byPart.get(undefined) ?? []);
+  /** What Remove took out. */
+  let removed = $state('');
+
   let sure = $state(false);
   let root = $state<HTMLElement>();
 
@@ -64,10 +88,42 @@
       () => root,
       () => tab.prepare(again),
     );
+  const remove = (edit: SavedEdit, text: string) =>
+    void press(
+      () => root,
+      async () => {
+        removed = '';
+        await tab.removeEdit(edit.id);
+        if (!tab.savedEdits.some((s) => s.edit.id === edit.id)) removed = text;
+      },
+    );
   /** Decide, then on to the next one that needs a look. */
   const decide = (fn: () => Promise<void>) =>
     void press(() => root, fn, '.prepare-look button:enabled');
 </script>
+
+{#snippet edits(of: Saved[])}
+  {#each of as { edit, aside, text } (edit.id)}
+    <div class="prepare-edit">
+      <span>
+        From Foundry: {text}
+        {#if aside}
+          <span class="prepare-edit-aside">{whyAside(edit, page!.edits)}</span>
+        {/if}
+      </span>
+      <Button
+        variant="text"
+        size="small"
+        data-action="remove-edit"
+        aria-label="Remove {text}"
+        disabled={tab.blocked}
+        onclick={() => remove(edit, text)}
+      >
+        Remove
+      </Button>
+    </div>
+  {/each}
+{/snippet}
 
 {#if page && row}
   <div
@@ -77,15 +133,21 @@
     tabindex="-1"
     bind:this={root}
   >
-    {#if !answered}
+    {#if !parts.length}
+      <p>
+        There's nothing in it for {page.byHand ? 'an AI chat' : 'your AI app'} to
+        read.
+      </p>
+    {:else if !answered}
       <p>
         {page.byHand
           ? 'An AI chat reads it and builds what Foundry needs: copy each request into one, then paste the whole answer back.'
           : 'Your AI app reads it, builds what Foundry needs, then checks it against the text.'}
       </p>
-    {:else}
+    {/if}
+    {#if answered || saved.length}
       <ul class="foundry-tab-list">
-        {#each parts as part (part.id)}
+        {#each answered ? parts : [] as part (part.id)}
           <li>
             <div class="prepare-part-head">
               <strong>{part.name}</strong>
@@ -113,9 +175,27 @@
                 />
               </div>
             {/if}
+            {@render edits(byPart.get(part) ?? [])}
           </li>
         {/each}
+        {#if rest.length}
+          <li>
+            <strong>{row.name}</strong>
+            {@render edits(rest)}
+          </li>
+        {/if}
       </ul>
+    {/if}
+    {#if removed}
+      <p role="status" tabindex="-1" data-outcome>
+        Removed from the app: {removed}.
+      </p>
+    {/if}
+    {#if removed || saved.some((s) => !s.aside)}
+      <p class="prepare-edit-note">
+        After Remove, the next update puts this file's version back in Foundry,
+        or takes out what was added there, unless Foundry's is picked.
+      </p>
     {/if}
 
     <RunNote {tab} />
@@ -137,7 +217,7 @@
       />
     {/if}
 
-    {#if !asked || page.promptMissing}
+    {#if parts.length && (!asked || page.promptMissing)}
       {#if todo.length}
         <div>
           <Button
@@ -169,7 +249,7 @@
       {/if}
     {/if}
 
-    <WhoDoesIt {page} />
+    {#if parts.length}<WhoDoesIt {page} />{/if}
   </div>
 {/if}
 
@@ -203,6 +283,25 @@
     display: grid;
     gap: var(--space-2);
     margin-block-start: var(--space-2);
+  }
+
+  /* ── Prepare Card - Edits ─────────────────────────────────────────────── */
+  .prepare-edit {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-2);
+    font-size: var(--text-xs);
+  }
+
+  .prepare-edit-aside {
+    display: block;
+    color: var(--warn);
+  }
+
+  .prepare-edit-note {
+    color: var(--text-muted);
+    font-size: var(--text-xs);
   }
 
   /* ── Prepare Card - Stands ────────────────────────────────────────────── */

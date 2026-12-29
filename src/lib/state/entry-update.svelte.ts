@@ -25,13 +25,23 @@
  *   the same two values. None changes from a press on Update until the answer
  *   (`isLocked`), so what is shown is what is written.
  *
+ * SAVING IN THE APP
+ *   A value picked as Foundry's, or a part added there, can be ticked to be
+ *   saved in the app (`savings`), so every later build has it. One that uses
+ *   parts added in Foundry takes those along, as without them it isn't used.
+ *   Update saves the ticked ones first, then writes, also when nothing is picked
+ *   from the file: only an update tells this world that it has them. Before that
+ *   it compares once more, as what is saved goes to every world: when anything
+ *   isn't as it was shown, nothing is saved either.
+ *
  * WRITING
  *   Update and Undo go through the tab's `act`, so on the saved file, and hold
  *   the book as a send does (`page.writing`). What they came to is in `Writes`.
  *   When the list had changed underneath, nothing was written, and the new one
  *   takes its place (`moved`).
  */
-import type { Difference, Pick } from '#lib/engine/foundry/doc-merge.ts';
+import type { Added, Difference, Pick } from '#lib/engine/foundry/doc-merge.ts';
+import { isAdding, type SavedEdit } from '#lib/engine/foundry/saved-edits.ts';
 import { inModule, type Present } from '#lib/engine/foundry/send-log.ts';
 import type { SendRow } from '#lib/engine/foundry/send-rows.ts';
 import {
@@ -40,6 +50,9 @@ import {
 } from '#lib/engine/foundry/types.ts';
 import {
   compareEntry,
+  editFrom,
+  editsFrom,
+  isAsShown,
   type EntryComparison,
   type EntryTarget,
 } from '#lib/foundry-compare.ts';
@@ -70,6 +83,83 @@ export function sectionOf(d: Difference): Section {
   return isLeft ? 'left' : d.under;
 }
 
+/** What "Save in the app too" says of one that's listed. */
+export interface Saving {
+  /** Ticked: it goes with the next press on Update. */
+  on: boolean;
+  /** Why it can't be saved; '' when it can. */
+  no: string;
+  /** What it uses, which is saved with it. */
+  takes: string[];
+  /** The ticked ones that use it. */
+  usedBy: string[];
+}
+
+/** A listed one as an edit, or why it can't be one. */
+interface Offer {
+  of: Difference | Added;
+  name: string;
+  no: string;
+  /** The ids of listed ones that its edit needs. */
+  needs: string[];
+}
+
+/** A new document that isn't in Foundry: nothing there to save. */
+const isNotThere = (d: Difference): boolean =>
+  !d.part.length && !d.paths.length && d.foundry === null && d.under === 'file';
+
+/** Made once for a comparison: each reads its whole document. */
+const offers = new WeakMap<EntryComparison, ReadonlyMap<string, Offer>>();
+function offersOf(c: EntryComparison): ReadonlyMap<string, Offer> {
+  const known = offers.get(c);
+  if (known) return known;
+  const all = [...c.differences.filter((d) => !isNotThere(d)), ...c.added];
+  const made = all.map((of) => ({ of, edit: editFrom(c, of) }));
+  const partIn = (e: SavedEdit) => e.part.at(-1)!.id;
+  const saved = new Set(c.edits.filter(isAdding).map(partIn));
+  /** The listed ones that would put a part in, by its id. */
+  const adding = new Map(
+    made.flatMap(({ of, edit }) =>
+      'no' in edit || !isAdding(edit) ? [] : [[partIn(edit), of.id]],
+    ),
+  );
+  const got = new Map(
+    made.map(({ of, edit }): [string, Offer] => {
+      const isValue = 'paths' in of && of.paths.length > 0;
+      const offer = {
+        of,
+        name: isValue ? `${of.heading}, ${of.what}` : of.heading,
+        no: '',
+        needs: [],
+      };
+      if ('no' in edit) return [of.id, { ...offer, no: edit.no }];
+      const needs = (edit.needs ?? []).filter((id) => !saved.has(id));
+      return [
+        of.id,
+        needs.every((id) => adding.has(id))
+          ? { ...offer, needs: needs.map((id) => adding.get(id)!) }
+          : {
+              ...offer,
+              no: "It uses something else added in Foundry that can't be saved in the app.",
+            },
+      ];
+    }),
+  );
+  offers.set(c, got);
+  return got;
+}
+
+/** An offer's needs, and what those need. */
+function allNeeds(
+  all: ReadonlyMap<string, Offer>,
+  id: string,
+  found: Set<string> = new Set(),
+): Set<string> {
+  for (const need of all.get(id)?.needs ?? [])
+    if (need !== id && !found.has(need)) allNeeds(all, need, found.add(need));
+  return found;
+}
+
 interface Question {
   row: SendRow;
   world: BridgeClientInfo;
@@ -87,8 +177,12 @@ interface Kept {
   comparison: EntryComparison | null;
   /** What the creator picked, by the difference's id. */
   picks: Record<string, Pick>;
+  /** What the creator ticked to save in the app, by the id of the difference or added part. */
+  ticks: Record<string, true>;
   /** Why it failed; '' when it didn't. */
   problem: string;
+  /** How many edits an update had saved in the app when it found that. */
+  saved: number;
   /** What had changed since the list an update was pressed on, so nothing was written. */
   moved: '' | 'foundry' | 'file';
   /** When it was made, in milliseconds. */
@@ -97,8 +191,15 @@ interface Kept {
   present: Present | null;
 }
 
-const same = (a: Difference, b: Difference): boolean =>
-  a.id === b.id && a.foundry === b.foundry && a.file === b.file;
+const fileOf = (d: Difference | Added): string | null =>
+  'file' in d ? d.file : null;
+const same = (a: Difference | Added, b: Difference | Added): boolean =>
+  a.id === b.id && a.foundry === b.foundry && fileOf(a) === fileOf(b);
+
+/** All that's listed. */
+const allOf = (
+  c: EntryComparison | null | undefined,
+): (Difference | Added)[] => (c ? [...c.differences, ...c.added] : []);
 
 /** The document's id, of a `docKey`. */
 const idIn = (key: string): string => key.slice(key.indexOf('|') + 1);
@@ -112,8 +213,10 @@ export class EntryUpdate {
   readonly #queue: WorldQueue;
   /** By `Question.target`. */
   #kept = $state.raw<Record<string, Kept>>({});
-  /** What Undo has, by `targetOf`: the time of the last update, '' for none, and why that can't be read. */
-  #undos = $state.raw<Record<string, { at: string; problem: string }>>({});
+  /** What Undo has, by `targetOf`: the time of the last update, '' for none, the ids of the edits saved in the app with it, and why that can't be read. */
+  #undos = $state.raw<
+    Record<string, { at: string; saved: string[]; problem: string }>
+  >({});
   /** The tab's `asking` when Undo found something changed since, so it asks first. */
   #asked = $state('');
   /** The entry and world an update or undo was pressed for, until it's done; '' for none. */
@@ -300,12 +403,15 @@ export class EntryUpdate {
     {
       problem = '',
       moved = '',
+      saved = 0,
       present = this.#tab.page!.present,
-    }: Partial<globalThis.Pick<Kept, 'problem' | 'moved' | 'present'>>,
+    }: Partial<
+      globalThis.Pick<Kept, 'problem' | 'moved' | 'saved' | 'present'>
+    >,
   ): void {
     const before = this.#kept[target];
-    const was = before?.comparison?.differences ?? [];
-    const still = (d: Difference) => was.some((w) => same(w, d));
+    const was = allOf(before?.comparison);
+    const still = (d: Difference | Added) => was.some((w) => same(w, d));
     const picks = comparison
       ? Object.fromEntries(
           comparison.differences.flatMap((d) => {
@@ -314,14 +420,23 @@ export class EntryUpdate {
           }),
         )
       : (before?.picks ?? {});
+    const ticks = comparison
+      ? Object.fromEntries(
+          allOf(comparison)
+            .filter((d) => before?.ticks[d.id] && still(d))
+            .map((d) => [d.id, true as const]),
+        )
+      : (before?.ticks ?? {});
     this.#kept = {
       ...this.#kept,
       [target]: {
         id,
         comparison: comparison ?? before?.comparison ?? null,
         picks,
+        ticks,
         problem,
         moved,
+        saved,
         at: Date.now(),
         present,
       },
@@ -408,6 +523,11 @@ export class EntryUpdate {
     return this.#last?.moved ?? '';
   }
 
+  /** How many edits were saved in the app before that was found. */
+  get movedAfterSaving(): number {
+    return this.#last?.saved ?? 0;
+  }
+
   /** When it was compared, in milliseconds. */
   get comparedAt(): number {
     return this.#last?.at ?? 0;
@@ -456,6 +576,100 @@ export class EntryUpdate {
       ...Object.fromEntries(ids.map((id) => [id, side])),
     };
     this.#kept = { ...this.#kept, [this.#target]: { ...last, picks } };
+  }
+
+  // ---- saving in the app ----
+
+  /** Foundry's is picked, or there's nothing to pick. */
+  #isTheirs({ of }: Offer, picks: Record<string, Pick>): boolean {
+    return !('file' in of) || picks[of.id] === 'foundry';
+  }
+
+  /** The ids of what the next update saves in the app. */
+  get #toSave(): string[] {
+    const last = this.#last;
+    const { comparison, picks } = this;
+    const ticked = Object.keys(last?.ticks ?? {});
+    if (!comparison || !ticked.length) return [];
+    const all = offersOf(comparison);
+    const isOn = (id: string): boolean => {
+      const offer = all.get(id);
+      return (
+        !!last!.ticks[id] &&
+        !!offer &&
+        !offer.no &&
+        this.#isTheirs(offer, picks)
+      );
+    };
+    return ticked.filter((id) => [id, ...allNeeds(all, id)].every(isOn));
+  }
+
+  /** `#toSave`, for a checkbox. */
+  get keep(): Record<string, boolean> {
+    return Object.fromEntries(this.#toSave.map((id) => [id, true]));
+  }
+
+  /** How many that are. */
+  get toSave(): number {
+    return this.#toSave.length;
+  }
+
+  /** What the checkbox says, by id, for each that's picked as Foundry's or was added there. */
+  get savings(): Record<string, Saving> {
+    const { comparison, picks } = this;
+    if (!comparison) return {};
+    const all = offersOf(comparison);
+    const on = this.#toSave;
+    const names = (ids: string[]) => ids.map((id) => all.get(id)!.name);
+    return Object.fromEntries(
+      [...all].flatMap(([id, offer]): [string, Saving][] => {
+        if (!this.#isTheirs(offer, picks)) return [];
+        const needs = [...allNeeds(all, id)];
+        const isOut = (need: string) =>
+          !!all.get(need)!.no || !this.#isTheirs(all.get(need)!, picks);
+        const out = names(needs.filter(isOut));
+        return [
+          [
+            id,
+            {
+              on: on.includes(id),
+              no:
+                offer.no ||
+                (out.length
+                  ? `It uses ${out.join(' and ')}, which isn't kept from Foundry.`
+                  : ''),
+              takes: names(needs),
+              usedBy: names(on.filter((o) => allNeeds(all, o).has(id))),
+            },
+          ],
+        ];
+      }),
+    );
+  }
+
+  /** No checkbox can change: something runs for the book, or was pressed. */
+  get isHeld(): boolean {
+    return this.isLocked || this.#tab.blocked;
+  }
+
+  /** Tick one to be saved in the app, with what it uses, or untick it and those that use it. */
+  keepInApp(id: string, on: boolean): void {
+    const last = this.#last;
+    if (!last?.comparison || this.isHeld) return;
+    const all = offersOf(last.comparison);
+    if (!all.has(id)) return;
+    const ticks = { ...last.ticks };
+    if (on) for (const one of [id, ...allNeeds(all, id)]) ticks[one] = true;
+    else
+      for (const one of all.keys())
+        if (one === id || allNeeds(all, one).has(id)) delete ticks[one];
+    this.#kept = { ...this.#kept, [this.#target]: { ...last, ticks } };
+  }
+
+  /** They were saved. */
+  #untick(target: string): void {
+    const last = this.#kept[target];
+    if (last) this.#kept = { ...this.#kept, [target]: { ...last, ticks: {} } };
   }
 
   // ---- the card's line ----
@@ -525,12 +739,13 @@ export class EntryUpdate {
     differences,
     lost,
   }: EntryComparison): globalThis.Pick<CardLine, 'line' | 'tone' | 'next'> {
-    const under = (s: Section) =>
-      differences.filter((d) => sectionOf(d) === s).length;
+    const { toSave: saving, keep } = this;
+    const rest = differences.filter((d) => !keep[d.id]);
+    const under = (s: Section) => rest.filter((d) => sectionOf(d) === s).length;
     const toPick = under('pick') + under('both');
     const toSend = under('file');
     // Listed, but not asked for again.
-    const left = differences.filter((d) => sectionOf(d) === 'left');
+    const left = rest.filter((d) => sectionOf(d) === 'left');
     const isFeatures = left.every((d) => d.what === 'New feature');
     const leftOut = some(
       left.length,
@@ -538,7 +753,7 @@ export class EntryUpdate {
       `new ${isFeatures ? 'features' : 'documents'} left out`,
     );
     // Edits made in Foundry are the creator's: they don't make it out of date.
-    if (!lost.length && !toPick && !toSend)
+    if (!lost.length && !toPick && !toSend && !saving)
       return {
         line: ['Up to date', ...leftOut].join(', '),
         tone: 'good',
@@ -548,6 +763,7 @@ export class EntryUpdate {
       line: [
         ...some(lost.length, 'document lost', 'documents lost'),
         ...some(toSend, 'change to send', 'changes to send'),
+        ...some(saving, 'edit to save', 'edits to save'),
         ...some(under('foundry'), 'edit kept', 'edits kept'),
         ...some(toPick, 'to pick', 'to pick'),
         ...leftOut,
@@ -570,11 +786,12 @@ export class EntryUpdate {
     return differences.length - Object.keys(this.picks).length;
   }
 
-  /** There is something an update would do, if only note which of Foundry's versions stay. */
+  /** There is something an update would do, if only save edits, or note which of Foundry's versions stay. */
   get hasWork(): boolean {
     const { differences = [] } = this.comparison ?? {};
     return (
       !!this.toWrite ||
+      !!this.toSave ||
       differences.some((d) => ['pick', 'both', 'file'].includes(sectionOf(d)))
     );
   }
@@ -589,18 +806,45 @@ export class EntryUpdate {
     );
   }
 
-  /** Write the picked differences. When Foundry or the file changed since the list was made, nothing is written and the list is made again. */
+  /** Save the ticked edits, then write the picked differences. When Foundry or the file changed since the list was made, nothing is written and the list is made again. */
   async update(): Promise<void> {
-    const { comparison, picks, toWrite } = this;
-    if (!comparison || !this.canUpdate) return;
+    const { comparison: shown, picks, toWrite } = this;
+    const ticked = new Set(this.#toSave);
+    if (!shown || !this.canUpdate) return;
     await this.#write('update', 'Updating', async (row, world) => {
-      const got = await updateEntry(comparison, picks);
-      if ('outcome' in got) return { outcome: got.outcome, picked: toWrite };
-      const { changed } = got;
-      return () =>
-        this.#keep(targetOf(row, world), this.#idOf(row, world), changed, {
-          moved: changed.foundry === comparison.foundry ? 'file' : 'foundry',
+      let saved = 0;
+      const target = targetOf(row, world);
+      const again = (changed: EntryComparison) => () => {
+        this.#keep(target, this.#idOf(row, world), changed, {
+          moved: changed.foundry === shown.foundry ? 'file' : 'foundry',
+          saved,
         });
+      };
+      let ids: string[] = [];
+      if (ticked.size) {
+        const now = await compareEntry(this.#entry(row, world));
+        const all = allOf(now).filter((d) => ticked.has(d.id));
+        if (!isAsShown(shown, now) || all.length < ticked.size)
+          return again(now);
+        const add = editsFrom(now, all);
+        try {
+          await this.#tab.page!.changeEdits({ add });
+        } catch (e) {
+          throw new Error(
+            `Couldn't save the edits in the app, so nothing was changed in Foundry. ${errorText(e)}`,
+          );
+        }
+        saved = ticked.size;
+        ids = add.map((e) => e.id);
+      }
+      try {
+        const got = await updateEntry(shown, picks, undefined, { saved: ids });
+        if ('changed' in got) return again(got.changed);
+        return { outcome: got.outcome, picked: toWrite, saved };
+      } catch (e) {
+        if (saved) this.#untick(target);
+        return { error: errorText(e), saved };
+      }
     });
   }
 
@@ -656,6 +900,7 @@ export class EntryUpdate {
           seen: false,
           outcome: null,
           error: '',
+          saved: 0,
           ...last,
         },
       );
@@ -686,9 +931,9 @@ export class EntryUpdate {
     const { toUndo } = this;
     if (!toUndo) return;
     const target = targetOf(row!, world!);
-    const undo = { at: '', problem: '' };
+    const undo = { at: '', saved: [] as string[], problem: '' };
     try {
-      undo.at = (await undoOf(this.#entry(row!, world!)))?.at ?? '';
+      Object.assign(undo, await undoOf(this.#entry(row!, world!)));
     } catch (e) {
       undo.problem = errorText(e);
     }
@@ -700,6 +945,17 @@ export class EntryUpdate {
   /** The time of the update Undo would undo; '' for none. */
   get undoable(): string {
     return this.#undos[this.#target]?.at ?? '';
+  }
+
+  /** How many of the edits saved in the app with that update are still there. */
+  get #savedWithIt(): number {
+    const { saved = [] } = this.#undos[this.#target] ?? {};
+    return this.#tab.page!.edits.filter((e) => saved.includes(e.id)).length;
+  }
+
+  /** That update saved edits in the app, and an undo leaves them there. */
+  get undoLeavesEdits(): boolean {
+    return this.#savedWithIt > 0;
   }
 
   /** Foundry isn't as the update left it: the creator is asked first. */
@@ -720,9 +976,10 @@ export class EntryUpdate {
     const { asking } = this.#tab;
     if (!undoable) return;
     await this.#write('undo', 'Undoing the last update', async (row, world) => {
+      const saved = this.#savedWithIt;
       const got = await undoUpdate(this.#entry(row, world), { evenIfChanged });
       if (got === 'changed') return () => void (this.#asked = asking);
-      return { undid: undoable, ...(got !== 'done' && { kept: got.kept }) };
+      return { undid: undoable, saved, ...(got !== 'done' && got) };
     });
   }
 }

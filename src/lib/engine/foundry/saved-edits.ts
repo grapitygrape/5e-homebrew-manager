@@ -99,6 +99,42 @@ export const asideNote = (aside: readonly SavedEdit[]): string =>
     ? `The file has changed since these were saved from Foundry, so they weren't used: ${aside.map((e) => `${e.heading} (${e.what})`).join(', ')}.`
     : '';
 
+// --- In words --------------------------------------------------------------------
+
+/** The document's name, then what the edit is in there. */
+const namesIn = (e: SavedEdit): string[] => e.heading.split(' › ');
+
+/** What it is, shown under the part of the entry called `under`: "Range 60 feet away", or "Flare: Range 60 feet away" when it's in something there. */
+export function editText(e: SavedEdit, under = ''): string {
+  const names = namesIn(e);
+  const where = names.slice(names.lastIndexOf(under) + 1).join(' › ');
+  if (!isWhole(e))
+    return `${where && `${where}: `}${e.what} ${e.value ?? 'removed'}`;
+  const name = where || under;
+  if (!e.changes[0].now) return `without ${name}`;
+  return `${name} ${e.from ? 'kept' : 'added'}${e.value ? `: ${e.value}` : ''}`;
+}
+
+/** Which of an entry's parts, by name, it's shown under: the innermost its heading names; undefined when that doesn't say. */
+export function partOfEdit<P extends { name: string }>(
+  e: SavedEdit,
+  parts: readonly P[],
+): P | undefined {
+  for (const name of namesIn(e).reverse()) {
+    const called = parts.filter((p) => p.name === name);
+    if (called.length) return called.length === 1 ? called[0] : undefined;
+  }
+  return undefined;
+}
+
+/** Why one that's set aside isn't used. `edits`: the book's. */
+export const whyAside = (e: SavedEdit, edits: readonly SavedEdit[]): string =>
+  e.needs?.every((id) =>
+    edits.some((o) => isAdding(o) && o.part.at(-1)!.id === id),
+  ) === false
+    ? "Not used: it needs something that isn't saved in the app any more."
+    : 'Not used: the file changed since.';
+
 // --- The list of them ------------------------------------------------------------
 
 export const overlaps = (a: string, b: string): boolean =>

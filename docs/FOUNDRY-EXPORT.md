@@ -124,6 +124,8 @@ on a sheet, and refuses an entry that was last sent to a module.
   shares the document finds it in the other's undo file: its `lost` names it with
   the `row` whose Undo has it. Undo never puts an older one there: told to go on,
   it leaves the document to that other Undo, and names it.
+- What Undo leaves because it can't tell whether another entry needs it, as the
+  book or an undo file couldn't be read, comes with what that was (`unread`).
 - An undo file can hold the only copy of a document. When the entry's own can't
   be read, nothing is compared, updated or undone, and it's never written over; an
   update that comes to that partway stops there. When it's another entry's, the
@@ -169,6 +171,15 @@ build has it, in every world. The brew file isn't changed. `editFrom`
 (`lib/foundry-compare.ts`) makes a `SavedEdit` of a difference or an added part,
 and `changeSavedEdits` keeps it in `foundry-edits.json`, beside the send log.
 
+In the Homebrew Builder's Foundry tab, Update has a "Save in the app too" on each
+difference picked as Foundry's and on each part added there, off with the reason
+when it can't be saved. The ticked ones are saved before the update is written,
+all or none, and only when Foundry and the file are still as listed. An update
+always follows, also when there's nothing else in it, or this world would read as
+changed since it was sent. When it stops after that, the edits stay saved, and
+the card says so. Prepare lists an entry's edits under their feature, with Remove
+and with why one isn't used.
+
 - An edit holds the value the exporter wrote (`was`) and Foundry's (`now`).
   `applyEdits` (`engine/foundry/apply-edits.ts`) puts them on the built documents,
   after the prepared data and before the pictures: for a send, an update, a module
@@ -196,13 +207,21 @@ and `changeSavedEdits` keeps it in `foundry-edits.json`, beside the send log.
 - Not kept: long text, a removed document, a part or value that points into this
   world (its compendiums, its documents, files in its folder), and what a
   creature's gear takes from a compendium's item.
+- An edit that names added parts (`needs`) isn't used without them, so a tick on
+  it ticks those too. `editsFrom` makes the edits of several ticked at once:
+  changes in one part that was kept from Foundry are a single edit.
+- With one saved, the app can pair another part than before, so the list may be
+  another one. Then nothing is written yet, and the card shows the new list.
 - An edit is part of the entry's hash, so the other worlds read "Changed since
   sent". So does this one, until the next update, which has nothing to write.
 - When the file can't be read, nothing is sent, updated, compared, exported or
   saved, and it's never written over. Without the edits a build would undo them.
 - Undo of an update leaves them alone, as it's about one world and they're the
-  book's. Taken out of the list, one that a world has is listed there as the
-  file's change.
+  book's. The undo file has the ids of those saved with the update, so the card
+  can say that they stay.
+- Taken out with Remove, one that a world got with an update is listed there as
+  the file's change, and the next update puts the file's version back. One that
+  no update carried yet is listed as edited in Foundry again.
 
 ## Tables
 

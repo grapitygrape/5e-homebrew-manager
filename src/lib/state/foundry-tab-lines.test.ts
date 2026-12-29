@@ -144,6 +144,8 @@ function pageOf(): SendPage {
     rows: [ROW, FURY_ROW, BLOOM_ROW],
     entries: [],
     loadError: '',
+    edits: [],
+    editsOf: () => [],
     phase: '',
     busy: false,
     running: null,
@@ -186,7 +188,7 @@ const found = (
   has: string[],
   more: Partial<EntryComparison> = {},
 ): EntryComparison => ({
-  target: {} as EntryTarget,
+  target: { world: { key: 'greyhollow' } } as unknown as EntryTarget,
   differences: [],
   added: [],
   edits: [],
@@ -463,6 +465,8 @@ describe('What the cards say, and the one that is next', () => {
     set: () => void,
     lines: { prepare: string; send: string; view: string; update: string },
     next: FoundryCard | null,
+    /** Ticked to be saved in the app, by its id. */
+    tick?: string,
   ];
   const CASES: Case[] = [
     [
@@ -537,6 +541,58 @@ describe('What the cards say, and the one that is next', () => {
       },
       { prepare: READY, send: SENT, view: COPIES, update: 'Up to date' },
       null,
+    ],
+    [
+      'edited in Foundry, to be saved in the app and nothing else',
+      () => {
+        sent();
+        lib.compareEntry.mockResolvedValue(compared([EDITED]));
+      },
+      { prepare: READY, send: SENT, view: COPIES, update: '1 edit to save' },
+      'update',
+      EDITED.id,
+    ],
+    [
+      'something was added in Foundry, and nothing else',
+      () => {
+        sent();
+        const part = [{ kind: 'activities', id: 'gmBlast000000000' }] as const;
+        lib.compareEntry.mockResolvedValue(
+          compared([], OWN, {
+            added: [
+              {
+                id: 'blast',
+                doc: 'class|hot',
+                part: [...part],
+                heading: 'Hot Wax › Blast',
+                foundry: 'Damage 4d6',
+              },
+            ],
+          }),
+        );
+      },
+      { prepare: READY, send: SENT, view: COPIES, update: 'Up to date' },
+      null,
+    ],
+    [
+      'an edit saved in the app is set aside, as the text it was of changed',
+      () => {
+        edited();
+        const edit = { id: 'range', doc: 'class|hot', row: 'fury' };
+        extra = {
+          edits: [edit],
+          editsOf: () => [{ edit, aside: true }],
+        };
+        lib.compareEntry.mockResolvedValue(
+          compared(
+            [diff({ what: 'Range', under: 'both', pick: 'foundry' })],
+            OWN,
+            { aside: [edit] as unknown as EntryComparison['aside'] },
+          ),
+        );
+      },
+      { prepare: READY, send: SENT, view: COPIES, update: '1 to pick' },
+      'update',
     ],
     [
       'changed on both sides',
@@ -836,11 +892,12 @@ describe('What the cards say, and the one that is next', () => {
   const gold = (tab: FoundryTab) =>
     tab.cards.filter((c) => c.next).map((c) => c.id);
 
-  it.each(CASES)('%s', async (_what, set, expected, next) => {
+  it.each(CASES)('%s', async (_what, set, expected, next, tick) => {
     line = undefined;
     read();
     set();
     const tab = await furyTab();
+    if (tick) tab.updating.keepInApp(tick, true);
     expect(lines(tab)).toEqual({ image: 'None picked', ...expected });
     expect(gold(tab)).toEqual(next ? [next] : []);
   });

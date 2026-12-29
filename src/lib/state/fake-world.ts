@@ -58,9 +58,10 @@ const empty = () => ({
   /** By world and entry. */
   undo: {} as Record<string, EntryUndo | null>,
   noUndo: false,
-  /** The edits saved from Foundry; `noEdits`: their file can't be read. */
+  /** The edits saved from Foundry; `noEdits`: their file can't be read; `noEditSaves`: nor written. */
   edits: [] as SavedEdit[],
   noEdits: false,
+  noEditSaves: false,
   /** Those of `undo` that can't be opened now. */
   locked: new Set<string>(),
 });
@@ -131,6 +132,7 @@ export const fakeApi = {
     _file: string,
     change: { add?: SavedEdit[]; remove?: string[] },
   ) => {
+    if (disk.noEditSaves) throw new Error(FULL);
     disk.edits = changedEdits(savedEdits(), change);
   },
   getFoundryCatalogPacks: catalog.packs,

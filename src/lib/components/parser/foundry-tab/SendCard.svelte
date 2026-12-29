@@ -86,6 +86,7 @@
     differences?.filter((d) => d.under === 'foundry' || d.under === 'both') ??
       [],
   );
+  const added = $derived(updating.isCurrent ? updating.comparison!.added : []);
   const untold = $derived(
     differences?.filter((d) => d.under === 'unknown').length ?? 0,
   );
@@ -234,7 +235,7 @@
         {:else}
           <div class="foundry-tab-notice" role="status">
             {#if differences}
-              {#if edits.length}
+              {#if edits.length || added.length}
                 <p>Replacing it loses what was changed in Foundry:</p>
                 <ul>
                   {#each edits as d (d.id)}
@@ -243,6 +244,9 @@
                         ? ''
                         : `, ${d.foundry}`}
                     </li>
+                  {/each}
+                  {#each added as a (a.id)}
+                    <li>{a.heading}: Added, {a.foundry}</li>
                   {/each}
                 </ul>
               {/if}
@@ -254,12 +258,9 @@
                   them.
                 </p>
               {/if}
-              <p>
-                {edits.length || untold
-                  ? ''
-                  : 'Nothing that came from this file was changed in Foundry. '}Anything
-                added to it there is lost too.
-              </p>
+              {#if !edits.length && !added.length && !untold}
+                <p>No changes made in Foundry were found.</p>
+              {/if}
             {:else if updating.problem}
               <p>
                 Couldn't look for changes made in Foundry: {updating.problem}

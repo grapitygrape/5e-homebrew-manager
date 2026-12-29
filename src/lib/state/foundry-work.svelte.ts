@@ -47,8 +47,12 @@ export interface Written {
   error: string;
   /** How many of the file's versions an update was to write. */
   picked?: number;
+  /** How many edits an update saved in the app, also when it stopped after that; or how many of those an undo left there. */
+  saved?: number;
   /** What an undo left as it was, by name. */
   kept?: string[];
+  /** What it couldn't read, so it can't be sure of those. */
+  unread?: string[];
   /** The time of the update an undo was of. */
   undid?: string;
 }
