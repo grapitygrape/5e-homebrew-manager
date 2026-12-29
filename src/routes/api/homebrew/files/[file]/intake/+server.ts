@@ -26,7 +26,7 @@
  *                                                "apply to file": accepted native fields into the brew
  *   POST { op: 'send-ticked', all, ticked }      → { ok }        the entries ticked on Send to Foundry
  *   POST { op: 'send-log', update }              → { ok }        what a send put in a world
- *   POST { op: 'world-log', world: { key, was? } } → { log }     what was sent; what was kept under a world's address moves to its own id
+ *   POST { op: 'world-log', world: { key, was? } } → { log }     what was sent; what was kept under a world's address is merged into its own id's
  *   POST { op: 'copies', update }                → { ok }        the documents themselves, a slice of a compendium's
  *   POST { op: 'entry-undo', update }            → { ok }        keep what an update replaces, or add to it
  *   POST { op: 'edits', add?, remove? }          → { ok }        save some of those, or take some out by id

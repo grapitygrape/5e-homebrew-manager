@@ -78,6 +78,7 @@ import {
   type StagedDecision,
 } from '#lib/engine/intake/index.ts';
 import { emptySendLog, inWorld, lastWorld, type InWorld, type Present, type SendLog, type SentLine, type WorldLog, type WorldRef } from '#lib/engine/foundry/send-log.ts';
+import { withMoved } from '#lib/engine/foundry/world-merge.ts';
 import { leftOutOf } from '#lib/engine/foundry/left-out.ts';
 import { applyEdits, type SavedEdit } from '#lib/engine/foundry/saved-edits.ts';
 import { isEditOf, SEND_GROUPS, versionHash, type SendGroup, type SendRow } from '#lib/engine/foundry/send-rows.ts';
@@ -592,10 +593,10 @@ export class SendPage {
     }
   }
 
-  /** By its address as long as that couldn't be moved. */
+  /** With what's under its address as long as that couldn't be merged. */
   #logOf(client: BridgeClientInfo): WorldLog | undefined {
-    const { key, was } = worldOf(client);
-    return this.#log.worlds[key] ?? (was === undefined ? undefined : this.#log.worlds[was]);
+    const world = worldOf(client);
+    return withMoved(this.#log, world).worlds[world.key];
   }
 
   /** Read what the world has: when the page opens, when another is chosen, after a send. It never blocks. */

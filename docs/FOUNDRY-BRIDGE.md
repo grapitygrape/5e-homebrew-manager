@@ -152,16 +152,34 @@ refuses, as an old `packWrite` would ignore `remove` without a word.
 **Which world it is** (module 1.20.0, `scripts/world-uid.js`). A world's id is
 its folder's name, so two installs can each have a "test". The bridge keeps a
 random id in a world setting that isn't shown (`world-uid`) and says it when it
-connects (`worldUid`). One GM's client makes it, once, before it connects; a GM
-who connected without it connects again. What the manager keeps of a world (the
+connects (`worldUid`). Any GM's client makes it before it connects, when the
+server has none. The setting has a fixed document id, so of two clients at once
+the server refuses the second (that one shows Foundry's red message, once), and
+each reads the id back from the server. A GM who connected without it connects
+again, once nothing runs. What the manager keeps of a world (the
 log of what was sent, the copies, the undo files) is under the world's id with
 that (`worldKey` in `state/world-pick.svelte.ts`), so it's the same at any
 address. An older bridge doesn't say it, and the world is told by its address.
-What was kept under the address moves to the new key the first time a book is
-opened, compared, undone or sent there, unless the key has a log of its own; what
-was kept at another address stays there, as it could be another install's. A
-world copied to another folder name is another world; one copied to another
-install under the same name counts as the same one.
+What was kept under the address is merged into the new key when a book is
+opened, compared, undone or sent there: the newer line of each entry, the newer
+copy of each document, and the newer undo with the lost documents only the older
+one holds (`engine/foundry/world-merge.ts`). What was kept at another address
+stays there until the world is opened at that one, as it could be another
+install's. The old folder is kept as `foundry-sent/merged-...`, which nothing
+reads. If a step fails, that's said, the world's records can't be used, and the
+next try finishes it. A world copied to another folder name is another world; one
+copied to another install under the same name counts as the same one.
+
+Going back:
+
+- To a module before 1.20.0: the world is told by its address again, where
+  nothing is kept now. Its entries read "In Foundry, version unknown", an update
+  can't tell a GM's edits, and an earlier update can't be undone. Nothing is
+  deleted: with the newer module back, the records are there, and what was sent
+  in between is merged into them.
+- To a Foundry backup from before the id: the world gets a new id, so what was
+  kept under the old one isn't found, and nothing brings it over. It stays in the
+  app's data folder. A backup from after the id has the same id, and its records.
 
 `forms` and `stored` compare field by field. Both are `toObject()` of a document
 built by the compendium's class for that compendium, which fills in defaults,

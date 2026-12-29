@@ -78,7 +78,7 @@ export const getIntakeOverlay = (file: string): Promise<IntakeOverlay | null> =>
 /**
  * What Send to Foundry has ticked for a brew, and what it sent to which world.
  * `world`: ask with it before reading a world's copies or undo files, as what's
- * kept of it may first have to move to its own id.
+ * kept under its address may first have to be merged into its own id's.
  */
 export const getSendLog = (file: string, world?: WorldRef): Promise<SendLog> =>
   rpc(

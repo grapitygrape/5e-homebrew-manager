@@ -475,16 +475,107 @@ describe('a world whose bridge says its own id', () => {
     expect(await kept(book, HERE)).toEqual(none);
   });
 
-  it("leaves another install's alone, and never puts older ones over its own", async () => {
+  it("leaves another address's alone, and keeps its own of two from the same time", async () => {
     const book = 'Two installs.json';
     const there = 'greyhollow|http://localhost:30001';
     await keep(book, there, 'Other');
-    await keep(book, HERE, 'Older');
-    await keep(book, KEY, 'Newer');
+    await keep(book, HERE, 'Address');
+    await keep(book, KEY, 'Own');
     await loadSendLog(book, now);
-    expect(await kept(book, KEY)).toEqual(all('Newer'));
-    expect(await kept(book, HERE)).toEqual(all('Older'));
+    expect(await kept(book, KEY)).toEqual(all('Own'));
+    expect(await kept(book, HERE)).toEqual(none);
     expect(await kept(book, there)).toEqual(all('Other'));
+  });
+
+  // ---- a world used at two addresses before ----
+
+  const THERE = 'greyhollow|https://table.example';
+  const JAN = '2026-01-10T10:00:00Z';
+  const DEC = '2026-12-10T10:00:00Z';
+  const lostDoc = { _id: 'gone', name: 'Only copy' };
+  const send = async (book: string, world: string, when: string, ids: string[]) => {
+    await recordSent(book, { world, name: when, at: when, packs: { spell: 'world.spells' }, rows: Object.fromEntries(ids.map((id) => [`spell:${id}`, { at: when, hash: when, docs: [] }])) });
+    await saveSentCopies(book, { world, pack: 'world.spells', docs: Object.fromEntries(ids.map((id) => [id, { at: when, sent: { _id: id, name: when } }])) });
+  };
+  /** x went at one address in January, where its update lost a document; x and y at the other in December. */
+  async function twoAddresses(book: string) {
+    await send(book, HERE, JAN, ['x']);
+    await saveEntryUndo(book, { world: HERE, row: 'spell:x', undo: { ...undo, at: JAN, packs: { spell: 'world.spells' }, before: { 'spell|gone': lostDoc }, wrote: { 'spell|gone': 'h' } } });
+    await send(book, THERE, DEC, ['x', 'y']);
+    await saveEntryUndo(book, { world: THERE, row: 'spell:x', undo: { ...undo, at: DEC, packs: { spell: 'world.spells' }, before: { 'spell|x': { _id: 'x', name: JAN } }, wrote: { 'spell|x': 'h' }, after: { 'spell|x': 'h' } } });
+  }
+  const visit = async (book: string, addresses: string[]) => {
+    for (const was of addresses) await loadSendLog(book, { key: KEY, was });
+  };
+  /** The world has the newest of each, and nothing is left under the addresses. */
+  async function expectMerged(book: string) {
+    const { worlds } = await loadSendLog(book);
+    expect(Object.keys(worlds)).toEqual([KEY]);
+    expect(worlds[KEY]).toMatchObject({ at: DEC, name: DEC, rows: { 'spell:x': { hash: DEC }, 'spell:y': { hash: DEC } } });
+    const copies = await getSentCopies(book, KEY, 'world.spells');
+    expect([copies.x?.sent.name, copies.y?.sent.name]).toEqual([DEC, DEC]);
+    expect((await getEntryUndo(book, KEY, 'spell:x'))?.at).toBe(DEC);
+    expect((await getLostDocs(book, KEY)).lost['spell:x']?.['spell|gone']?.doc).toEqual(lostDoc);
+    expect(readdirSync(join(intakeDir(book), 'foundry-sent'))).toContain(textHash(KEY));
+    for (const was of [HERE, THERE]) expect(readdirSync(join(intakeDir(book), 'foundry-sent'))).not.toContain(textHash(was));
+  }
+
+  it.each([
+    ['the older', [HERE, THERE]],
+    ['the newer', [THERE, HERE]],
+  ])('merges what two addresses had, %s first', async (which, addresses) => {
+    const book = `Two addresses, ${which}.json`;
+    await twoAddresses(book);
+    await visit(book, addresses);
+    await expectMerged(book);
+  });
+
+  it("moves the copies and undo with the log when the world's folder is there without a log line", async () => {
+    const book = 'No line.json';
+    await keep(book, HERE);
+    // An update that saved its undo, and then failed.
+    await saveEntryUndo(book, { world: KEY, row: 'spell:y', undo: { ...undo, row: 'spell:y' } });
+    await loadSendLog(book, now);
+    expect(await kept(book, KEY)).toEqual(all('Spark'));
+    expect(await getEntryUndo(book, KEY, 'spell:y')).not.toBeNull();
+    expect(await kept(book, HERE)).toEqual(none);
+  });
+
+  it('stopped at any step, the next try finishes it', async () => {
+    let steps = 0;
+    for (let stop = 1; stop <= steps + 1; stop++) {
+      const book = `Stopped ${stop}.json`;
+      await twoAddresses(book);
+      let step = 0;
+      const maybe = async (go: () => Promise<void>) => {
+        if (++step === stop) throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' });
+        await go();
+      };
+      setFs({ ...nodeFsAdapter, writeText: (f, t) => maybe(() => nodeFsAdapter.writeText(f, t)), rename: (a, b) => maybe(() => nodeFsAdapter.rename(a, b)) });
+      const said = await visit(book, [HERE, THERE]).then(() => '', (e: Error) => e.message);
+      setFs(nodeFsAdapter);
+      if (said) expect(said).toMatch(/couldn't be moved.*EBUSY/);
+      steps = Math.max(steps, step);
+      await visit(book, [HERE, THERE]);
+      await expectMerged(book);
+    }
+    // Both logs, both files of the second address, and its folder.
+    expect(steps).toBeGreaterThan(8);
+  });
+
+  it("doesn't take a damaged file for none: nothing goes from the address", async () => {
+    const book = 'Damaged merge.json';
+    await twoAddresses(book);
+    await visit(book, [HERE]);
+    const file = join(intakeDir(book), 'foundry-sent', textHash(KEY), 'undo', `${textHash('spell:x')}.json`);
+    const text = readFileSync(file, 'utf8');
+    writeFileSync(file, '{ "row": ');
+    await expect(visit(book, [THERE])).rejects.toThrow("couldn't be moved");
+    expect(Object.keys((await loadSendLog(book)).worlds).sort()).toEqual([KEY, THERE].sort());
+    expect(readFileSync(file, 'utf8')).toBe('{ "row": ');
+    writeFileSync(file, text);
+    await visit(book, [THERE]);
+    await expectMerged(book);
   });
 
   it.each(['foundry-send.json', 'foundry-sent'])("one that can't be moved (%s) is said, and the next time moves it whole", async (part) => {

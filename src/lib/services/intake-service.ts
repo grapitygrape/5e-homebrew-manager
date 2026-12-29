@@ -14,12 +14,16 @@
  *                         which world (engine/foundry/send-log.ts). Undo
  *                         leaves it alone. A world is kept under its own
  *                         id, or its address with a bridge older than 1.20.0;
- *                         `loadSendLog` moves what's under the address.
+ *                         `loadSendLog` merges what's under the address into
+ *                         what's under the id.
  *   foundry-sent/<world>/<pack>.json  each document as it last went to a
  *                         world (engine/foundry/sent-copies.ts). Undo leaves
  *                         these alone too.
  *   foundry-sent/<world>/undo/<row>.json  what an entry's last update in
  *                         Foundry replaced there (engine/foundry/entry-undo.ts)
+ *   foundry-sent/merged-<world>-<time>/  what was under a world's address,
+ *                         once it's all under its id. Nothing reads it; lib/fs
+ *                         can't delete.
  *   foundry-edits.json    values taken from Foundry that every build of the
  *                         book has (engine/foundry/saved-edits.ts). Undo
  *                         leaves these alone too: neither an entry's in
@@ -49,9 +53,10 @@
  * in the webview, the web app through /api/homebrew/files/[file]/intake.
  */
 import { fs, isMissing, path, type DirEntry } from '#lib/fs/index.ts';
-import { emptySendLog, parseSendLog, sendLogText, withMoved, withSent, type SendLog, type SentUpdate, type WorldRef } from '#lib/engine/foundry/send-log.ts';
+import { emptySendLog, parseSendLog, sendLogText, withSent, type SendLog, type SentUpdate, type WorldRef } from '#lib/engine/foundry/send-log.ts';
 import { parseCopies, withCopies, type CopiesUpdate, type PackCopies } from '#lib/engine/foundry/sent-copies.ts';
 import { lostByRow, parseUndo, withUndo, type EntryUndo, type UndoUpdate, type WorldLosses } from '#lib/engine/foundry/entry-undo.ts';
+import { mergeNewest, mergeUndo, withMoved } from '#lib/engine/foundry/world-merge.ts';
 import { changedEdits, editsText, parseEdits, type SavedEdit } from '#lib/engine/foundry/saved-edits.ts';
 import { isBuildKind, lossWaiting, type BuildListing, type BuildResult, type BuildSourceStored } from '#lib/engine/build/index.ts';
 import {
@@ -172,10 +177,11 @@ const sendLogPath = (brewFile: string): string => path.join(intakeDir(brewFile),
  * What was sent; nothing when there's no file. Throws when that can't be read.
  * `world`: the one about to be read, compared or sent to; what
  * was kept of it under its address is kept under its own id from then on. Ask
- * with it first: the copies and undo files are only read under its key.
+ * with it first: the copies and undo files are only read under its key. Throws
+ * when that can't be moved.
  */
 export async function loadSendLog(brewFile: string, world?: Pick<WorldRef, 'key' | 'was'>): Promise<SendLog> {
-  if (world?.was !== undefined) await moveWorld(brewFile, world.key, world.was);
+  if (world?.was !== undefined && world.was !== world.key) await moveWorld(brewFile, world.key, world.was);
   return (await readKept(sendLogPath(brewFile), 'The record of what was sent to Foundry', parseSendLog)) ?? emptySendLog();
 }
 
@@ -220,32 +226,57 @@ export async function saveSentCopies(brewFile: string, update: CopiesUpdate): Pr
   await inTurn(file, async () => writeAtomic(file, JSON.stringify(withCopies(await readCopies(file), update))));
 }
 
+/** The names of a folder's JSON files; null when there's no folder. */
+async function jsonIn(dir: string): Promise<string[] | null> {
+  try {
+    return (await fs().readDir(dir)).filter((e) => e.isFile && e.name.endsWith('.json')).map((e) => e.name);
+  } catch (e) {
+    if (isMissing(e)) return null;
+    throw e;
+  }
+}
+
 /**
- * The folder of copies and undo files moves whole, and before the log: stopped
- * between, the log still has the world under `was`, so the next time moves the rest.
+ * What's under a world's address (`was`), merged into what's under its id: the
+ * copies and undo files, then the log, and only then the address's folder goes.
+ * Merging twice is the same as once, so stopped at any step, the next time
+ * finishes it. That throws, and so does a file of both that can't be read:
+ * nothing may change under the id while newer records wait under the address.
  */
 const moveWorld = (brewFile: string, key: string, was: string): Promise<void> =>
   inTurn(sendLogPath(brewFile), async () => {
     const log = await loadSendLog(brewFile);
-    if (log.worlds[key]) return;
     const [from, to] = [sentDir(brewFile, was), sentDir(brewFile, key)];
-    const moving = async (file: string, move: () => Promise<void>) => {
+    const moving = async <T>(file: string, move: () => Promise<T>): Promise<T> => {
       try {
-        await move();
+        return await move();
       } catch (e) {
         throw new Error(`The record of earlier sends to this world couldn't be moved, so it can't be used now. ${file}: ${errorText(e)}`);
       }
     };
-    if (!(await fs().exists(to)))
-      await moving(from, async () => {
-        try {
-          await fs().rename(from, to);
-        } catch (e) {
-          if (!isMissing(e)) throw e;
-        }
-      });
+    const merge = <T>(name: string, read: (file: string) => Promise<T>, both: (mine: T, other: T) => T) => {
+      const [other, mine] = [path.join(from, name), path.join(to, name)];
+      return moving(other, () =>
+        inTurn(mine, async () => {
+          const own = await readKept(mine, "What's under the world's id");
+          // With none there it goes as it is: a damaged one may still be mended.
+          await writeAtomic(mine, own === null ? await fs().readText(other) : JSON.stringify(both(await read(mine), await read(other))));
+        }),
+      );
+    };
+    const copies = await moving(from, () => jsonIn(from));
+    let left = copies !== null;
+    if (left && !(await moving(to, () => fs().exists(to)))) {
+      await moving(from, () => fs().rename(from, to));
+      left = false;
+    }
+    if (left) {
+      for (const name of copies ?? []) await merge(name, readCopies, mergeNewest);
+      for (const name of (await moving(from, () => jsonIn(path.join(from, 'undo')))) ?? []) await merge(path.join('undo', name), readUndo, mergeUndo);
+    }
     const moved = withMoved(log, { key, was });
     if (moved !== log) await moving(sendLogPath(brewFile), () => writeAtomic(sendLogPath(brewFile), sendLogText(moved)));
+    if (left) await moving(from, () => fs().rename(from, path.join(path.dirname(from), `merged-${textHash(was)}-${Date.now().toString(36)}`)));
   });
 
 const undoDir = (brewFile: string, world: string): string => path.join(sentDir(brewFile, world), 'undo');

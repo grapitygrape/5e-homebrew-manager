@@ -12,7 +12,6 @@ import {
   emptySendLog,
   parseSendLog,
   sendLogText,
-  withMoved,
   withSent,
   type SendLog,
   type SentUpdate,
@@ -30,6 +29,11 @@ import {
   parseEdits,
   type SavedEdit,
 } from '../engine/foundry/saved-edits.ts';
+import {
+  mergeNewest,
+  mergeUndo,
+  withMoved,
+} from '../engine/foundry/world-merge.ts';
 import type { ExportIo } from '../foundry-export.ts';
 import {
   lostByRow,
@@ -96,16 +100,18 @@ function savedEdits(): SavedEdit[] {
 
 export const fakeApi = {
   getSendLog: async (_file: string, world?: WorldRef) => {
-    if (world?.was !== undefined && !disk.log.worlds[world.key]) {
-      for (const all of [disk.copies, disk.undo] as Record<string, unknown>[]) {
-        const under = (key: string) =>
-          Object.keys(all).filter((at) => at.startsWith(`${key} `));
-        if (under(world.key).length) continue;
-        for (const at of under(world.was)) {
-          all[world.key + at.slice(world.was.length)] = all[at];
+    if (world?.was !== undefined) {
+      const { key, was } = world;
+      const move = <T>(all: Record<string, T>, both: (a: T, b: T) => T) => {
+        for (const at of Object.keys(all)) {
+          if (!at.startsWith(`${was} `)) continue;
+          const to = key + at.slice(was.length);
+          all[to] = to in all ? both(all[to], all[at]) : all[at];
           delete all[at];
         }
-      }
+      };
+      move(disk.copies, mergeNewest);
+      move(disk.undo, mergeUndo);
       disk.log = withMoved(disk.log, world);
     }
     return parseSendLog(sendLogText(disk.log));

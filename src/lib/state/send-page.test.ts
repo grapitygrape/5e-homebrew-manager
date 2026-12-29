@@ -517,8 +517,12 @@ describe('what a world has', () => {
     // Here the log isn't moved to the id: that can fail, and the page only shows it.
     await page.checkWorld({ ...client, worldUid: 'one' });
     expect(stands(page)['Fenwalker Boots']).toBe('sent');
-    // Moved, it's there at any address.
+    // Nor is it hidden by what the id has already.
     const log = disk.log as ReturnType<typeof emptySendLog>;
+    disk.log = withSent(log, { world: 'greyhollow|one', name: 'Greyhollow', at: '2026-12-27T09:00:00Z', packs: {}, rows: {} });
+    await page.checkWorld({ ...client, worldUid: 'one' });
+    expect(stands(page)['Fenwalker Boots']).toBe('sent');
+    // Moved, it's there at any address.
     disk.log = { ...log, worlds: { 'greyhollow|one': log.worlds['greyhollow|http://localhost:30000'] } };
     await page.checkWorld({ ...client, origin: 'https://table.example', worldUid: 'one' });
     expect(stands(page)['Fenwalker Boots']).toBe('sent');
