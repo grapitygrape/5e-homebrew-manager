@@ -193,8 +193,8 @@
     {/if}
     {#if removed || saved.some((s) => !s.aside)}
       <p class="prepare-edit-note">
-        After Remove, the next update puts this file's version back in Foundry,
-        or takes out what was added there, unless Foundry's is picked.
+        Remove changes nothing in Foundry yet. Open Update after it to see which
+        version is picked: Foundry's, or this file's.
       </p>
     {/if}
 

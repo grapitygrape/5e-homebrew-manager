@@ -120,6 +120,10 @@ on a sheet, and refuses an entry that was last sent to a module.
   that last went (`written`), so it doesn't pass for a send.
 - When the copies can't be saved, the line isn't either: the entry reads as
   changed since it was sent, and is compared with the copies of the last send.
+- An entry can read as changed with nothing left to send: an update stopped once
+  its edits were saved, or a saved edit that wasn't used was removed.
+  `noteVersion` is an update that keeps all of Foundry's, so it notes the version
+  and can't write anything there.
 - The bridge replaces a document by deleting it first, so one can be lost: the
   world closes in between, or Foundry takes neither version. `compareEntry` names
   it in `lost`, later updates leave it alone, and their undo files carry its only
@@ -155,6 +159,9 @@ a line from before this was noted, only losing an activity or effect, or a value
 of one, asks for Prepare first. The rule for each card's line, and for the one
 that is the next step, is in `FoundryTab.cards`. An update or undo holds the
 book as a send does (`SendPage.writing`), so only one of them goes at a time.
+A comparison that leaves nothing to send, pick or prepare notes the version by
+itself (`EntryUpdate`, NOTING). It doesn't for an entry that is partly removed in
+Foundry: its line would lose that document, and Send would no longer say so.
 
 What it can't do:
 
@@ -185,7 +192,9 @@ when it can't be saved. The ticked ones are saved before the update is written,
 all or none, and only when Foundry and the file are still as listed. An update
 always follows, also when there's nothing else in it, or this world would read as
 changed since it was sent. When it stops after that, the edits stay saved, and
-the card says so. Prepare lists an entry's edits under their feature, with Remove
+the card says so. It counts what the app has afterwards (`savedOf`): several can
+become one edit, and one with the file's own value only takes an earlier one out.
+Prepare lists an entry's edits under their feature, with Remove
 and with why one isn't used.
 
 - An edit holds the value the exporter wrote (`was`) and Foundry's (`now`).
@@ -195,7 +204,8 @@ and with why one isn't used.
   second read doesn't see them, as it judges the translation.
 - Once the build has another value than `was`, the edit is set aside: it changes
   nothing, and `compareEntry` names it in `aside`. A send, an update or a module
-  export of its document says so in its warnings. In a world that got it, the
+  export of its document says so in its warnings (`asideNote`), for the reason
+  Prepare gives (`whyAside`). In a world that got it, the
   difference is then listed under both, with Foundry's picked. Saved again, it
   stands on the file's new value.
 - A part's id means something only in one place. The exporter's follow position,
@@ -221,7 +231,7 @@ and with why one isn't used.
 - With one saved, the app can pair another part than before, so the list may be
   another one. Then nothing is written yet, and the card shows the new list.
 - An edit is part of the entry's hash, so the other worlds read "Changed since
-  sent". So does this one, until the next update, which has nothing to write.
+  sent". So does this one, until its next comparison notes it.
 - When the file can't be read, nothing is sent, updated, compared, exported or
   saved, and it's never written over. Without the edits a build would undo them.
 - Undo of an update leaves them alone, as it's about one world and they're the

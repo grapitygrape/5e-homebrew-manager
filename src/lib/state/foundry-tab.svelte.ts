@@ -172,14 +172,17 @@ const PARTS: Readonly<Record<string, [string, string]>> = {
 
 /**
  * Whose work is going on, as an entry's card tells it: its own run or send,
- * another's, or only a read of the file.
+ * another's, or only a read of the file. `noting`: the end of a comparison
+ * (entry-update.svelte.ts), with nothing sent.
  */
-export type RunState = '' | 'preparing' | 'sending' | 'other' | 'reading';
+export type RunState =
+  '' | 'preparing' | 'sending' | 'noting' | 'other' | 'reading';
 
-const DOING: Readonly<Record<Written['did'], string>> = {
+const DOING: Readonly<Record<Written['did'] | 'note', string>> = {
   send: 'Sending',
   update: 'Updating',
   undo: 'Undoing the last update of',
+  note: 'Checking',
 };
 
 /** Whether it's known if an entry is in the world: the log or the world says, or neither does yet, or the world can't be read. */
@@ -637,8 +640,10 @@ export class FoundryTab {
   get runState(): RunState {
     const { page, row } = this;
     if (!page) return '';
-    if (page.sending !== null)
-      return page.sending === row?.id ? 'sending' : 'other';
+    if (page.sending !== null) {
+      if (page.sending !== row?.id) return 'other';
+      return this.#writes!.doing === 'note' ? 'noting' : 'sending';
+    }
     if (!page.busy) return '';
     if (row && page.running === row.id) return 'preparing';
     return page.phase === 'reading-file' ? 'reading' : 'other';
@@ -648,7 +653,8 @@ export class FoundryTab {
   get doing(): 'prepare' | Written['did'] | '' {
     const { runState } = this;
     if (runState === 'preparing') return 'prepare';
-    return runState === 'sending' ? this.#writes!.doing || 'send' : '';
+    const doing = this.#writes?.doing;
+    return runState === 'sending' && doing !== 'note' ? doing || 'send' : '';
   }
 
   /** What else runs, so nothing can be started here: "Preparing Grave Bloom"; '' for nothing. */

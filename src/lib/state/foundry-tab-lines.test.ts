@@ -44,10 +44,15 @@ const lib = vi.hoisted(() => ({
   compareEntry: vi.fn(),
   undoOf: vi.fn(),
   undoUpdate: vi.fn(),
+  noteVersion: vi.fn(),
 }));
 vi.mock('#lib/foundry-compare.ts', async (original) => ({
   ...(await original<object>()),
   compareEntry: lib.compareEntry,
+}));
+vi.mock('#lib/foundry-update.ts', () => ({
+  updateEntry: vi.fn(),
+  noteVersion: lib.noteVersion,
 }));
 vi.mock('#lib/foundry-undo.ts', () => ({
   undoOf: lib.undoOf,
@@ -153,7 +158,7 @@ function pageOf(): SendPage {
     slowToBuild: false,
     checkProblem: '',
     worldOpen: true,
-    sending: null,
+    sending: null as string | null,
     get present() {
       return present;
     },
@@ -177,6 +182,10 @@ function pageOf(): SendPage {
     sent: async () => {},
     sendOnly,
     writing: async (_to: unknown, _id: string, fn: () => unknown) => fn(),
+    async noting(_to: unknown, id: string, fn: () => Promise<unknown>) {
+      page.sending = id;
+      await fn().finally(() => (page.sending = null));
+    },
   };
   // Not Object.assign: that would read `present` once.
   Object.defineProperties(page, Object.getOwnPropertyDescriptors(extra));
@@ -250,6 +259,10 @@ beforeEach(() => {
   lib.compareEntry.mockReset().mockResolvedValue(found(ALL));
   lib.undoOf.mockReset().mockResolvedValue(null);
   lib.undoUpdate.mockReset().mockResolvedValue('changed');
+  lib.noteVersion.mockReset().mockImplementation(async () => {
+    line = { ...line!, hash: version };
+    return null;
+  });
 });
 afterEach(() => vi.useRealTimers());
 
@@ -900,6 +913,90 @@ describe('What the cards say, and the one that is next', () => {
     if (tick) tab.updating.keepInApp(tick, true);
     expect(lines(tab)).toEqual({ image: 'None picked', ...expected });
     expect(gold(tab)).toEqual(next ? [next] : []);
+  });
+
+  describe('a text whose change shows nowhere in Foundry', () => {
+    const removed = (more: Partial<Difference>) =>
+      compared([diff({ what: 'Removed', ...more })], ['class|fury']);
+    const waits = () => {
+      hasPrepared = true;
+      stands = { 'Hot Wax': 'changed' };
+    };
+    const REMOVED = { under: 'foundry', pick: 'foundry' } as const;
+    it.each([
+      { what: 'has its version noted', of: () => compared([]), notes: 1 },
+      {
+        what: 'also with edits made in Foundry',
+        of: () => compared([EDITED]),
+        notes: 1,
+      },
+      {
+        what: 'not with something to pick',
+        of: () => compared([diff({ under: 'both', pick: 'foundry' })]),
+        notes: 0,
+      },
+      {
+        what: 'nor while something of it is lost',
+        of: () =>
+          compared([], OWN, { lost: [{ key: 'class|hot', name: 'Hot Wax' }] }),
+        notes: 0,
+      },
+      {
+        what: 'nor while something of it may be',
+        of: () =>
+          compared([], OWN, {
+            unsure: [{ key: 'class|hot', name: 'Hot Wax', files: ['a.json'] }],
+          }),
+        notes: 0,
+      },
+      {
+        what: 'nor with something removed in Foundry, which its line would drop',
+        of: () => removed(REMOVED),
+        notes: 0,
+      },
+      {
+        what: 'nor while its text is to be prepared',
+        of: () => compared([]),
+        set: waits,
+        notes: 0,
+      },
+    ])('$what', async ({ of, set, notes }) => {
+      sent();
+      version = 'v2';
+      extra = { checkWorld: vi.fn(async () => {}) };
+      lib.compareEntry.mockResolvedValue(of());
+      set?.();
+      const tab = await furyTab();
+      // Compares one that's to be prepared too, for what Replace would lose.
+      tab.open = 'send';
+      tab.replacing = true;
+      await settle();
+      expect(tab.updating.comparison).not.toBeNull();
+      expect(lib.noteVersion).toHaveBeenCalledTimes(notes);
+      expect(line!.hash).toBe(notes ? 'v2' : 'v1');
+    });
+
+    it('is being compared until then, on its card and to the others', async () => {
+      sent();
+      version = 'v2';
+      let done!: (none: null) => void;
+      lib.noteVersion.mockReturnValue(new Promise((r) => (done = r)));
+      const tab = await furyTab();
+      expect(lines(tab)).toMatchObject({ send: SENT, update: 'Checking…' });
+      // Not as a send of it: nothing in Foundry changes.
+      expect([tab.runState, tab.doing, tab.blocked]).toEqual([
+        'noting',
+        '',
+        true,
+      ]);
+      tab.follow({ prop: 'deck', entity: DECK, dirty: false });
+      expect(tab.otherWork).toBe('Checking Guild of Fury');
+      done(null);
+      await settle();
+      tab.follow({ prop: 'subclass', entity: FURY, dirty: false });
+      expect(lines(tab).update).toBe('Up to date');
+      expect(tab.blocked).toBe(false);
+    });
   });
 
   it('an update that runs says so on its card, and names the entry on another', async () => {

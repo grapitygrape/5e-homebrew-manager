@@ -91,13 +91,18 @@
   });
   const savedText = (n: number) =>
     `${formatNumber(n)} ${plural(n, 'edit is', 'edits are')} saved in the app`;
+  const takenText = (n: number) =>
+    `${formatNumber(n)} ${plural(n, 'edit was', 'edits were')} taken out of the app, as Foundry has this file's own value again.`;
   const movedText = $derived.by(() => {
-    const n = updating.movedAfterSaving;
+    const { moved, movedAfterSaving: n, movedAfterTaking: taken } = updating;
+    const told = [n && `${savedText(n)}.`, taken && takenText(taken)]
+      .filter(Boolean)
+      .join(' ');
     // A saved part can be what the app took another one for.
-    if (n && updating.moved === 'file')
-      return `${savedText(n)}. With ${plural(n, 'it', 'them')}, what differs isn't what was listed, so nothing was updated yet.`;
-    const what = updating.moved === 'foundry' ? 'Foundry' : 'The file';
-    return `${what} changed since this list was made, so nothing was updated.${n ? ` ${savedText(n)}.` : ''}`;
+    if (told && moved === 'file')
+      return `${told} After that, what differs isn't what was listed, so nothing was updated yet.`;
+    const what = moved === 'foundry' ? 'Foundry' : 'The file';
+    return `${what} changed since this list was made, so nothing was updated. ${told}`.trim();
   });
   const has = (id: Section) => sections.some((s) => s.id === id);
 
@@ -276,6 +281,7 @@
               )}.
             </p>
           {/if}
+          {#if result.taken}<p>{takenText(result.taken)}</p>{/if}
         {:else if result.did === 'undo'}
           <p>
             The last update was undone.
@@ -306,7 +312,7 @@
               ? `Not all of it was updated in ${result.world}.`
               : result.picked
                 ? `Updated in ${result.world}.`
-                : result.saved
+                : result.saved || result.taken
                   ? ''
                   : "Nothing was sent: Foundry's versions are kept."}{result.outcome.packs.some(
               (p) => p.reload,
@@ -320,6 +326,7 @@
                 'them',
               )} too. Prepare lists {plural(result.saved, 'it', 'them')}.
             {/if}
+            {#if result.taken}{takenText(result.taken)}{/if}
           </p>
           <SendProblems
             outcome={result.outcome}

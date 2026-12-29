@@ -10,6 +10,7 @@
  */
 import { isObj, type Obj } from '../../util.ts';
 import type { SendRow } from './send-rows.ts';
+import { wentAt } from './sent-copies.ts';
 
 const VERSION = 1;
 
@@ -154,9 +155,10 @@ export interface InWorld {
 /** Where an entry stands in a world. `version`: its `versionHash` now. `present`: null while the world isn't open. */
 export function inWorld(row: SendRow, version: string, line: SentLine | undefined, present: Present | null): InWorld {
   if (!line) return { is: row.docs.some((key) => present?.ids.has(key.slice(key.indexOf('|') + 1))) ? 'unknown-version' : 'not-sent' };
-  if (present && line.docs.some((d) => !present.uuids.has(d))) return { is: 'removed', at: line.at };
-  if (line.hash !== version) return { is: 'changed', at: line.at };
-  return { is: present && line.unlinked?.some((id) => present.ids.has(id)) ? 'links' : 'sent', at: line.at };
+  const at = wentAt(line);
+  if (present && line.docs.some((d) => !present.uuids.has(d))) return { is: 'removed', at };
+  if (line.hash !== version) return { is: 'changed', at };
+  return { is: present && line.unlinked?.some((id) => present.ids.has(id)) ? 'links' : 'sent', at };
 }
 
 /** Nothing that went with that send is in the world any more, what went along included. */

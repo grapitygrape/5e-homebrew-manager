@@ -262,13 +262,18 @@ const DRIP = { activities: [{ ...COLD_SAVE, name: 'Drip' }] };
 const NAMELESS = { activities: [COLD_SAVE] };
 
 const settle = () => new Promise((r) => setTimeout(r, 5));
-/** The tab with the entry's Update card open, compared. */
-async function opened() {
+/** The tab with the cursor in the entry, and the world read. */
+async function resting() {
   const page = new SendPage('Tallow.json');
   const tab = new FoundryTab({ page, saveFirst: async () => '' });
   await tab.read(1);
   await page.checkWorld(GREYHOLLOW);
   tab.follow({ prop: key.prop, entity: record(), dirty: false });
+  return tab;
+}
+/** The same with its Update card open, compared. */
+async function opened() {
+  const tab = await resting();
   tab.open = 'update';
   await tab.updating.compareOnce();
   expect(tab.updating.problem).toBe('');
@@ -694,6 +699,214 @@ describe('an edit made in Foundry', () => {
     expect(updateLine(tab)).toBe('Up to date');
   });
 
+  /** Nothing is left to press, and nothing says there is. */
+  const isSettled = (tab: Tab) => {
+    expect(tab.page!.inWorld(tab.row!).is).toBe('sent');
+    expect(updateLine(tab)).toBe('Up to date');
+    expect(tab.updating.canUpdate).toBe(false);
+  };
+
+  describe('needs no press once the file has nothing left to send', () => {
+    it('when Foundry went away after it was saved', async () => {
+      const tab = await edited();
+      const { at } = tab.page!.inWorld(tab.row!);
+      tick(tab, 'Range');
+      w.hooks.before = () => {
+        if (disk.edits.length) throw new Error('Foundry went away.');
+      };
+      await tab.update();
+      await settle();
+      w.hooks.before = () => undefined;
+      w.log.length = 0;
+      await tab.updating.compareOnce();
+      isSettled(tab);
+      expect(w.log).toEqual([]);
+      // It wasn't sent again.
+      expect(tab.page!.inWorld(tab.row!).at).toBe(at);
+      // What the update came to is still told.
+      expect(tab.updating.result).toMatchObject({ saved: 1 });
+      expect(range()).toBe('60');
+    });
+
+    it('when something else was edited in Foundry between the save and the write', async () => {
+      const tab = await edited();
+      tick(tab, 'Range');
+      w.hooks.before = () => {
+        if (disk.edits.length && (doc().system as Obj).level !== 2)
+          w.edit(SPARK.name, (d) => void ((d.system as Obj).level = 2));
+      };
+      await tab.update();
+      await settle();
+      w.hooks.before = () => undefined;
+      expect(tab.updating.moved).toBe('foundry');
+      const were = listed(tab);
+      expect(were).toEqual([['Level', 'foundry', 'foundry']]);
+      w.log.length = 0;
+      // And once more while that is noted: then that is listed first.
+      w.hooks.before = () => {
+        if (tab.page!.sending !== null)
+          w.edit(SPARK.name, (d) => void ((d.system as Obj).level = 3));
+        w.hooks.before = () => undefined;
+      };
+      const asked = tab.updating.toCompare;
+      await tab.updating.compareOnce();
+      expect(tab.page!.inWorld(tab.row!).is).toBe('changed');
+      expect(tab.comparison!.differences[0].foundry).toContain('3');
+      expect([tab.updating.moved, tab.updating.movedAfterSaving]).toEqual([
+        'foundry',
+        1,
+      ]);
+      expect(tab.updating.toCompare).toBe(asked);
+      await tab.updating.compareOnce();
+      isSettled(tab);
+      expect(w.log).toEqual([]);
+      expect(tab.updating.moved).toBe('foundry');
+      expect(listed(tab)).toEqual(were);
+      // The same when it's looked at again.
+      expect(listed(await opened())).toEqual(were);
+    });
+
+    it('when an edit that was no longer used is removed', async () => {
+      const tab = await edited();
+      tick(tab, 'Range');
+      await update(tab);
+      const range45 = { type: 'point', distance: { type: 'feet', amount: 45 } };
+      write(SPARK, spark('Wax drips on a creature.', { range: range45 }));
+      const later = await opened();
+      later.updating.pick(later.comparison!.differences[0].id, 'file');
+      await update(later);
+      expect(range()).toBe('45');
+      expect(later.page!.inWorld(later.row!).is).toBe('sent');
+      await later.removeEdit(later.savedEdits[0].edit.id);
+      w.log.length = 0;
+      await later.updating.compareOnce();
+      isSettled(later);
+      expect(w.log).toEqual([]);
+      // Undo is still of the update before, and has nothing to ask.
+      await later.updating.readUndo();
+      await later.undo();
+      expect(later.updating.asksUndo).toBe(false);
+      expect(range()).toBe('60');
+    });
+  });
+
+  describe('and the version the log has of the entry is another', () => {
+    /** Sent and edited, in a log that has an older version of it. */
+    const outdated = async () => {
+      await send();
+      reach('60');
+      line().hash = 'older';
+    };
+    const standsAs = (tab: Tab) => tab.page!.inWorld(tab.row!).is;
+
+    it("says nothing else when that can't be noted, and tries at the next comparison", async () => {
+      await outdated();
+      for (const no of ['noLog', 'noCopies', 'noUndo'] as const) {
+        disk[no] = true;
+        const tab = await opened();
+        expect([standsAs(tab), updateLine(tab)]).toEqual([
+          'changed',
+          'Up to date',
+        ]);
+        expect([tab.problem, tab.updating.result]).toEqual(['', null]);
+        disk[no] = false;
+        // Not over and over.
+        const asked = tab.updating.toCompare;
+        await tab.updating.compareOnce();
+        expect([standsAs(tab), tab.updating.toCompare]).toEqual([
+          'changed',
+          asked,
+        ]);
+        await tab.compare();
+        isSettled(tab);
+        line().hash = 'older';
+      }
+    });
+
+    it('waits for what runs in the book', async () => {
+      await outdated();
+      const tab = await resting();
+      const page = tab.page!;
+      page.phase = 'translating';
+      await tab.updating.compareOnce();
+      expect([standsAs(tab), updateLine(tab)]).toEqual([
+        'changed',
+        'Up to date',
+      ]);
+      const asked = tab.updating.toCompare;
+      page.phase = '';
+      // The pane follows this.
+      expect(tab.updating.toCompare).not.toBe(asked);
+      await tab.updating.compareOnce();
+      isSettled(tab);
+    });
+
+    it('has the world read again when a part of it was removed meanwhile', async () => {
+      writeClass('Wax drips.');
+      await send();
+      line().hash = 'older';
+      const before = structuredClone(line());
+      const tab = await resting();
+      expect(standsAs(tab)).toBe('changed');
+      w.remove('Snuff');
+      await tab.updating.compareOnce();
+      expect(line()).toEqual(before);
+      expect(standsAs(tab)).toBe('removed');
+    });
+  });
+
+  describe('counts what the app has after it', () => {
+    it('none when Foundry has the value of the file again', async () => {
+      const tab = await edited();
+      tick(tab, 'Range');
+      await update(tab);
+      reach('30');
+      await tab.compare();
+      tick(tab, 'Range');
+      await update(tab);
+      expect(disk.edits).toEqual([]);
+      expect(tab.updating.result).toMatchObject({ saved: 0, taken: 1 });
+      isSettled(tab);
+    });
+
+    it('as Prepare lists them when several go into one', async () => {
+      const button = 'gmDrip0000000000';
+      write(SPARK, burning('Wax drips.'));
+      await send();
+      const buttonsOf = (d: Obj) => (d.system as Obj).activities as Obj;
+      w.edit(SPARK.name, (d) => {
+        buttonsOf(d)[button] = { _id: button, type: 'utility', name: 'Drip' };
+      });
+      const tab = await opened();
+      tab.updating.keepInApp(tab.comparison!.added[0].id, true);
+      await update(tab);
+      expect(tab.savedEdits).toHaveLength(1);
+
+      w.edit(SPARK.name, (d) => {
+        const all = buttonsOf(d);
+        for (const id of Object.keys(all)) if (id !== button) delete all[id];
+        const range = { override: true, value: '90', units: 'ft' };
+        Object.assign(all[button] as Obj, {
+          name: 'Splash',
+          img: 'icons/magic/fire/orb-small-red.webp',
+          range,
+        });
+      });
+      write(SPARK, burning('Hot wax drips.'));
+      await tab.read(2);
+      await tab.updating.compareOnce();
+      for (const d of tab.comparison!.differences)
+        if (d.under === 'foundry') tick(tab, d.what);
+      expect(tab.updating.toSave).toBe(4);
+      await update(tab);
+      expect(tab.savedEdits).toHaveLength(2);
+      expect(tab.updating.result).toMatchObject({ error: '', saved: 2 });
+      await tab.updating.readUndo();
+      await tab.undo();
+      expect(tab.updating.result).toMatchObject({ did: 'undo', saved: 2 });
+    });
+  });
+
   it("isn't written to Foundry nor called saved when the app can't save it", async () => {
     const tab = await edited();
     write(SPARK, spark('Hot wax drips on a creature.'));
@@ -776,6 +989,12 @@ describe('an edit made in Foundry', () => {
     )!;
     await tab.removeEdit(edit.id);
     expect(tab.savedEdits).toMatchObject([{ aside: true }]);
+    // And that is what the update says too: the file is as it was.
+    await tab.updating.compareOnce();
+    await update(tab);
+    const { warnings } = tab.updating.result!.outcome!;
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toMatch(/isn't saved in the app any more.*Drip/);
   });
 
   it("can't be read: nothing is prepared, sent or updated, and it says so once, with the file", async () => {
@@ -789,6 +1008,33 @@ describe('an edit made in Foundry', () => {
     expect(tab.open).toBeNull();
     expect(tab.nothing).toBe("foundry-edits.json couldn't be read.");
     expect(tab.cards.map((c) => c.id)).toEqual(['image']);
+    // The same while it's read again.
+    const again = tab.page!.load();
+    expect(tab.nothing).toBe("foundry-edits.json couldn't be read.");
+    await again;
+    disk.noEdits = false;
+    await tab.page!.load();
+    expect(tab.nothing).toBe('');
+  });
+
+  it("is told as saved also when the edits can't be read back after it", async () => {
+    const tab = await edited();
+    tick(tab, 'Range');
+    const noEdits = { configurable: true, enumerable: true };
+    Object.defineProperty(disk, 'noEdits', {
+      ...noEdits,
+      get: () => disk.edits.length > 0,
+    });
+    await tab.update();
+    Object.defineProperty(disk, 'noEdits', {
+      ...noEdits,
+      value: false,
+      writable: true,
+    });
+    expect(tab.updating.result).toMatchObject({
+      error: "foundry-edits.json couldn't be read.",
+      saved: 1,
+    });
   });
 
   it('and Undo leaves it saved, which it knows of the update that saved it', async () => {

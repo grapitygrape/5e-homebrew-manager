@@ -669,7 +669,7 @@ export async function runFoundryExport(
   }
 
   const written = new Set(sending.flatMap((p) => (opened.has(p.key) ? p.documents.map((d) => keyOf(p, d)) : [])));
-  const unused = asideNote(built.aside.filter((e) => written.has(e.doc)));
+  const unused = asideNote(built.aside.filter((e) => written.has(e.doc)), [...built.aside, ...built.on.map((o) => o.edit)]);
   if (unused) warnings.push(unused);
 
   // Brought along by what was sent (a feature's items, a deck whose card the

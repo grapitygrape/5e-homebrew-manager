@@ -19,6 +19,14 @@
  *   later read of the world contradicts: what it said was gone may be back.
  *   Until the new one is there the earlier list stays, but can't be updated from.
  *
+ * NOTING
+ *   When the file turns out to have nothing left to send, though the log has
+ *   another version, that one is noted at once, with nothing to press (`#note`):
+ *   an update may have stopped once its edits were saved, or a saved edit that
+ *   wasn't used was removed. Nothing in Foundry changes, and the list stays. It
+ *   waits while anything runs. One that couldn't be saved is tried again with
+ *   the next comparison.
+ *
  * PICKS
  *   Only what the creator picked is kept; the rest is as the comparison picks
  *   it. In a new list a pick holds while the difference has the same id and
@@ -32,7 +40,9 @@
  *   Update saves the ticked ones first, then writes, also when nothing is picked
  *   from the file: only an update tells this world that it has them. Before that
  *   it compares once more, as what is saved goes to every world: when anything
- *   isn't as it was shown, nothing is saved either.
+ *   isn't as it was shown, nothing is saved either. Several can become one edit,
+ *   and one with the file's own value only takes an earlier one out, so what is
+ *   told of it is what the app has afterwards (`savedOf`).
  *
  * WRITING
  *   Update and Undo go through the tab's `act`, so on the saved file, and hold
@@ -41,7 +51,12 @@
  *   takes its place (`moved`).
  */
 import type { Added, Difference, Pick } from '#lib/engine/foundry/doc-merge.ts';
-import { isAdding, type SavedEdit } from '#lib/engine/foundry/saved-edits.ts';
+import {
+  changedEdits,
+  isAdding,
+  savedOf,
+  type SavedEdit,
+} from '#lib/engine/foundry/saved-edits.ts';
 import { inModule, type Present } from '#lib/engine/foundry/send-log.ts';
 import type { SendRow } from '#lib/engine/foundry/send-rows.ts';
 import {
@@ -57,7 +72,7 @@ import {
   type EntryTarget,
 } from '#lib/foundry-compare.ts';
 import { undoOf, undoUpdate } from '#lib/foundry-undo.ts';
-import { updateEntry } from '#lib/foundry-update.ts';
+import { noteVersion, updateEntry } from '#lib/foundry-update.ts';
 import type { CardLine, FoundryTab } from '#lib/state/foundry-tab.svelte.ts';
 import {
   BUSY,
@@ -181,14 +196,17 @@ interface Kept {
   ticks: Record<string, true>;
   /** Why it failed; '' when it didn't. */
   problem: string;
-  /** How many edits an update had saved in the app when it found that. */
+  /** How many edits an update had saved in the app when it found that, and taken out. */
   saved: number;
+  taken: number;
   /** What had changed since the list an update was pressed on, so nothing was written. */
   moved: '' | 'foundry' | 'file';
   /** When it was made, in milliseconds. */
   at: number;
   /** `page.present` when it was asked. */
   present: Present | null;
+  /** It was tried to note the version after it. */
+  tried: boolean;
 }
 
 const fileOf = (d: Difference | Added): string | null =>
@@ -355,7 +373,8 @@ export class EntryUpdate {
       return '';
     // What a send loses is there to see before the new text is prepared.
     if (this.#waitsForPrepare && !sendCompares) return '';
-    return this.#isOutdated ? `${q.id}\nagain` : q.id;
+    if (this.#isOutdated) return `${q.id}\nagain`;
+    return this.#isUnnoted ? `${q.id}\nnote` : q.id;
   }
 
   /** Compare in a moment, unless that's done or under way by then. Returns what calls it off. */
@@ -372,9 +391,17 @@ export class EntryUpdate {
     return !!page?.slowToBuild && open !== 'update' && !sendCompares;
   }
 
-  /** `compare`, unless the answer is there. */
+  /** `compare`, unless the answer is there; then only what is left to note. */
   async compareOnce(): Promise<void> {
-    if (!this.#current || this.#current.problem) await this.compare();
+    if (!this.#current || this.#current.problem) return this.compare();
+    const q = this.#question!;
+    if (this.#isUnnoted)
+      await this.#queue.take(
+        q.world.clientId,
+        q.id,
+        () => this.#note(q),
+        () => q.id === this.#question?.id,
+      );
   }
 
   /** Compare, whatever was found before: until then nothing says what differs. */
@@ -412,6 +439,61 @@ export class EntryUpdate {
     const failedAgain = !!problem && this.#kept[q.target]?.id === q.id;
     if (q.id === this.#question?.id || failedAgain)
       this.#keep(q.target, q.id, comparison, { problem, present });
+    await this.#note(q);
+  }
+
+  /** The file has nothing to send, though the log has another version. */
+  get #isUnnoted(): boolean {
+    const { page, row, blocked } = this.#tab;
+    const last = this.#current;
+    const c = last?.comparison;
+    return (
+      !!c &&
+      !last.problem &&
+      !last.tried &&
+      // One that's partly removed there says that, until an update leaves it out.
+      page!.inWorld(row!).is === 'changed' &&
+      !blocked &&
+      !this.hasWork &&
+      !c.lost.length &&
+      !c.unsure.length &&
+      !this.needsPreparing
+    );
+  }
+
+  /** See NOTING above. */
+  async #note(q: Question): Promise<void> {
+    if (q.id !== this.#question?.id || !this.#isUnnoted) return;
+    const { page } = this.#tab;
+    const last = this.#kept[q.target];
+    this.#kept = { ...this.#kept, [q.target]: { ...last, tried: true } };
+    const c = last.comparison!;
+    const has = new Map(
+      Object.entries(c.docs).map(([key, d]) => [idIn(key), !!d.foundry]),
+    );
+    const isGone = (uuid: string) =>
+      has.get(uuid.slice(uuid.lastIndexOf('.') + 1)) === false;
+    // Removed since the world was read: read now, it says so.
+    if (page!.lineOf(q.row)!.docs.some(isGone))
+      return page!.checkWorld(q.world);
+    const writes = writesOf(page!);
+    const { present } = page!;
+    let changed: EntryComparison | null = null;
+    writes.doing = 'note';
+    try {
+      await page!.noting(q.world, q.row.id, async () => {
+        changed = await noteVersion(c);
+      });
+    } catch {
+      // It still reads as changed, and is noted after the next comparison.
+    } finally {
+      // Something can have been pressed since the book was let go.
+      if (writes.doing === 'note') writes.doing = '';
+    }
+    if (changed && q.id === this.#question?.id) {
+      const { moved, saved, taken } = last;
+      this.#keep(q.target, q.id, changed, { present, moved, saved, taken });
+    }
   }
 
   #keep(
@@ -422,9 +504,10 @@ export class EntryUpdate {
       problem = '',
       moved = '',
       saved = 0,
+      taken = 0,
       present = this.#tab.page!.present,
     }: Partial<
-      globalThis.Pick<Kept, 'problem' | 'moved' | 'saved' | 'present'>
+      globalThis.Pick<Kept, 'problem' | 'moved' | 'saved' | 'taken' | 'present'>
     >,
   ): void {
     const before = this.#kept[target];
@@ -455,8 +538,10 @@ export class EntryUpdate {
         problem,
         moved,
         saved,
+        taken,
         at: Date.now(),
         present,
+        tried: false,
       },
     };
   }
@@ -544,6 +629,11 @@ export class EntryUpdate {
   /** How many edits were saved in the app before that was found. */
   get movedAfterSaving(): number {
     return this.#last?.saved ?? 0;
+  }
+
+  /** How many were taken out of it. */
+  get movedAfterTaking(): number {
+    return this.#last?.taken ?? 0;
   }
 
   /** When it was compared, in milliseconds. */
@@ -830,38 +920,45 @@ export class EntryUpdate {
     const ticked = new Set(this.#toSave);
     if (!shown || !this.canUpdate) return;
     await this.#write('update', 'Updating', async (row, world) => {
-      let saved = 0;
+      const page = this.#tab.page!;
+      let got = { saved: [] as string[], taken: 0 };
       const target = targetOf(row, world);
       const again = (changed: EntryComparison) => () => {
         this.#keep(target, this.#idOf(row, world), changed, {
           moved: changed.foundry === shown.foundry ? 'file' : 'foundry',
-          saved,
+          saved: got.saved.length,
+          taken: got.taken,
         });
       };
-      let ids: string[] = [];
       if (ticked.size) {
         const now = await compareEntry(this.#entry(row, world));
         const all = allOf(now).filter((d) => ticked.has(d.id));
         if (!isAsShown(shown, now) || all.length < ticked.size)
           return again(now);
         const add = editsFrom(now, all);
+        const before = page.edits;
         try {
-          await this.#tab.page!.changeEdits({ add });
+          await page.changeEdits({ add });
         } catch (e) {
           throw new Error(
             `Couldn't save the edits in the app, so nothing was changed in Foundry. ${errorText(e)}`,
           );
         }
-        saved = ticked.size;
-        ids = add.map((e) => e.id);
+        // They were saved, also when they can't be read back.
+        const after = page.loadError
+          ? changedEdits(before, { add })
+          : page.edits;
+        got = savedOf(add, before, after);
       }
+      const did = { saved: got.saved.length, taken: got.taken };
       try {
-        const got = await updateEntry(shown, picks, undefined, { saved: ids });
-        if ('changed' in got) return again(got.changed);
-        return { outcome: got.outcome, picked: toWrite, saved };
+        const { saved } = got;
+        const done = await updateEntry(shown, picks, undefined, { saved });
+        if ('changed' in done) return again(done.changed);
+        return { outcome: done.outcome, picked: toWrite, ...did };
       } catch (e) {
-        if (saved) this.#untick(target);
-        return { error: errorText(e), saved };
+        if (ticked.size) this.#untick(target);
+        return { error: errorText(e), ...did };
       }
     });
   }

@@ -19,6 +19,7 @@ const disk = vi.hoisted(() => ({
   overlay: null as unknown,
   edits: [] as SavedEdit[],
   noEdits: false,
+  noEditSaves: false,
   calls: [] as { id: string }[],
   prompts: {} as Record<string, string>,
   replies: {} as Record<string, string>,
@@ -109,6 +110,7 @@ vi.mock('#lib/api/index.ts', () => {
       return copy(disk.edits);
     },
     changeSavedEdits: async (_f: string, change: { add?: SavedEdit[]; remove?: string[] }) => {
+      if (disk.noEditSaves) throw new Error('The disk is full.');
       disk.edits = changedEdits(disk.edits, change);
     },
     getSendLog: async () => copy(disk.log),
@@ -242,7 +244,7 @@ const tick = (page: Page, names: string[], on = true) => page.tick(names.map((n)
 
 
 beforeEach(() => {
-  Object.assign(disk, { brew: { _meta: { sources: [{ json: 'TTR', abbreviation: 'TTR', full: 'The Tallow Road' }] }, item: [BOOTS, CANDLE] }, state: emptyIntakeState(), overlay: emptyOverlay(), edits: [], noEdits: false, calls: [], prompts: {}, replies: {}, results: {}, backups: [], log: emptySendLog(), unwrite: null });
+  Object.assign(disk, { brew: { _meta: { sources: [{ json: 'TTR', abbreviation: 'TTR', full: 'The Tallow Road' }] }, item: [BOOTS, CANDLE] }, state: emptyIntakeState(), overlay: emptyOverlay(), edits: [], noEdits: false, noEditSaves: false, calls: [], prompts: {}, replies: {}, results: {}, backups: [], log: emptySendLog(), unwrite: null });
   present = null;
   sends = [];
   cutOff = false;
@@ -1115,6 +1117,28 @@ describe('the edits saved from Foundry', () => {
     const boots = rowOf(page, 'Fenwalker Boots');
     await page.changeEdits({ add: [edit(boots.docs[0], 'optional')] });
     expect(page.editsOf(boots)).toMatchObject([{ aside: true }]);
+  });
+
+  it('are saved, and that is what it says, also when the file read meanwhile fails', async () => {
+    let fail: ((e: Error) => void) | undefined;
+    let isBroken = false;
+    const page = new SendPage('Tallow.json', {
+      files: getIntakeFiles as () => Promise<IntakeFiles>,
+      context: (f) => (isBroken ? new Promise((_, no) => (fail = no)) : readIntakeContext(f)),
+    });
+    await page.open();
+    const boots = rowOf(page, 'Fenwalker Boots');
+    isBroken = true;
+    const reading = page.open();
+    await vi.waitFor(() => expect(fail).toBeDefined());
+    const saving = page.changeEdits({ add: [edit(boots.docs[0], '')] });
+    await vi.waitFor(() => expect(page.edits).toHaveLength(1));
+    fail!(new Error('The file is locked.'));
+    await expect(saving).resolves.toBeUndefined();
+    await reading;
+    expect(page.loadError).toBe('The file is locked.');
+    disk.noEditSaves = true;
+    await expect(page.changeEdits({ remove: ['edit-'] })).rejects.toThrow('The disk is full.');
   });
 
   it("that can't be read are a problem the page tells, not none", async () => {

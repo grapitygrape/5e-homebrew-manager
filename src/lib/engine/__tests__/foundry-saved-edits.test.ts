@@ -14,11 +14,14 @@ import {
 import { applyEdits, partsHere } from '../foundry/apply-edits.ts';
 import { editOf, type Compared } from '../foundry/make-edit.ts';
 import {
+  asideNote,
   changedEdits,
   editsText,
   isChange,
   isKept,
   parseEdits,
+  savedOf,
+  whyAside,
   type SavedEdit,
 } from '../foundry/saved-edits.ts';
 import { versionHash, type SendRow } from '../foundry/send-rows.ts';
@@ -719,6 +722,76 @@ describe('the list of them', () => {
     expect(next.map((e) => e.changes.map((c) => [c.path, c.now]))).toEqual([
       [['range.units', 'mi']],
       [['range.value', '90']],
+    ]);
+  });
+
+  it('says what adding some came to by what is there after', () => {
+    const wide = saved(
+      lamp(),
+      (d) =>
+        void Object.assign(activity(d, 'Burn').range as Obj, {
+          value: '60',
+          units: 'mi',
+        }),
+    ).edit;
+    const came = (before: SavedEdit[], add: SavedEdit[]) =>
+      savedOf(add, before, changedEdits(before, { add }));
+    const ninety = { ...range('90'), at: 'later' };
+    // What it cuts down of the earlier one is in it now.
+    expect(came([wide], [ninety])).toEqual({ saved: [ninety.id], taken: 0 });
+    const back = structuredClone(ninety);
+    back.changes[0].now = back.changes[0].was;
+    expect(came([range('60')], [back])).toEqual({ saved: [], taken: 1 });
+    // The same id as the one it took out.
+    expect(back.id).toBe(range('60').id);
+    expect(came([wide], [back])).toEqual({ saved: [], taken: 1 });
+  });
+
+  it('one set aside has the same reason alone and in the note of several', () => {
+    const glare = { _id: id('gmGlare'), name: 'Glare', type: 'base' };
+    const [effect, button] = listed(
+      lamp([{ ...burn('a1'), effects: [] }]),
+      (d) => {
+        (d.effects as Obj[]).push(glare);
+        activity(d, 'Burn').effects = [{ _id: glare._id }];
+      },
+    )
+      .edits()
+      .toSorted(
+        (a, b) =>
+          Number(!!(a as SavedEdit).needs) - Number(!!(b as SavedEdit).needs),
+      ) as SavedEdit[];
+    const sixty = { ...range('60'), heading: 'Lamp › Sixty' };
+    const other = {
+      ...button,
+      heading: 'Lamp › Other',
+      needs: ['keptOther0000000'],
+    };
+    /** Saved, but set aside for the lack of the effect itself. */
+    const between = {
+      ...effect,
+      heading: 'Lamp › Between',
+      part: [{ ...effect.part[0], id: other.needs[0] }],
+      needs: button.needs,
+    };
+    const LACKS = "needs something that isn't saved in the app any more";
+    const all = [sixty, button, other, between];
+    expect(all.map((e) => whyAside(e, all).includes(LACKS))).toEqual([
+      false,
+      true,
+      true,
+      true,
+    ]);
+    const note = asideNote(all, all);
+    const [outdated, lacking] = note.split('These were saved');
+    expect(outdated).toMatch(/^The file has changed.*Sixty[^,]*\. $/);
+    for (const name of ['Lamp (', 'Other', 'Between'])
+      expect(lacking).toContain(name);
+    // With the effect there, it's the file.
+    expect(whyAside(button, [button, effect])).toContain('the file changed');
+    expect([asideNote([], []), asideNote([sixty], all)]).toEqual([
+      '',
+      outdated.trim(),
     ]);
   });
 

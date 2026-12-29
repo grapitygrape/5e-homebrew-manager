@@ -47,8 +47,10 @@ export interface Written {
   error: string;
   /** How many of the file's versions an update was to write. */
   picked?: number;
-  /** How many edits an update saved in the app, also when it stopped after that; or how many of those an undo left there. */
+  /** How many edits the app has from an update, also when it stopped after that; or how many of those an undo left there. */
   saved?: number;
+  /** How many saved edits it took out of the app, as Foundry has the file's own value again. */
+  taken?: number;
   /** What an undo left as it was, by name. */
   kept?: string[];
   /** What it couldn't read, so it can't be sure of those. */
@@ -58,8 +60,8 @@ export interface Written {
 }
 
 export class Writes {
-  /** What the tab is doing to the entry that holds the book (`page.sending`); '' for nothing. */
-  doing = $state<Written['did'] | ''>('');
+  /** What the tab is doing to the entry that holds the book (`page.sending`); '' for nothing. 'note': its version, which changes nothing in Foundry and leaves `last`. */
+  doing = $state<Written['did'] | 'note' | ''>('');
   progress = $state.raw<ExportProgress | null>(null);
   last = $state.raw<Written | null>(null);
   /** How many writes of an entry to a world have ended, well or not, by `targetOf`. */

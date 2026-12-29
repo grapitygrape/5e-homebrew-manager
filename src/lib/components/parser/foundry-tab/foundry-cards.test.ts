@@ -348,7 +348,9 @@ describe("Prepare's list of what was saved from Foundry", () => {
     expect(actionTag(body, 'remove-edit')).toContain(
       'aria-label="Remove Flare: Range 60 ft"',
     );
-    expect(body).toContain("puts this file's version back in Foundry");
+    // Which one Update picks then depends on whether an update had the edit.
+    expect(body).toContain('Remove changes nothing in Foundry yet.');
+    expect(body).not.toContain('puts');
   });
 
   it('one set aside says why', async () => {

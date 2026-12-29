@@ -166,7 +166,11 @@ function pageOf(): SendPage {
     loadError: '',
     edits: [] as { id: string }[],
     editsOf: () => [],
-    changeEdits,
+    /** As the app does it, but for what several become together. */
+    async changeEdits(change: { add?: { id: string }[] }) {
+      await changeEdits(change);
+      page.edits = [...page.edits, ...(change.add ?? [])];
+    },
     phase: '',
     running: null,
     problem: '',
@@ -938,7 +942,7 @@ describe('Saving an edit in the app too', () => {
     lib.updateEntry.mockResolvedValue({ changed: compared([diff('c')]) });
     await tab.update();
     expect(card(tab)).toMatch(
-      /1 edit is saved in the app\. With it, what differs isn't what was listed, so nothing was updated yet\./,
+      /1 edit is saved in the app\. After that, what differs isn't what was listed, so nothing was updated yet\./,
     );
     expect(card(tab)).not.toContain('The file changed');
     expect(card(tab)).toContain('Heading c');
@@ -953,6 +957,34 @@ describe('Saving an edit in the app too', () => {
     expect(card(tab)).toMatch(
       /Foundry changed since this list was made, so nothing was updated\. 1 edit is saved in the app\./,
     );
+  });
+
+  it('one that only took an earlier one out is told as that, not as saved', async () => {
+    const TAKEN = `1 edit was taken out of the app, as Foundry has this file's own value again.`;
+    const range = { id: 'range' };
+    extra = { edits: [range] };
+    const opened = async () => {
+      const tab = await open(compared([inFoundry('a')]));
+      const page = tab.page!;
+      page.changeEdits = async () => void (page.edits = []);
+      tick(tab, 'a');
+      return tab;
+    };
+    let tab = await opened();
+    await tab.update();
+    expect(tab.updating.result).toMatchObject({ saved: 0, taken: 1 });
+    expect(card(tab)).toContain(TAKEN);
+    expect(card(tab)).not.toMatch(/saved in the app|Nothing was sent/);
+
+    tab = await opened();
+    lib.updateEntry.mockResolvedValue({ changed: compared([diff('c')]) });
+    await tab.update();
+    expect(card(tab)).toContain(`${TAKEN} After that, what differs`);
+
+    tab = await opened();
+    lib.updateEntry.mockRejectedValue(new Error('The world went away.'));
+    await tab.update();
+    expect(card(tab)).toMatch(/The world went away\..*1 edit was taken out/);
   });
 
   it('one is set aside as this world has it, whose ids can tell more than the file', async () => {

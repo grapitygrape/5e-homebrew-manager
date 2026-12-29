@@ -534,7 +534,11 @@ export class SendPage {
   async changeEdits(change: EditChanges): Promise<void> {
     await this.#io.changeEdits(this.file, change);
     await this.load();
-    if (this.#ctx) this.#look(await this.#ctx);
+    try {
+      if (this.#ctx) this.#look(await this.#ctx);
+    } catch (e) {
+      this.loadError ||= errorText(e);
+    }
   }
 
   /** Some of it goes with what was prepared, for its text now or an earlier one. */
@@ -634,18 +638,20 @@ export class SendPage {
   // ---- reading ----
 
   async load(): Promise<void> {
-    this.editsUnread = false;
+    let unread: unknown;
     try {
       const edits = this.#io.edits(this.file).catch((e) => {
-        this.editsUnread = true;
+        unread = e;
         throw e;
       });
       const [files] = await Promise.all([this.#io.files(this.file), edits]);
       this.files = files;
       this.edits = await edits;
       this.loadError = '';
+      this.editsUnread = false;
     } catch (e) {
       this.loadError = errorText(e);
+      this.editsUnread = e === unread;
     }
   }
 
@@ -1072,6 +1078,18 @@ export class SendPage {
       this.sending = null;
       this.written++;
       if (started) void this.checkWorld(to);
+    }
+  }
+
+  /** Hold the book while `fn` notes something of an entry, with nothing sent: what was compared still holds, and only the log is read again. */
+  async noting(to: BridgeClientInfo, about: string, fn: () => Promise<unknown>): Promise<void> {
+    if (this.sending !== null) return;
+    this.sending = about;
+    try {
+      await fn();
+    } finally {
+      this.sending = null;
+      await this.checkWorld(to);
     }
   }
 

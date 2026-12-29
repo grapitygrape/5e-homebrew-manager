@@ -30,7 +30,7 @@ const { compareEntry, editFrom, editsFrom } =
   await import('../foundry-compare.ts');
 const { undoOf, undoUpdate } = await import('../foundry-undo.ts');
 const { runModuleExport } = await import('../foundry-module-export.ts');
-const { updateEntry } = await import('../foundry-update.ts');
+const { noteVersion, updateEntry } = await import('../foundry-update.ts');
 
 const S = 'TestBook';
 const WORLD = { key: 'greyhollow', name: 'Greyhollow' };
@@ -1720,6 +1720,24 @@ describe("a picture that couldn't be copied", () => {
     addPicture(true);
     await update('Moss Ring');
     expect(doc('Moss Ring').img).toMatch(/moss-/);
+    expect(said((await compare('Moss Ring')).differences)).toEqual([]);
+  });
+
+  it('that is there is not copied again to note a version, nor is anything written', async () => {
+    addPicture(true);
+    await send('Moss Ring');
+    line('Moss Ring').hash = 'older';
+    const icon = doc('Moss Ring').img;
+    const before = contents();
+    const copyPictures = vi.fn();
+    w.io.pictures!.copyPictures = copyPictures;
+    w.log.length = 0;
+    const c = await compare('Moss Ring');
+    expect(await noteVersion(c, w.io)).toBeNull();
+    expect([w.log, copyPictures.mock.calls]).toEqual([[], []]);
+    expect(contents()).toEqual(before);
+    expect(await stands('Moss Ring')).toBe('sent');
+    expect(icon).toMatch(/moss-/);
     expect(said((await compare('Moss Ring')).differences)).toEqual([]);
   });
 
