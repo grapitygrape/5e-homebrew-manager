@@ -105,6 +105,7 @@ beforeEach(() => {
   );
 });
 afterEach(() => {
+  vi.useRealTimers();
   disconnect();
   vi.unstubAllGlobals();
 });
@@ -193,9 +194,31 @@ it('one made after it connected is said once nothing runs on that connection', a
   await t.ensure();
   await vi.waitFor(() => expect(posts).toHaveLength(1));
   expect([streams.length, stream.closed]).toEqual([1, false]);
+  vi.useFakeTimers();
   finish();
-  await vi.waitFor(() => expect(streams).toHaveLength(2));
-  expect(posts.map((p) => p.requestId)).toEqual(['two', 'one']);
-  expect(stream.closed).toBe(true);
+  // A send is several commands, with the manager at work in between.
+  await vi.advanceTimersByTimeAsync(4_000);
+  ask('three', 'quick');
+  await vi.advanceTimersByTimeAsync(4_000);
+  expect(posts.map((p) => p.requestId)).toEqual(['two', 'one', 'three']);
+  expect([streams.length, stream.closed]).toEqual([1, false]);
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect([streams.length, stream.closed]).toEqual([2, true]);
   expect(uids()).toEqual(['', 'late']);
+});
+
+it('one made between two commands of a send waits too', async () => {
+  allowed = false;
+  const t = await tab();
+  await t.ensure();
+  t.connect();
+  const [stream] = streams;
+  vi.stubGlobal('fromUuid', async () => null);
+  stream.on.command({
+    data: JSON.stringify({ requestId: 'one', action: 'open', uuid: 'quick' }),
+  });
+  await vi.waitFor(() => expect(posts).toHaveLength(1));
+  server = [{ _id: 'zz', key: KEY, value: '"late"', user: null }];
+  await t.ensure();
+  expect([streams.length, stream.closed]).toEqual([1, false]);
 });

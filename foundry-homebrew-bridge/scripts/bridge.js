@@ -63,6 +63,8 @@ import {
  * @property {EventSource|null} source
  * @property {ReturnType<typeof setTimeout>|null} retryTimer
  * @property {number} running what the manager asked for and has no answer to yet
+ * @property {number} ranAt when the last of those was done
+ * @property {ReturnType<typeof setTimeout>|null} quietTimer
  * @property {string} saidUid the world's id as this stream said it
  */
 
@@ -135,9 +137,16 @@ export function setWorldUid(uid) {
   for (const conn of connections.values()) sayAgain(conn);
 }
 
-/** Not while something runs: its answer goes by the stream's id, so the manager would never get it. */
+/** A send is several commands to one stream, with the manager at work in between. After this long the send is taken to be over. */
+const QUIET_MS = 10_000;
+
+/** Not while something runs, or may go on: that goes by the stream's id, and would be cut off. */
 function sayAgain(conn) {
-  if (conn.saidUid !== worldUid && !conn.running && connections.get(conn.url) === conn) open(conn);
+  clearTimeout(conn.quietTimer);
+  if (conn.saidUid === worldUid || conn.running || connections.get(conn.url) !== conn) return;
+  const wait = conn.ranAt + QUIET_MS - Date.now();
+  if (wait > 0) conn.quietTimer = setTimeout(() => sayAgain(conn), wait);
+  else open(conn);
 }
 
 /** Do what the manager asked for. */
@@ -147,6 +156,7 @@ async function run(conn, handle, request) {
     await handle(conn, request);
   } finally {
     conn.running--;
+    conn.ranAt = Date.now();
     sayAgain(conn);
   }
 }
@@ -213,6 +223,8 @@ export function connect({ manual = false } = {}) {
       source: null,
       retryTimer: null,
       running: 0,
+      ranAt: 0,
+      quietTimer: null,
       saidUid: worldUid,
     };
     connections.set(url, conn);
@@ -235,6 +247,7 @@ function teardownAll() {
 
 /** @param {Connection} conn */
 function teardown(conn) {
+  clearTimeout(conn.quietTimer);
   if (conn.retryTimer) {
     clearTimeout(conn.retryTimer);
     conn.retryTimer = null;
