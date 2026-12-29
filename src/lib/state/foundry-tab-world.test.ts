@@ -90,6 +90,29 @@ const FEATURES = ['Hot Wax', 'Snuff'].map((name, i) => ({
   classSource: 'TTR',
   level: i + 1,
 }));
+/** A subclass can add spells to its class's list, in the Spell Lists journal. */
+const FURY = {
+  prop: 'subclass',
+  name: 'Guild of Fury',
+  source: 'TTR',
+  className: CHANDLER.name,
+  classSource: 'TTR',
+};
+const RAGE = {
+  prop: 'subclassFeature',
+  name: 'Waxen Rage',
+  source: 'TTR',
+  className: CHANDLER.name,
+  classSource: 'TTR',
+  subclassShortName: 'Fury',
+  subclassSource: 'TTR',
+  level: 3,
+};
+/** What is asked about of an entry, when that isn't the entry alone. */
+const PARTS = new Map<Key, Key[]>([
+  [CHANDLER, FEATURES],
+  [FURY, [FURY, RAGE]],
+]);
 
 const spark = (text: string, more: Obj = {}): Obj => ({
   name: SPARK.name,
@@ -166,7 +189,7 @@ const writeClass = (text: string): void => {
 
 /** What of the entry is asked about, with its text as it is now. */
 const asked = () =>
-  (key === CHANDLER ? FEATURES : [key]).map((k) => {
+  (PARTS.get(key) ?? [key]).map((k) => {
     const all = w.file.brew[k.prop] as Obj[];
     const hash = recordHash(all.find((r) => r.name === k.name)!);
     return { id: recordKeyId(k), key: k, hash };
@@ -408,6 +431,101 @@ describe('an entry sent as text, then prepared, of which not all was noted', () 
     const none = comparison!.differences.map((d) => [d.id, 'foundry']);
     await updateEntry(comparison!, Object.fromEntries(none));
     expect(line().prepared).toBe(false);
+  });
+});
+
+describe('an update that writes only the spells a subclass adds', () => {
+  const adds = (...names: string[]) => [
+    { expanded: { s1: names.map((n) => `${n}|TTR`) } },
+  ];
+  const writeFury = (text: string, more: Obj = {}): void => {
+    const { prop: _, ...named } = FURY;
+    const { prop: __, ...feature } = RAGE;
+    write(FURY, {
+      ...named,
+      shortName: 'Fury',
+      subclassFeatures: ['Waxen Rage|Chandler|TTR|Fury|TTR|3'],
+      ...more,
+    });
+    w.file.brew.subclassFeature = [{ ...feature, entries: [text] }];
+    w.file.brew.spell = ['Tallow Spark', 'Snuff Out'].map((name) => ({
+      ...spark('Wax drips.'),
+      name,
+    }));
+  };
+  const USES = { uses: { max: '3' } };
+  /** How many spells the journal adds. */
+  const added = () => {
+    const pages = w.named('Spell Lists').flatMap((d) => d.pages as Obj[]);
+    return pages.flatMap((p) => (p.system as Obj).spells).length;
+  };
+  /** What it wrote, by compendium. */
+  async function updated(): Promise<string[]> {
+    w.log.length = 0;
+    await update();
+    return w.log.filter((l) => l.action === 'write').map((l) => l.pack);
+  }
+  async function isSent(): Promise<void> {
+    const { page, updating, row } = await opened();
+    expect(page!.inWorld(row!).is).toBe('sent');
+    expect(updating.comparison!.differences).toEqual([]);
+  }
+
+  it.each([
+    {
+      what: 'no mark',
+      ready: async () => {
+        prepared({ system: USES });
+        await send();
+        delete line().prepared;
+      },
+    },
+    {
+      what: 'the mark of text',
+      ready: async () => {
+        await send();
+        expect(line().prepared).toBe(false);
+        // The GM had made by hand what is prepared now, so nothing of it is left to write.
+        for (const { name } of [FURY, RAGE])
+          w.edit(name, ({ system: s }) => {
+            const its = s as Obj;
+            its.uses = { ...(its.uses as Obj), ...USES.uses };
+          });
+        prepared({ system: USES });
+      },
+    },
+  ])('keeps its new line, which had $what', async ({ ready }) => {
+    writeFury('It burns.', { additionalSpells: adds('Tallow Spark') });
+    await ready();
+    const before = structuredClone(line());
+    writeFury('It burns.', {
+      additionalSpells: adds('Tallow Spark', 'Snuff Out'),
+    });
+    expect(await updated()).toEqual(['world.spellList']);
+    expect(added()).toBe(2);
+    expect(line().hash).not.toBe(before.hash);
+    expect(line().at > before.at).toBe(true);
+    expect(line().prepared).toBe(true);
+    await isSent();
+  });
+
+  it('marks the new line too: the spells can be what was prepared', async () => {
+    writeFury('It burns.');
+    await send();
+    prepared({});
+    const { records } = intake.overlay as IntakeOverlay;
+    const value = adds('Tallow Spark');
+    Object.assign(records[recordKeyId(FURY)], {
+      native: [{ field: 'additionalSpells', value, quote: '' }],
+    });
+    expect(await updated()).toEqual(['world.spellList']);
+    expect(added()).toBe(1);
+    await isSent();
+
+    writeFury('It burns hot.');
+    answered('invalid');
+    await isHeld();
+    expect(added()).toBe(1);
   });
 });
 

@@ -138,6 +138,26 @@ describe('sending the ticked entries', () => {
       expect(lines()).toStrictEqual({ ...w.before, ...Object.fromEntries(ids.map((id) => [id, { ...w.before[id], prepared: true }])) });
     });
 
+    it('a line written since the send began keeps what it says', async () => {
+      const w = await ready();
+      w.refuse.add('Snuff');
+      const { openPack } = w.io;
+      const since = { ...w.before[row.id], at: '2030-01-01T00:00:00Z', hash: 'since' };
+      w.io.openPack = async (...ask) => {
+        disk.log = withSent(disk.log, { world: WORLD.key, name: 'Greyhollow II', at: since.at, packs: {}, rows: { [row.id]: since } });
+        return openPack(...ask);
+      };
+      const marked: unknown[] = [];
+      const { writePack } = w.io;
+      w.io.writePack = async (...ask) => {
+        marked.push(structuredClone(disk.log.worlds[WORLD.key]));
+        return writePack(...ask);
+      };
+      await sendTicked(req([row.id]), w.io);
+      expect(marked[0]).toMatchObject({ name: 'Greyhollow II', at: since.at });
+      expect(lines()).toStrictEqual({ ...w.before, [row.id]: { ...since, prepared: true } });
+    });
+
     it('never sent before, it gets no line when part of it is refused', async () => {
       const w = await ready();
       disk.log = emptySendLog();

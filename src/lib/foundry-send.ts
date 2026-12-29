@@ -460,15 +460,18 @@ export async function sendTicked(req: TickedSend, io: ExportIo = apiIo): Promise
   /**
    * Note on the lines of what goes that something prepared may be there from now on: Foundry can take
    * only part of it, or its answer can be lost. When that can't be saved, nothing is written.
+   * It's the lines as they are now: an update has written its entry's new one when only the Spell Lists
+   * journal is left. That gets the note too, as the journal can hold spells that were prepared.
    */
   const markPrepared = async (): Promise<void> => {
+    const now = (await getSendLog(req.file)).worlds[world.key];
     const rows = Object.fromEntries(
       [...reach.keys()].flatMap((id) => {
-        const line = logged?.rows[id];
+        const line = now?.rows[id];
         return line && !line.prepared && withPrepared.has(id) ? [[id, { ...line, prepared: true }]] : [];
       }),
     );
-    if (Object.keys(rows).length) await recordSent(req.file, { world: world.key, name: logged.name, at: logged.at, packs: {}, rows });
+    if (Object.keys(rows).length) await recordSent(req.file, { world: world.key, name: now.name, at: now.at, packs: {}, rows });
   };
   let marked: Promise<void> | undefined;
   const writing: Pick<ExportIo, 'openPack' | 'writePack'> = {
