@@ -7,15 +7,19 @@
   import StatusText from '#lib/ui/StatusText.svelte';
   import { formatNumber, plural } from '#lib/util.ts';
 
-  let { rows }: { rows: SendRow[] } = $props();
+  let { rows, steps = false }: { rows: SendRow[]; steps?: boolean } = $props();
 </script>
 
-{#if rows.length}
+{#if rows.length || steps}
   <StatusText as="p" variant="warning" data-action="overwrites">
-    Changes you made in Foundry to {plural(
-      rows.length,
-      'this entry',
-      `these ${formatNumber(rows.length)} entries`,
-    )} will be overwritten.
+    Changes you made in Foundry to {rows.length
+      ? plural(
+          rows.length,
+          'this entry',
+          `these ${formatNumber(rows.length)} entries`,
+        )
+      : ''}{rows.length && steps ? ' and to ' : ''}{steps
+      ? 'the Manual Steps journal'
+      : ''} will be overwritten.
   </StatusText>
 {/if}

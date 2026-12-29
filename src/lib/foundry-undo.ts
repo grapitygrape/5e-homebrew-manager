@@ -14,6 +14,8 @@
  *     someone's edit.
  *   - Told to go on after a later send: that keeps its copies and its line, and
  *     what it or another entry was sent with isn't deleted, but named.
+ *   - What a send since took out without meaning to (lib/foundry-hold.ts) goes
+ *     back first, by itself; the next press undoes the update.
  *   - A document that's missing because an update of another entry lost it later
  *     is left to that one's undo, which has it as it was last. That's named too.
  *   - The undo is dropped once all it holds is back, or named so. It stays when
@@ -24,7 +26,6 @@
  * One at a time, as an update is.
  */
 import {
-  getEntryUndo,
   getFoundryCatalogPacks,
   getLostDocs,
   getSendLog,
@@ -34,7 +35,6 @@ import {
   saveSentCopies,
 } from '#lib/api/index.ts';
 import {
-  inEffect,
   isEdited,
   isLost,
   isNewer,
@@ -64,6 +64,7 @@ import {
   type EntryTarget,
 } from '#lib/foundry-compare.ts';
 import { apiIo, type ExportIo } from '#lib/foundry-export.ts';
+import { lastStep, letGo } from '#lib/foundry-hold.ts';
 import { sendBook } from '#lib/foundry-send.ts';
 import type { Obj } from '#lib/util.ts';
 
@@ -91,8 +92,11 @@ async function unreadIn(
 }
 
 /** When the entry's last update there was, if it can be undone. */
-export async function undoOf(t: EntryTarget): Promise<{ at: string } | null> {
-  const undo = inEffect(await getEntryUndo(t.file, t.world.key, t.row));
+export async function undoOf(
+  t: EntryTarget,
+  io: ExportIo = apiIo,
+): Promise<{ at: string } | null> {
+  const undo = await lastStep(t, io);
   return undo && { at: undo.at };
 }
 
@@ -120,7 +124,7 @@ export async function undoUpdate(
   io: ExportIo = apiIo,
 ): Promise<'done' | 'changed' | { kept: string[] }> {
   const { file, clientId, world, row } = t;
-  const undo = inEffect(await getEntryUndo(file, world.key, row));
+  const undo = await lastStep(t, io);
   if (!undo) throw new Error('There is no update to undo.');
   const saveUndo = (next: typeof undo | null) =>
     saveEntryUndo(file, { world: world.key, row, undo: next });
@@ -364,5 +368,11 @@ export async function undoUpdate(
     });
   const back = Object.keys(undo.lost).filter((key) => !leave.has(key));
   if (!unsure) await saveUndo(undo.was ? withBack(undo.was, back) : null);
+  const inFoundry = [...Object.keys(undo.before), ...Object.keys(undo.lost)];
+  await letGo(
+    file,
+    world.key,
+    inFoundry.filter((key) => !leave.has(key)),
+  );
   return leave.size ? { kept: [...leave.values()] } : 'done';
 }

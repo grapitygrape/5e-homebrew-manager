@@ -71,7 +71,11 @@ import {
   type FoundCopy,
 } from '#lib/engine/foundry/types.ts';
 import type { EntryComparison } from '#lib/foundry-compare.ts';
-import type { ExportOutcome, ExportProgress } from '#lib/foundry-export.ts';
+import type {
+  ExportOutcome,
+  ExportProgress,
+  SendAsks,
+} from '#lib/foundry-export.ts';
 import { tooOldToSend } from '#lib/foundry-send.ts';
 import { EntryUpdate } from '#lib/state/entry-update.svelte.ts';
 import { foundry } from '#lib/state/foundry.svelte.ts';
@@ -206,6 +210,8 @@ export class FoundryTab {
   #replacing = $state('');
   /** The entry and world a send wrote nothing to, as it found some of the entry there that nothing here knew of. */
   #found = $state('');
+  /** What that send found there, by `targetOf`: what a yes is for until the comparison is as new. */
+  #foundThere: { target: string; seen?: string; asked?: SendAsks['stamps'] } | null = null;
   readonly #writes: Writes | null;
   readonly #queue = new WorldQueue();
   /** Update: what differs, the picks, and undoing. */
@@ -629,6 +635,7 @@ export class FoundryTab {
     // Saving can outdate what says so.
     const { isGone, isCurrent } = this.updating;
     const seen = replace && isCurrent ? this.comparison?.foundry : undefined;
+    const found = replace && !isCurrent ? this.#foundThere : null;
     this.#replacing = '';
     if (!to || !writes || this.page!.sending !== null || tooOldToSend(to)) return;
     await this.act(async () => {
@@ -649,9 +656,15 @@ export class FoundryTab {
       writes.progress = null;
       writes.last = null;
       this.#found = '';
+      this.#foundThere = null;
       try {
         const outcome = await page.sendOnly(row, to, {
-          ...(replace && { existing: 'replace', seen }),
+          ...(replace && {
+            existing: 'replace',
+            ...(found?.target === target
+              ? { seen: found.seen, asked: found.asked }
+              : { seen }),
+          }),
           onProgress: (p) => {
             writes.progress = p;
             step = p.step;
@@ -661,6 +674,11 @@ export class FoundryTab {
         });
         if (outcome.asks) {
           this.#found = target;
+          const { comparison, stamps } = outcome.asks;
+          this.#foundThere = {
+            target,
+            ...(comparison ? { seen: comparison.foundry } : { asked: stamps }),
+          };
           writes.end(target, null);
           if (this.#target === target) this.replacing = true;
           if (outcome.asks.why === 'changed')

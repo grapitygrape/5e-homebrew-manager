@@ -66,11 +66,16 @@
       !outcome.failed.length &&
       !outcome.packs.some((p) => p.failed.length),
   );
+  const nothing = $derived(
+    outcome?.kept?.length
+      ? 'Nothing had changed in the file, so nothing was sent. The edits made in Foundry were kept.'
+      : 'Nothing had changed, so nothing was sent.',
+  );
   /** What it did, in a line. */
   const summary = $derived(
     [
       wrote || !(nothingNew || sending.leftNote) ? `${formatNumber(wrote)} ${plural(wrote, 'document')} sent.` : '',
-      sending.leftNote || (nothingNew ? 'Nothing had changed, so nothing was sent.' : ''),
+      sending.leftNote || (nothingNew ? nothing : ''),
       reload ? 'Reload Foundry (F5) to see all of it.' : '',
     ]
       .filter(Boolean)
@@ -122,7 +127,7 @@
   {#if asks}
     <ReplaceQuestion {asks} disabled={held || page.busy} onanswer={(how) => void go(how)} oncancel={() => sending.dropQuestion()} />
   {:else}
-    <OverwritesNote rows={sending.overwrites} />
+    <OverwritesNote rows={sending.overwrites} steps={sending.overwritesSteps} />
   {/if}
   {#if working}
     <div class="send-working"><SendProgress {progress} /></div>

@@ -138,6 +138,8 @@ export interface InWorld {
     /** There, but sent before the log was kept. */
     | 'unknown-version';
   at?: string;
+  /** With `removed`: nobody removed it. An update or a send took it out without meaning to. */
+  lost?: true;
 }
 
 /**
@@ -148,13 +150,14 @@ export interface InWorld {
  */
 export const isGone = (line: SentLine, present: Present): boolean => !line.docs.some((d) => present.uuids.has(d));
 
-/** Where an entry stands in a world. `version`: its `versionHash` now. `present`: null while the world isn't open. */
-export function inWorld(row: SendRow, version: string, line: SentLine | undefined, present: Present | null): InWorld {
+/** Where an entry stands in a world. `version`: its `versionHash` now. `present`: null while the world isn't open. `lost`: uuids of what went missing there by accident. */
+export function inWorld(row: SendRow, version: string, line: SentLine | undefined, present: Present | null, lost: ReadonlySet<string> = new Set()): InWorld {
   if (!line) {
     const main = row.docs[0]?.split('|')[1];
     return { is: main && present?.ids.has(main) ? 'unknown-version' : 'not-sent' };
   }
-  if (present && line.docs.some((d) => !present.uuids.has(d))) return { is: 'removed', at: line.at };
+  const missing = present ? line.docs.filter((d) => !present.uuids.has(d)) : [];
+  if (missing.length) return { is: 'removed', at: line.at, ...(missing.every((d) => lost.has(d)) && { lost: true }) };
   if (line.hash !== version) return { is: 'changed', at: line.at };
   return { is: present && line.unlinked?.some((id) => present.ids.has(id)) ? 'links' : 'sent', at: line.at };
 }
@@ -173,7 +176,7 @@ export const sentOn = (at: string | undefined): string => `Sent ${shortDay(at)}`
 export function inWorldText(w: InWorld): string {
   if (w.is === 'sent') return sentOn(w.at);
   if (w.is === 'changed') return 'Changed since sent';
-  if (w.is === 'removed') return 'Removed in Foundry';
+  if (w.is === 'removed') return w.lost ? 'Missing in Foundry' : 'Removed in Foundry';
   if (w.is === 'links') return 'Send again to link';
   return w.is === 'unknown-version' ? 'In Foundry, version unknown' : 'Not sent';
 }

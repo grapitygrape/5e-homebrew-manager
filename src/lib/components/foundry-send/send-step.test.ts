@@ -208,6 +208,64 @@ describe('SendStep', () => {
     expect(step()).toContain('Nothing had changed');
   });
 
+  it("says that Foundry's edits were kept when only that side had changed", async () => {
+    bridge.clients = [world('a', 'http://localhost:30000')];
+    const kept = [{ row: TWO[0], name: TWO[0] }];
+    const page = pageOf(TWO, { send: async () => ({ packs: [], failed: [], warnings: [], kept }), sent: async () => {} });
+    const sending = new BookSend(page);
+    await sending.send(bridge.clients[0]);
+    const body = clean(render(SendStep, { props: { page, sending } }).body);
+    expect(body).toContain('The edits made in Foundry were kept.');
+    expect(body).not.toContain('Nothing had changed, so');
+  });
+
+  it('names a journal changed in both without a link: it is of no entry', async () => {
+    bridge.clients = [world('a', 'http://localhost:30000')];
+    const both = [{ name: 'Manual Steps: Brew' }];
+    const page = pageOf(TWO, { send: async () => ({ packs: [], failed: [], warnings: [], both }), sent: async () => {} });
+    const sending = new BookSend(page);
+    await sending.send(bridge.clients[0]);
+    const body = clean(render(SendStep, { props: { page, sending } }).body);
+    expect(body).toContain('Manual Steps: Brew');
+    expect(body).not.toContain('to pick yours instead');
+    expect(hasAction(body, 'open-changed')).toBe(false);
+  });
+
+  it('says that nothing was sent when Foundry changed while the question was open', async () => {
+    bridge.clients = [world('a', 'http://localhost:30000')];
+    const documents = [{ name: TWO[0], row: TWO[0], entry: TWO[0] }];
+    const answers: unknown[] = [];
+    const page = pageOf(TWO, {
+      send: async (_: unknown, o: { withoutCopy?: string; asked?: unknown }) => {
+        answers.push(o.asked);
+        const asks = { why: 'no-copy', documents, stamps: { a: String(answers.length) }, ...(o.withoutCopy && { again: true }) };
+        return { packs: [], failed: [], warnings: [], asks };
+      },
+    });
+    const sending = new BookSend(page);
+    const said = 'Foundry changed meanwhile, so nothing was sent.';
+    const step = () => clean(render(SendStep, { props: { page, sending } }).body);
+    await sending.send(bridge.clients[0]);
+    expect(step()).not.toContain(said);
+    await sending.answer('replace');
+    expect(step()).toContain(said);
+    await sending.answer('replace');
+    // Each answer is for what its own question was about.
+    expect(answers).toEqual([undefined, { a: '1' }, { a: '2' }]);
+  });
+
+  it("warns of the Manual Steps journal too, and a send it was named for doesn't ask", async () => {
+    bridge.clients = [world('a', 'http://localhost:30000', OLDER)];
+    const asks = { why: 'old-module', documents: [{ name: 'Manual Steps: Brew' }] };
+    const send = async (_: unknown, o: { existing?: string }) => ({ packs: [], failed: [], warnings: [], ...(!o.existing && { asks }) });
+    const pageAt = (hasStepsThere: boolean) => pageOf(TWO, { send, hasStepsThere, sent: async () => {} });
+    expect(html(pageAt(true)).replace(/\s+/g, ' ')).toContain('Changes you made in Foundry to the Manual Steps journal will be overwritten.');
+    for (const isThere of [true, false]) {
+      const sending = new BookSend(pageAt(isThere));
+      expect(await sending.send(bridge.clients[0])).toBe(isThere);
+    }
+  });
+
   it("doesn't offer to leave some when the module can't tell what is there", async () => {
     bridge.clients = [world('a', 'http://localhost:30000', OLDER)];
     const { page, sending } = await asking(['Fenwalker Boots'], 'old-module');

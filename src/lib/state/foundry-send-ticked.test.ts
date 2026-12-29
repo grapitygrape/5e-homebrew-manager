@@ -383,7 +383,8 @@ describe('the copies of what was sent', () => {
     // Each document is over this size, so is a slice of its own.
     await sendTicked(req('all', { clear: true, copySlice: 1 }), w.io);
     expect(disk.saves.filter((u) => u.pack === 'world.spell').map((u) => [Object.keys(u.docs).length, !!u.emptied])).toEqual([
-      [1, true], [1, false], [1, false], [1, false],
+      // Before it's emptied, and with the first of the new ones.
+      [0, true], [1, true], [1, false], [1, false], [1, false],
     ]);
     expect(Object.keys(kept('world.spell'))).toHaveLength(4);
   });
@@ -415,8 +416,8 @@ describe('the copies of what was sent', () => {
   it('a failed save after "Empty first" leaves none of the copies from before', async () => {
     const w = world();
     await sendTicked(req('all'), w.io);
-    // The spells' first save.
-    disk.failing = [true];
+    // The spells' first save, after the one that drops the old ones.
+    disk.failing = [false, true];
     const out = await sendTicked(req('all', { clear: true }), w.io);
     expect(out.warnings).toEqual([UNKEPT]);
     expect(kept('world.spell')).toEqual({});

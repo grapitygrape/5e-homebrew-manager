@@ -175,6 +175,8 @@
       references: copies ? 'copies' : 'links',
       worldTargets,
       ...(replace && canKeep && { existing: 'replace' }),
+      // What was counted is what the yes is for.
+      ...(loses && sending.lost && { asked: sending.lost.stamps }),
       // A module's compendia go in the module's own folder.
       ...(asModule && modulePacks
         ? {
@@ -417,7 +419,7 @@
         oncancel={() => sending.dropQuestion()}
       />
     {:else if !outcome && !asModule && !clear}
-      <OverwritesNote rows={sending.overwrites} />
+      <OverwritesNote rows={sending.overwrites} steps={sending.overwritesSteps} />
     {/if}
 
     <!-- ── Progress ──────────────────────────────────────────────── -->

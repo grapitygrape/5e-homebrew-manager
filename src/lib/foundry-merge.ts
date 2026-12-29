@@ -12,7 +12,9 @@
  *     that read and the write, where an edit is written over, and the one
  *     between the write and the read after it, where an edit is taken for what
  *     Foundry made of the write.
- *   - A document an earlier update lost is left alone.
+ *   - A document an earlier update or send lost is left alone.
+ *   - What a send writes over is kept in the app first (`holder`), so one that
+ *     goes missing on the way isn't gone. Without that, its batch isn't written.
  *   - The copies and the line of what it left as it was say when that last went
  *     (`written`), so it never passes for a send.
  *   - Only the world's own compendia are written, those that were compared. One
@@ -31,6 +33,7 @@ import {
   type UndoUpdate,
 } from '#lib/engine/foundry/entry-undo.ts';
 import { docKey } from '#lib/engine/foundry/send-rows.ts';
+import type { Holder } from '#lib/foundry-hold.ts';
 import {
   byType,
   fileForm,
@@ -56,6 +59,8 @@ export interface MergeOptions {
   opens?: boolean;
   /** Documents to leave as they are, by `docKey`, like the lost ones. */
   leave?: ReadonlySet<string>;
+  /** Keeps what a batch writes over until it's seen in Foundry again; an update has its undo for that. */
+  holder?: Holder;
 }
 
 export interface Merging extends Required<
@@ -78,8 +83,10 @@ export const touchedBy = (
 /** A whole document that's on one side only. */
 const isWhole = (d: Difference): boolean => !d.part.length && !d.paths.length;
 
-const MEANWHILE =
+export const MEANWHILE =
   'It was edited in Foundry while this ran, so it was left as it is.';
+export const NOT_HELD =
+  "What Foundry has couldn't be kept in the app first, so this wasn't written.";
 
 function byDoc(differences: Iterable<Difference>): Map<string, Difference[]> {
   const docs = new Map<string, Difference[]>();
@@ -94,7 +101,7 @@ function byDoc(differences: Iterable<Difference>): Map<string, Difference[]> {
 export function mergeInto(
   now: LookedRows,
   clientId: string,
-  { picked, note = async () => undefined, opens, leave }: MergeOptions,
+  { picked, note = async () => undefined, opens, leave, holder }: MergeOptions,
   io: ExportIo,
 ): Merging {
   const isPicked = (d: Difference): boolean => picked.has(d.id);
@@ -237,9 +244,26 @@ export function mergeInto(
           await note({
             skipped: edited.map((id) => docKey(type, id)),
           });
-        return new Set(asked.filter((id) => !edited.includes(id)));
+        const going = asked.filter((id) => !edited.includes(id));
+        const over = going.filter(
+          (id) => there.has(id) && !out.remove.includes(id),
+        );
+        try {
+          await holder?.hold(
+            pack,
+            over.map((id) => ({
+              key: docKey(type, id),
+              doc: there.get(id)!,
+              copy: now.counts[docKey(type, id)],
+            })),
+          );
+        } catch {
+          for (const id of going) skip(id, NOT_HELD);
+          return new Set();
+        }
+        return new Set(going);
       },
-      landed: async (written, removed) => {
+      landed: async (written, removed, refused) => {
         for (const id of removed) has.set(id, null);
         if (canReadBack && written.length)
           try {
@@ -263,13 +287,25 @@ export function mergeInto(
           skipped,
           ...(Object.keys(after).length && { after }),
         });
+        // One that couldn't be read back, and wasn't named, is there.
+        holder?.settle(
+          written
+            .filter((id) =>
+              has.has(id)
+                ? has.get(id)
+                : !refused.includes(
+                    String(out.write.find((d) => d._id === id)?.name),
+                  ),
+            )
+            .map((id) => docKey(type, id)),
+        );
       },
     };
     /** Left as it is, and asked again. */
-    const skip = (id: string): void => {
+    const skip = (id: string, error = MEANWHILE): void => {
       out.skipped.push({
         name: now.docs[docKey(type, id)].name,
-        error: MEANWHILE,
+        error,
       });
       delete out.sent[id];
       out.write = out.write.filter((d) => d._id !== id);

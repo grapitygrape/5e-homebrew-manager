@@ -50,6 +50,7 @@ import {
   changeSavedEdits,
   getIntakeCallPrompt,
   getIntakeFiles,
+  getLostDocs,
   getSavedEdits,
   getSendLog,
   openExternalTarget,
@@ -78,13 +79,15 @@ import {
   type StagedDecision,
 } from '#lib/engine/intake/index.ts';
 import { emptySendLog, inWorld, isGone, lastWorld, type InWorld, type Present, type SendLog, type SentLine, type WorldLog } from '#lib/engine/foundry/send-log.ts';
+import { isUuidOf } from '#lib/engine/foundry/entry-undo.ts';
+import { wentAt } from '#lib/engine/foundry/sent-copies.ts';
 import { leftOutOf } from '#lib/engine/foundry/left-out.ts';
 import { applyEdits, type SavedEdit } from '#lib/engine/foundry/saved-edits.ts';
 import { isEditOf, SEND_GROUPS, versionHash, type SendGroup, type SendRow } from '#lib/engine/foundry/send-rows.ts';
 import type { BridgeClientInfo, WantedCopy } from '#lib/engine/foundry/types.ts';
-import type { ExportOutcome } from '#lib/foundry-export.ts';
+import { manualStepsJournal, type ExportOutcome } from '#lib/foundry-export.ts';
 import { editsLost, type LostEdits } from '#lib/foundry-keep.ts';
-import type { ExportedPack } from '#lib/engine/json-renderer/foundry/index.ts';
+import { brewSource, type ExportedPack } from '#lib/engine/json-renderer/foundry/index.ts';
 import { compendiaFor, copyNeedsBuild, linksLeftOut, readPresent, readSendBook, sendTicked, wantedCopy, type SendBook, type TickedSend } from '#lib/foundry-send.ts';
 import { sendTarget, type SendProvider } from '#lib/intake-send.ts';
 import {
@@ -192,6 +195,8 @@ export interface SendPageIo {
   send: (req: TickedSend) => Promise<ExportOutcome>;
   /** What writing over what's there would lose. */
   lost: typeof editsLost;
+  /** What updates and sends lost there. */
+  losses: typeof getLostDocs;
 }
 
 /** What a send leaves to its caller; the page knows the rest. */
@@ -211,6 +216,7 @@ const appIo: SendPageIo = {
   present: readPresent,
   send: (req) => sendTicked(req),
   lost: editsLost,
+  losses: async (...ask) => getLostDocs(...ask),
 };
 
 export class SendPage {
@@ -288,6 +294,8 @@ export class SendPage {
   /** The open world, and what it has once it's read. */
   #client = $state.raw<BridgeClientInfo | undefined>(undefined);
   #present = $state.raw<Present | null>(null);
+  /** The uuids of what an update or a send took out of it without meaning to. */
+  #lost = $state.raw<ReadonlySet<string>>(new Set());
   #checks = 0;
 
   constructor(file: string, io: Partial<SendPageIo> = {}, pick: AgentPick = new AgentPick(), untested: ReadonlySet<string> = UNTESTED_KINDS) {
@@ -584,7 +592,7 @@ export class SendPage {
   // ---- the world ----
 
   inWorld(row: SendRow): InWorld {
-    return inWorld(row, this.#versions.get(row.id) ?? '', this.#worldLog?.rows[row.id], this.#present);
+    return inWorld(row, this.#versions.get(row.id) ?? '', this.#worldLog?.rows[row.id], this.#present, this.#lost);
   }
 
   /** The world has it, or some of it: one that's removed can have a part left. */
@@ -595,9 +603,16 @@ export class SendPage {
     return !line || !this.#present || !isGone(line, this.#present);
   }
 
+  /** The world has this book's Manual Steps journal, and a send writes it again. */
+  get hasStepsThere(): boolean {
+    if (!this.manual.length || !this.#present) return false;
+    const { _id: id } = manualStepsJournal([], brewSource(this.brew ?? {}).json, this.file);
+    return this.#present.ids.has(String(id));
+  }
+
   /** What sending the ticked entries over what's in a world would lose. `emptied`: with its compendia emptied first. */
   editsLost(to: BridgeClientInfo, { emptied, onProgress }: { emptied?: boolean; onProgress?: (done: number, total: number) => void } = {}): Promise<LostEdits> {
-    return this.#io.lost({ ...this.#target(to), rows: this.allTicked ? 'all' : this.#tickedIds, emptied }, { onProgress });
+    return this.#io.lost({ ...this.#target(to), rows: this.allTicked ? 'all' : this.#tickedIds, emptied, manualSteps: this.manual }, { onProgress });
   }
 
   /** Read what the world has: when the page opens, when another is chosen, after a send. It never blocks. */
@@ -611,13 +626,29 @@ export class SendPage {
       if (turn !== this.#checks) return;
       this.#log = log;
       if (!client) return;
-      const present = await this.#io.present(client.clientId, log.worlds[worldKey(client)]);
-      if (turn === this.#checks) this.#present = present;
+      const logged = log.worlds[worldKey(client)];
+      const present = await this.#io.present(client.clientId, logged);
+      const lost = await this.#lostIn(client, logged, present);
+      if (turn !== this.#checks) return;
+      this.#lost = lost;
+      this.#present = present;
     } catch (e) {
       if (turn !== this.#checks) return;
       this.#present = null;
       this.checkProblem = errorText(e);
     }
+  }
+
+  async #lostIn(client: BridgeClientInfo, logged: WorldLog | undefined, present: Present): Promise<Set<string>> {
+    const lines = Object.values(logged?.rows ?? {});
+    const missing = [...new Set(lines.flatMap((l) => l.docs.filter((d) => !present.uuids.has(d))))];
+    if (!missing.length) return new Set();
+    // Without it they only read as removed.
+    const losses = await this.#io.losses(this.file, worldKey(client)).catch(() => null);
+    const lost = Object.values(losses?.lost ?? {}).flatMap((docs) => Object.entries(docs));
+    // One that went again since is one somebody removed.
+    const wentSince = (uuid: string, since: string) => lines.some((l) => l.docs.includes(uuid) && wentAt(l) > since);
+    return new Set(missing.filter((uuid) => lost.some(([key, { pack, since }]) => isUuidOf(uuid, pack, key) && !wentSince(uuid, since))));
   }
 
   // ---- reading ----

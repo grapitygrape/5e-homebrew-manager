@@ -223,6 +223,10 @@ export interface SendAsks {
   documents: { name: string; row?: string; entry?: string }[];
   /** With `changed`: how it stands now. */
   comparison?: EntryComparison;
+  /** What a yes is for: `stampOf` each, by `docKey` (`TickedSend.asked`). Not with `old-module`, which can't say. */
+  stamps?: Record<string, string>;
+  /** It was answered, and there is more by now. */
+  again?: true;
 }
 
 /** An entry a send left as it is in Foundry. `row`: where to do something about it. */
@@ -243,8 +247,10 @@ export interface ExportOutcome {
   manualSteps?: true;
   /** Nothing was written: this has to be answered first. */
   asks?: SendAsks;
-  /** Entries something was changed of in the file and in Foundry: Foundry's was kept. */
-  both?: { row: string; name: string }[];
+  /** Entries something was changed of in the file and in Foundry: Foundry's was kept. No row for the Manual Steps journal; the Spell Lists journal has that of an entry it goes with. */
+  both?: { row?: string; name: string }[];
+  /** Entries that were changed in Foundry alone, which stays. */
+  kept?: { row?: string; name: string }[];
   /** What a send that keeps edits left alone, though it was to go. */
   left?: LeftEntry[];
   /** What the export went on without (prices, site data, settings,
@@ -286,13 +292,15 @@ export interface ExportRequest {
   /** Compendia an earlier send made, by type key: where links to what isn't
    * opened now point. */
   knownPacks?: Record<string, string>;
+  /** What becomes of a Manual Steps journal that's there already: like `merge`, for that one. `manualSteps` alone writes over it. */
+  mergeSteps?: { openPack: ExportIo['openPack']; merge: NonNullable<ExportRequest['merge']> };
   /** What to write in place of a compendium's documents, their pictures set.
    * Asked just before each is written. Not with `clear`. */
-  merge?: (p: { key: string; pack: string; documents: ExportedDocument[]; folders: PackFolder[] }) => Promise<MergedPack>;
+  merge?: (p: { key: string; pack: string; documents: ExportedDocument[]; folders: PackFolder[] }) => Promise<MergedPack | undefined>;
   /** Compendia nothing may go to that `merge` is asked about too: a document
    * of theirs has left the file. Written first. */
   leaving?: { key: string; pack: string }[];
-  /** After each compendium is written. */
+  /** After each compendium is written, that of the Manual Steps journal too. */
   onWritten?: (w: WrittenPack) => Promise<void>;
   onProgress?: (p: ExportProgress) => void;
 }
@@ -323,8 +331,8 @@ export interface MergedPack {
   folders: PackFolder[];
   /** Asked just before each batch: which of its documents, and of those to delete, are still as `before` has them. The others it takes out of all this, into `skipped`. */
   still: (ids: string[]) => Promise<ReadonlySet<string>>;
-  /** After each batch: what was written, and what was deleted. */
-  landed: (written: string[], removed: string[]) => Promise<void>;
+  /** After each batch: what was written, what was deleted, and the names of those it refused. */
+  landed: (written: string[], removed: string[], refused: string[]) => Promise<void>;
   /** What Foundry had of each right after its batch, filled in by `landed`; null: none. One that couldn't be read back isn't here. */
   now: ReadonlyMap<string, Obj | null>;
 }
@@ -493,6 +501,9 @@ export function readOnce(io: ExportIo): ExportIo {
     edits: once(io.edits),
   };
 }
+
+/** The type key of the journal's compendium. */
+export const STEPS_KEY = 'manual-steps';
 
 /** What the journal's name starts with, and its compendium's name. */
 export const MANUAL_STEPS = 'Manual Steps';
@@ -742,14 +753,14 @@ export async function runFoundryExport(
     const pack = opened.get(exported.key);
     return pack ? [{ exported, pack }] : [];
   });
-  for (const { exported, pack } of [...leaving, ...writing]) {
+  const writeInto = async (exported: ExportedPack, pack: OpenedPack, merge = req.merge): Promise<PackOutcome> => {
     // Not when nothing could be built: that would only lose what's there.
     const cleared = exported.documents.length
       ? ((await emptied.get(exported.key)?.())?.cleared ?? 0)
       : 0;
     // The compendium's folders go with its first batch, before any document in them.
     let folders = exported.folders ?? [];
-    const merged = await req.merge?.({ key: exported.key, pack: pack.pack, documents: exported.documents, folders });
+    const merged = await merge?.({ key: exported.key, pack: pack.pack, documents: exported.documents, folders });
     if (merged) ({ folders } = merged);
     const documents = merged ? merged.write.map((data) => ({ name: String(data.name), data, notes: [] }) as unknown as ExportedDocument) : exported.documents;
     const outcome: PackOutcome = {
@@ -804,11 +815,10 @@ export async function runFoundryExport(
       notRemoved.push(...(result.notRemoved ?? []));
       done += batch.length;
       const stayed = new Set(result.notRemoved?.map((n) => n.id));
-      await merged?.landed(batch.map((d) => d.data._id), removing.filter((id) => !stayed.has(id)));
+      await merged?.landed(batch.map((d) => d.data._id), removing.filter((id) => !stayed.has(id)), result.failed.map((f) => f.name));
     }
     if (merged) outcome.failed.unshift(...merged.skipped);
     if (notRemoved.length) outcome.notRemoved = notRemoved.map(({ name, error }) => ({ name, error }));
-    packs.push(outcome);
     await req
       .onWritten?.({
         key: exported.key,
@@ -820,20 +830,28 @@ export async function runFoundryExport(
         ...(merged && { merged, notRemoved: notRemoved.map((n) => n.id) }),
       })
       .catch(() => (unnoted = true));
-  }
+    return outcome;
+  };
+  for (const { exported, pack } of [...leaving, ...writing]) packs.push(await writeInto(exported, pack));
   if (unnoted) warnings.push("What was sent couldn't be noted, so this page may still say it wasn't.");
   let manualSteps = false;
   if (req.manualSteps?.length)
     try {
       progress(`Writing ${MANUAL_STEPS}`, done, total);
-      const pack = await io.openPack(req.clientId, MANUAL_STEPS, 'JournalEntry', false, folder, {
+      const { openPack = io.openPack, merge } = req.mergeSteps ?? {};
+      const pack = await openPack(req.clientId, MANUAL_STEPS, 'JournalEntry', false, folder, {
         source: source.json,
-        key: 'manual-steps',
+        key: STEPS_KEY,
         ...(layout.colors && source.json && { color: bookColor(source.json) }),
         ...(renameFolder && { renameFolder }),
       });
-      await io.writePack(req.clientId, pack.pack, [manualStepsJournal(req.manualSteps, source.json, req.file)]);
-      manualSteps = true;
+      const journal = manualStepsJournal(req.manualSteps, source.json, req.file);
+      const document = { name: journal.name, data: journal, notes: [] } as unknown as ExportedDocument;
+      const exported = { key: STEPS_KEY, label: MANUAL_STEPS, documentName: 'JournalEntry', documents: [document] } as unknown as ExportedPack;
+      // `merge` of the rest knows nothing of it.
+      const { failed } = await writeInto(exported, pack, merge ?? (async () => undefined));
+      for (const f of failed) warnings.push(`The ${MANUAL_STEPS} journal wasn't written. ${f.error}`);
+      manualSteps = !failed.length;
     } catch {
       warnings.push(`The ${MANUAL_STEPS} journal couldn't be written; the notes are on this page.`);
     }

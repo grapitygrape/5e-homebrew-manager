@@ -46,6 +46,7 @@
   bind:this={root}
 >
   <StatusText as="p" variant="warning">
+    {#if asks.again}Foundry changed meanwhile, so nothing was sent.{/if}
     {#if uncopied}
       {count}
       {plural(n, 'entry was', 'entries were')} sent before the app kept copies. Replace

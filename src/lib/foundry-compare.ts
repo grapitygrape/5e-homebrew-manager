@@ -15,10 +15,13 @@
  *   a slice at a time, and it gives way to the page in between. A document is
  *   told by its own copy, whichever entry it went with. What can't be compared
  *   (Foundry can't read the file's version, a copy can't be read) is in
- *   `problems`, and the rest goes on; for one entry it's an error.
+ *   `problems`, and the rest goes on; for one entry it's an error. A slice that
+ *   can't be read is halved until the document it is about is alone. Only a world
+ *   that doesn't answer at all stops it.
  *
  * A document the last update lost (engine/foundry/entry-undo.ts), of this entry
- * or of another that shares it, isn't the creator's removal: it's named in
+ * or of another that shares it, or that a send lost (lib/foundry-hold.ts), isn't
+ * the creator's removal: it's named in
  * `lost`, and nothing of it is listed. While another entry's undo file that may
  * have it can't be read, nobody can tell: it's listed as removed, with no pick.
  *
@@ -29,7 +32,7 @@
  *
  * REUSE NOTES
  *   `look` is `compareEntry` with what an update needs besides, and `lookRows` is
- *   `compareRows`; `readPack` reads any compendium in slices an answer can carry;
+ *   the same for many; `readPack` reads any compendium in slices an answer can carry;
  *   `editFrom` makes an edit to save of what a comparison lists, without
  *   building anything.
  */
@@ -95,6 +98,7 @@ import {
   type ExportIo,
   type ExportRequest,
 } from '#lib/foundry-export.ts';
+import { SENDS } from '#lib/foundry-hold.ts';
 import {
   packsIn,
   readPresent,
@@ -127,7 +131,7 @@ export interface EntryComparison {
   aside: SavedEdit[];
   /** Foundry has a document of it that no copy was kept of, so nothing says who changed what. */
   noCopy: boolean;
-  /** Documents an update took out without meaning to, by `docKey`. Undo puts them back; so does sending the entry again, as the file has them. `row`: the other entry whose Undo it is. */
+  /** Documents an update or a send took out without meaning to, by `docKey`. Undo puts them back, and so does replacing the entry, as the file has them. `row`: the other entry whose Undo it is. */
   lost: { key: string; name: string; row?: string }[];
   /** Missing in Foundry, and an update of another entry may have lost them: its undo file can't be read now. Their removal has no pick. `files`: the paths of those that may have it. */
   unsure: { key: string; name: string; files: string[] }[];
@@ -162,8 +166,8 @@ export interface LookedRows {
   added: Map<string, Added>;
   /** The entries of the build, by row id. */
   rows: Map<string, SendRow>;
-  /** The documents an update lost; `row`: whose undo has it, when that's another entry's. */
-  lost: Record<string, LostDoc & { row?: string }>;
+  /** The documents an update or a send lost; `row`: whose undo has it, when that's another entry's. */
+  lost: Record<string, LostDoc & { row?: string; bySend?: true }>;
   docs: Record<string, EntryDoc>;
   files: Record<string, Obj | null>;
   /** Where each type's documents are, or would be (`standIn`). */
@@ -172,6 +176,8 @@ export interface LookedRows {
   there: Set<string>;
   /** The copies as they were kept, by `docKey`; null: none. */
   copies: Record<string, SentCopy | null>;
+  /** Of those, the ones that count: none that's older than its line. */
+  counts: Record<string, SentCopy | null>;
   /** `lastWent` of each. */
   went: Record<string, string>;
   log: WorldLog | undefined;
@@ -360,6 +366,9 @@ export function givesWay(): () => Promise<void> {
   };
 }
 
+/** An id no document has: asking for it only tells whether the world answers. */
+const NO_ID = '0000000000000000';
+
 /** How many documents are read and compared before it says how far it is. */
 const SLICE = 20;
 
@@ -398,6 +407,8 @@ export interface LookOptions extends Pick<
 > {
   /** It's about this one entry, whose own undo has these: what can't be compared is an error then. */
   only?: { row: string; lost: Record<string, LostDoc> };
+  /** With what's left in the compendia of entries that aren't in the file any more. */
+  behind?: boolean;
   /** How many documents are compared. */
   onProgress?: (done: number, total: number) => void;
 }
@@ -407,7 +418,7 @@ export async function lookRows(
   target: RowsTarget,
   { book, edits, overlay, log, present }: Readings,
   io: ExportIo,
-  { only, onProgress, ...links }: LookOptions = {},
+  { only, behind = false, onProgress, ...links }: LookOptions = {},
 ): Promise<LookedRows> {
   const { file, clientId, world } = target;
   const wanted =
@@ -438,6 +449,17 @@ export async function lookRows(
       : goingDocuments(rows, wanted, from);
   // Only for what they have themselves: a link to an entry the world hasn't got is written as text.
   const going = [...byType([...goingOf(wholeRows, whole)]).keys()];
+  // Empty now, and not in the log: only what's missing from it says which it is.
+  if (going.some((type) => !there.has(type))) {
+    others = await getLostDocs(file, world.key);
+    for (const docs of [lost, ...Object.values(others.lost)])
+      for (const [key, { pack }] of Object.entries(docs)) {
+        const [type] = split(key);
+        if (there.has(type) || !present.packs.has(pack)) continue;
+        there.add(type);
+        known[type] = packs[type] = pack;
+      }
+  }
   for (const type of going) packs[type] ??= standIn(type);
   let rows: SendRow[] = [];
   let reach = new Map<string, Reach>();
@@ -513,6 +535,30 @@ export async function lookRows(
       }
     }
   }
+  /** Those another entry left there. */
+  const leftBehind: string[] = [];
+  const typesBuilt = new Set([...raw.keys()].map((key) => split(key)[0]));
+  const isBehind = (type: string, id: string): boolean => {
+    const key = docKey(type, id);
+    return (
+      typesBuilt.has(type) &&
+      !every.has(id) &&
+      !logged.has(key) &&
+      isListed(key)
+    );
+  };
+  if (behind)
+    for (const line of Object.values(log?.rows ?? {}))
+      for (const uuid of line.docs) {
+        const [, scope, name, , id] = uuid.split('.');
+        const at = `${scope}.${name}|${id}`;
+        const type = typeOf.get(`${scope}.${name}`);
+        if (!type || every.has(id)) continue;
+        if (line.at > (wentWith.get(at) ?? '')) wentWith.set(at, line.at);
+        if (!isBehind(type, id)) continue;
+        logged.add(docKey(type, id));
+        leftBehind.push(docKey(type, id));
+      }
   const linesOf = new Map<string, SentLine[]>();
   for (const line of Object.values(log?.rows ?? {}))
     for (const uuid of line.docs) {
@@ -540,13 +586,20 @@ export async function lookRows(
 
   const docs: Record<string, EntryDoc> = {};
   const copies: Record<string, SentCopy | null> = {};
+  const counts: Record<string, SentCopy | null> = {};
   const went: Record<string, string> = {};
   const declined = new Set<string>();
   const noCopy = new Set<string>();
   const giveWay = givesWay();
   const all = [...new Set([...raw.keys(), ...logged])];
   let done = 0;
-  let missed = false;
+  /** A compendium couldn't be read at all. */
+  let silent = false;
+  const answers = (pack: string): Promise<boolean> =>
+    readPack(io, clientId, pack, [NO_ID], []).then(
+      () => true,
+      () => false,
+    );
   for (const [type, ofType] of byType(all)) {
     const pack = packs[type];
     let kept: PackCopies;
@@ -556,11 +609,20 @@ export async function lookRows(
       fail(ofType, e);
       continue;
     }
-    for (let from = 0; from < ofType.length; from += SLICE) {
+    // One that went, though nothing could be logged.
+    if (behind)
+      for (const id of Object.keys(kept))
+        if (isBehind(type, id)) {
+          logged.add(docKey(type, id));
+          leftBehind.push(docKey(type, id));
+          ofType.push(docKey(type, id));
+        }
+    const slices: string[][] = [];
+    for (let from = 0; from < ofType.length; from += SLICE)
+      slices.push(ofType.slice(from, from + SLICE));
+    for (let keys = slices.shift(); keys; keys = slices.shift()) {
       onProgress?.(done, all.length);
       await giveWay();
-      const keys = ofType.slice(from, from + SLICE);
-      done += keys.length;
       const versions = keys.map((key) => {
         const id = split(key)[1];
         const copy = kept[id] as SentCopy | undefined;
@@ -571,11 +633,12 @@ export async function lookRows(
             ? copy
             : undefined;
         if (newest?.declined) declined.add(key);
-        const counts = newest?.declined ? undefined : newest;
+        const one = newest?.declined ? undefined : newest;
+        counts[key] = one ?? null;
         return {
           key,
-          sent: counts?.sent,
-          stored: counts?.stored,
+          sent: one?.sent,
+          stored: one?.stored,
           file: raw.get(key),
         };
       });
@@ -594,12 +657,25 @@ export async function lookRows(
             )
           : { has: new Map<string, Obj>(), forms: asked };
       } catch (e) {
-        // Once can be something in the slice; twice, the world doesn't answer.
-        if (missed) throw e;
-        missed = true;
+        if (only) throw e;
+        if (!(await answers(pack))) {
+          // One compendium, or the world itself: two tell.
+          if (silent) throw e;
+          silent = true;
+          fail([keys, ...slices].flat(), e);
+          break;
+        }
+        // It's something in the slice.
+        if (keys.length > 1) {
+          const half = Math.ceil(keys.length / 2);
+          slices.unshift(keys.slice(0, half), keys.slice(half));
+          continue;
+        }
+        done += keys.length;
         fail(keys, e);
         continue;
       }
+      done += keys.length;
       for (const key of keys) {
         const id = split(key)[1];
         const has = read.has.has(id);
@@ -612,9 +688,14 @@ export async function lookRows(
           if (
             theirs !== only?.row &&
             one?.pack === pack &&
-            isLost(one, kept[id])
+            isLost(one, kept[id]) &&
+            one.at > (lost[key]?.at ?? '')
           )
-            lost[key] = { ...one, row: theirs };
+            // Any entry's Undo puts back what a send lost of it.
+            lost[key] = {
+              ...one,
+              ...(theirs === SENDS ? { bySend: true } : { row: theirs }),
+            };
         // One that never went can't have been lost.
         if (lost[key] || declined.has(key) || !(copies[key] || lines.length))
           continue;
@@ -670,6 +751,7 @@ export async function lookRows(
     }
   }
   onProgress?.(done, all.length);
+  for (const key of leftBehind) groups.push({ row: '', keys: [key] });
 
   const byRow = new Map(rows.map((r) => [r.id, r]));
   const problems: LookedRows['problems'] = [];
@@ -778,6 +860,7 @@ export async function lookRows(
     packs,
     there,
     copies,
+    counts,
     went,
     log,
   };
@@ -788,16 +871,6 @@ export const compareEntry = async (
   t: EntryTarget,
   io: ExportIo = apiIo,
 ): Promise<EntryComparison> => (await look(t, io)).comparison;
-
-/** `compareEntry` for many, by row id, without those that can't be compared. */
-export async function compareRows(
-  t: Omit<EntryTarget, 'row'> & { rows: ReadonlySet<string> },
-  io: ExportIo = apiIo,
-): Promise<Map<string, EntryComparison>> {
-  const read = await readApp(t, io);
-  const present = await readPresent(t.clientId, read.log);
-  return (await lookRows(t, { ...read, present }, io)).comparisons;
-}
 
 /**
  * What `compareEntry` listed as an edit to keep in the app (`changeSavedEdits`),

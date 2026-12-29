@@ -14,6 +14,7 @@
   type Entry = { row?: string; name: string };
 
   const both = $derived(outcome.both ?? []);
+  const opens = $derived(both.filter((b) => b.row).length);
   /** Those left for the same reason together. */
   const left = $derived.by(() => {
     const byWhy = new Map<string, Entry[]>();
@@ -42,7 +43,7 @@
     <StatusText as="p" variant="warning">
       {formatNumber(both.length)}
       {plural(both.length, 'entry', 'entries')} changed in the file and in Foundry.
-      Foundry's version was kept.{file
+      Foundry's version was kept.{file && opens
         ? ` Open ${plural(both.length, 'it', 'one')} to pick yours instead.`
         : ''}
     </StatusText>

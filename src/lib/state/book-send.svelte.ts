@@ -7,7 +7,8 @@
  *   `sendTicked` (lib/foundry-send.ts) keeps edits made in Foundry, and writes
  *   nothing while something is there that it can't tell the edits of. Then
  *   `asks` has the question, once for all of them, and `answer` sends again with
- *   the options Send was pressed with. The question is dropped when it may not
+ *   the options Send was pressed with, for what the question was about: when more
+ *   turns up by then, nothing is written and it asks again. It's dropped when it may not
  *   hold any more: other entries are ticked, another world is chosen, or the book
  *   went to a world meanwhile.
  *
@@ -24,10 +25,11 @@ import {
   BRIDGE_FEATURES,
   type BridgeClientInfo,
 } from '#lib/engine/foundry/types.ts';
-import type {
-  ExportOutcome,
-  ExportProgress,
-  SendAsks,
+import {
+  MANUAL_STEPS,
+  type ExportOutcome,
+  type ExportProgress,
+  type SendAsks,
 } from '#lib/foundry-export.ts';
 import type { LostEdits } from '#lib/foundry-keep.ts';
 import { foundry } from '#lib/state/foundry.svelte.ts';
@@ -92,6 +94,13 @@ export class BookSend {
     return this.#question?.asks ?? null;
   }
 
+  /** The same, of the Manual Steps journal, which goes with any of them. */
+  get overwritesSteps(): boolean {
+    const { page } = this;
+    const world = page.world.world(foundry.status.clients);
+    return !!world && !canKeepEdits(world) && page.hasStepsThere;
+  }
+
   /** The ticked entries whose edits in Foundry a send loses, as the chosen world's module can't tell them. */
   get overwrites(): SendRow[] {
     const { page } = this;
@@ -107,6 +116,7 @@ export class BookSend {
   ): Promise<boolean> {
     if (this.working) return false;
     const named = this.overwrites;
+    const namedSteps = this.overwritesSteps;
     this.working = true;
     this.error = '';
     this.outcome = null;
@@ -125,7 +135,7 @@ export class BookSend {
       });
     try {
       let outcome = await send();
-      if (outcome.asks && isNamed(outcome.asks, named))
+      if (outcome.asks && isNamed(outcome.asks, named, namedSteps))
         outcome = await send({ existing: 'replace' });
       if (outcome.asks) {
         this.#asked = { asks: outcome.asks, to, options, about: this.#about };
@@ -150,7 +160,7 @@ export class BookSend {
       ...q.options,
       ...(q.asks.why === 'old-module' && how === 'replace'
         ? { existing: 'replace' }
-        : { withoutCopy: how }),
+        : { withoutCopy: how, asked: q.asks.stamps }),
     });
     if (went && how === 'leave') {
       const n = askedAbout(q.asks).length;
@@ -203,11 +213,19 @@ export const askedAbout = (asks: SendAsks): { name: string }[] => [
   ).values(),
 ];
 
-/** Whether everything it asks about was named by the warning. The book's Spell Lists journal goes with the entries it lists the spells of. */
-function isNamed({ why, documents }: SendAsks, named: SendRow[]): boolean {
+/** Whether everything it asks about was named by the warning. The book's Spell Lists journal goes with the entries it lists the spells of. `steps`: the Manual Steps journal was named. */
+function isNamed(
+  { why, documents }: SendAsks,
+  named: SendRow[],
+  steps: boolean,
+): boolean {
   if (why !== 'old-module') return false;
   const rows = new Set(named.map((r) => r.id));
   return documents.every((d) =>
-    d.row ? rows.has(d.row) : named.some(listsSpells),
+    d.row
+      ? rows.has(d.row)
+      : d.name.startsWith(MANUAL_STEPS)
+        ? steps
+        : named.some(listsSpells),
   );
 }
