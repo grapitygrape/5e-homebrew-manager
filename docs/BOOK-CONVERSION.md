@@ -37,8 +37,8 @@
 >
 > The units are at the top of the nightly queue in the rebuild's
 > RENDERER-PROGRESS.md. The converter below is frozen: it may do less, never more.
-> Magic items are done (2026-12-24): code finds them, the model writes them (see
-> "Magic items" below).
+> Magic items (2026-12-24), and spells, backgrounds and creatures (2026-12-28), are
+> done in Build New Source: code finds them, the model writes them.
 
 This is the first step of the app's creator goal (see the README): a creator's
 own book, as Markdown and optionally its PDF, becomes homebrew JSON. That JSON
@@ -384,9 +384,8 @@ sections, its boxes and its page offset), and keeps every list. Records,
 prompts and lost passages all give printed pages: the prompt labels each PDF
 page with its printed number, and the offset is kept with the converter's
 records (`converted.pageOffset`). Each record is checked against the schema as a model's record is;
-one that fails is taken out and its section asked with the reason. A section
-sorted as spell or background is done when the converter made a record
-of its heading's name. The converter's needs and warnings are shown with the
+one that fails is taken out and its section asked with the reason. The
+converter's needs and warnings are shown with the
 failed list. The `book` and `bookData` it lands are the converter's chapters
 and contents. A section the
 sort calls book text goes to the model only when the converter's book, rendered
@@ -397,11 +396,24 @@ section of that name in the chapter it falls in), so a section the converter
 held only in part doesn't land twice. The copy goes only when the model's
 section has 85% of its words, in any order: a chapter's title page and the
 text after it can share a heading, and the sections under a heading are asked
-on their own. A
-section sorted as creature, with a stat block the converter found, is
-done only when it made a creature for each "Hit Points" line in the section.
-Otherwise the section goes to the model, with a note naming the creatures
-already made, and a reply that repeats one of those is no failure.
+on their own.
+
+The model writes every spell, background and creature
+(`engine/build/asked-records.ts`). The converter only finds them. On 51 of them
+from five test books, graded blind against the text (right / minor / wrong), the
+converter made 5 / 35 / 11 and the model 47 / 4 / 0; the model was worse on none.
+
+- A request says which records its sections hold, by the names the book's text
+  embeds and links them by (`converted.asked`). One that doesn't come back is asked
+  again once.
+- If it never comes back, the converter's own reading lands, with a note on it to check it.
+- A request holds at most 10 creatures, 8 backgrounds or 25 spells (a section with
+  more goes whole), as a reply has a limit too.
+- A stat block's "Actions" under a heading of its own goes with its creature,
+  whatever the sort called it, and so does a creature's lore after it.
+- One found in a section sorted as something else is asked apart, as a magic item is.
+  Only what no section heads (a creature told of in a line of text) stays the
+  converter's.
 
 Every section asked for a record is accounted for when its answer is checked
 (`missingSections`, engine/build/convert-calls.ts), as the book's text holds

@@ -28,6 +28,8 @@ describe('where an entry stands in a world', () => {
   it('was never sent, or was before there was a log', () => {
     expect(inWorld(row, 'v1', undefined, present())).toEqual({ is: 'not-sent' });
     expect(inWorld(row, 'v1', undefined, all)).toEqual({ is: 'unknown-version' });
+    // A first send that Foundry took only part of keeps no line.
+    expect(inWorld(row, 'v1', undefined, present(uuid(PART)))).toEqual({ is: 'unknown-version' });
   });
 
   it('is as it was sent, or changed since', () => {

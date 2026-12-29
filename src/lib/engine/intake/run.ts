@@ -23,6 +23,7 @@ import {
   classScales,
   mayCast,
   conditionContext,
+  creatureContext,
   estimateTokens,
   familyContext,
   materialsIn,
@@ -30,7 +31,9 @@ import {
   recordBundle,
   scaleNames,
   namedConditions,
+  ownCreatures,
   type BuiltPrompt,
+  type OwnCreature,
   type PromptRecord,
 } from './prompt.ts';
 import { sideEntryKeys, type ExportLike, type ExportReading, type RecordDoc } from './reading.ts';
@@ -60,6 +63,8 @@ export interface IntakeContext {
   pools: Map<string, string>;
   /** A feature printed inside another, by its name as an identifier → the one that holds it. */
   poolParts: Map<string, string>;
+  /** The file's creatures, by "name|source" in lower case. */
+  creatures: Map<string, OwnCreature>;
   /** Whether the world's compendia were read. */
   world: boolean;
   exporter: Exporter;
@@ -107,14 +112,14 @@ function foldParts(families: IntakeFamily[], reading: ExportReading): void {
 
 /**
  * Read a brew for an intake run: its families, its export by record, its side
- * data. `compendium`: the items the target world has, the list the exporter
+ * data. `shown`: the brew with its tables in the text (`showTables`). `compendium`: the items the target world has, the list the exporter
  * was given (so its casts are in the reading); plan and check need the same one.
  */
 export function prepareIntake(
   brew: Obj,
-  opts: { resolved?: ResolvedRecords; exporter: Exporter; refs: IntakeReference; dependencies?: unknown[]; compendium?: CompendiumEntry[] },
+  opts: { resolved?: ResolvedRecords; shown?: Obj; exporter: Exporter; refs: IntakeReference; dependencies?: unknown[]; compendium?: CompendiumEntry[] },
 ): IntakeContext {
-  const families = brewFamilies(brew, opts.resolved);
+  const families = brewFamilies(brew, opts.resolved, opts.shown);
   const { exp, reading } = markedExport(brew, families, opts.exporter);
   foldParts(families, reading);
   for (const x of opts.compendium ?? []) if (x.type === 'spell') reading.names.set(x.uuid, x.name);
@@ -162,6 +167,7 @@ export function prepareIntake(
     materials,
     pools,
     poolParts,
+    creatures: ownCreatures(families, reading),
     world: !!opts.compendium?.length,
     exporter: opts.exporter,
   };
@@ -301,7 +307,7 @@ export function promptForCall(
     .map((f) => familyContext(f, ctx.brew, ctx.reading))
     .filter(Boolean);
   const texts = call.records.map((r) => ctx.record.get(r.id)?.text).filter((t): t is Obj => !!t);
-  const context = [...new Set([...contexts, conditionContext(texts, ctx.brew)])].filter(Boolean).join('\n\n');
+  const context = [...new Set([...contexts, conditionContext(texts, ctx.brew), creatureContext(call.records.flatMap((r) => ctx.record.get(r.id) ?? []), ctx.creatures)])].filter(Boolean).join('\n\n');
   const records = call.records.map((r) => promptRecord(ctx, r.id, r.reasons, state?.records[r.id], last?.get(r.id)));
   return buildPrompt(call.kind, context, records, ctx.reading, ctx.refs);
 }
@@ -424,6 +430,7 @@ export function checkCall(
     materials: ctx.materials,
     pools: ctx.pools,
     poolParts: ctx.poolParts,
+    creatures: ctx.creatures,
     world: ctx.world,
     meta: isObj(ctx.brew._meta) ? ctx.brew._meta : undefined,
   });

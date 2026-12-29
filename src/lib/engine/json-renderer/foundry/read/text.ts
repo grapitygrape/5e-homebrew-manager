@@ -16,7 +16,11 @@
  */
 import { LINK_TAGS, splitLinkTag } from '../../core/tag-registry.ts';
 
-/** Every string in an entries tree, in reading order. Table cells and list items included. */
+/**
+ * Every string in an entries tree, in reading order, list items included. Not a
+ * table's cells: each row is a result or a level of its own, so read together
+ * they gave one button that rolls every row's damage.
+ */
 export function strings(node: unknown): string[] {
   const out: string[] = [];
   const walk = (n: unknown): void => {
@@ -24,7 +28,7 @@ export function strings(node: unknown): string[] {
     else if (Array.isArray(n)) n.forEach(walk);
     else if (n && typeof n === 'object') {
       const o = n as Record<string, unknown>;
-      for (const key of ['entries', 'items', 'entry', 'rows', 'colLabels'])
+      for (const key of ['entries', 'items', 'entry'])
         if (key in o) walk(o[key]);
     }
   };

@@ -9,7 +9,7 @@
  * it is part of every call's id, so a new version asks again.
  */
 
-export const TEMPLATE_VERSION = 'intake-24';
+export const TEMPLATE_VERSION = 'intake-25';
 
 export const RULES = `You turn a homebrew creator's rules text into Foundry VTT data for the dnd5e system ({{DND5E_VERSION}}, Foundry {{FOUNDRY_VERSION}}). A converter has already read each record's 5etools fields, and for most kinds some regular phrasing (the KIND guide says what); you get its reading. Your job is only what it missed: actions, saves, damage, healing, uses and conditions that the rules text states in the creator's own words. Aim for the document that plays best in dnd5e for what the text says: what a player would otherwise roll, count or remember by hand, each part on the activity that causes it. Another module's way of doing a similar thing is no guide.
 
@@ -58,7 +58,7 @@ Every activity
                  spellSlot: false }                             // only for spells, see rule 7
   uses: { max: "formula", recovery: [ { period: ENUM recovery, type: "recoverAll" | "loseAll" | "formula", formula: "1" } ] }  // uses of this activity alone; loseAll: they are gone then
   range: { value: "60", units: "ft" | "self" | "touch" | "spec" | "any", special: "" }   // "self" when left out, so a distance needs its "ft"
-  target: { affects: { type: ENUM target, count: "1", choice: false, special: "" }, template: { type: ENUM area, size: "15", width: "5" (a line's, always), count: "1" } }
+  target: { affects: { type: ENUM target, count: "1", choice: false, special: "" }, template: { type: ENUM area, size: "15", width: "5" (a line's, always; a wall's thickness), height: "40" (a cylinder's or a wall's, always), count: "1" } }
   visibility: { level: { min: 5 }, identifier: "" }   // the button is there from this character level on ("starting at 5th level"); with a class's identifier, from this level of that class. For a record that comes earlier than what the button does
   duration: { value: "1", units: "inst" | "round" | "minute" | "hour" | "day" | "perm" | "spec", concentration: true }
   effects: [ { foundryId: "<an effect's foundryId>", onSave: false, level: { min: 3, max: 4 } } ]   // the effects this activity applies; level: only at these levels, the slot's for a spell, else the character's ("8 hours with a slot of 3rd or 4th level": an effect for each duration, each with its levels)
@@ -67,6 +67,7 @@ Every activity
 attack   attack: { ability: ENUM ability | "spellcasting" | "" (the item's own), type: { value: "melee" | "ranged", classification: "weapon" | "spell" | "unarmed" }, bonus: "formula", flat: false, critical: { threshold: 19 } }
                  // a weapon's attack, a feature's, a feat's, a creature's and a spell's add the proficiency bonus by themselves: "@prof" there counts it twice. Only a ring's, a wand's or another wonder's lacks it: "bonus": "@prof"
                  // damage from anything but a weapon adds no ability modifier by itself: "bonus": "@mod" in the part when the text adds it, and also, as the rules have it, for an unarmed strike, claws or a weapon that is only in the text ("your unarmed strikes deal 1d6", quills you throw for 1d12). Not for a spell attack, for dice added to another weapon's hit, for a hit whose whole damage the text gives ("on a hit, the target takes 6d10 lightning damage"), or for a number a creature's text gives
+                 // finesse, or a choice of Strength or Dexterity, for an attack that isn't a weapon document's: "ability": "none" with "bonus": "max(@abilities.str.mod, @abilities.dex.mod)", and the same "bonus" in its damage part in place of "@mod" (a choice the text gives for the damage alone goes in that part alone). Left "" it takes Strength for melee, Dexterity for ranged. On a weapon document it is the property "fin"
          damage: { includeBase: true (the weapon's own damage, the default; false for a hit that deals none of it: a grapple, a trip, a roll that only decides something), critical: { bonus: "formula" } (more damage on a critical hit only), parts: [DAMAGE] }
 save     save: { ability: [ENUM ability, ...], dc: { calculation: "spellcasting" | ENUM ability | "", formula: "13" } }   // calculation "" means formula
          damage: { onSave: "half" | "none" | "full", parts: [DAMAGE] }    // "half" only when the text says half on a success

@@ -306,6 +306,23 @@ export function readingOf(doc: RecordDoc, names: ReadonlyMap<string, string>): O
   return out;
 }
 
+/** The spells a class's or subclass's document puts on the sheet, a line for each level: "level 7: fear, 1 use per long rest without a slot". */
+export function grantedSpells(doc: RecordDoc | undefined, names: ReadonlyMap<string, string>): string[] {
+  const s = doc && isObj(doc.data.system) ? doc.data.system : {};
+  const adv = isObj(s.advancement) ? Object.values(s.advancement).filter(isObj) : [];
+  return adv.flatMap((a) => {
+    const c = isObj(a.configuration) ? a.configuration : {};
+    if (a.type !== 'ItemGrant' || !isObj(c.spell)) return [];
+    const spells = (Array.isArray(c.items) ? c.items : []).filter(isObj).map((x) => {
+      const uuid = String(x.uuid ?? '');
+      return /^@spell\[([^|\]]+)/.exec(uuid)?.[1] ?? names.get(uuid.split('.').pop() ?? '') ?? uuid;
+    });
+    const uses = isObj(c.spell.uses) ? c.spell.uses : {};
+    const per: Record<string, string> = { sr: 'short rest', lr: 'long rest', day: 'day' };
+    return spells.length ? [`level ${String(a.level ?? '?')}: ${spells.join(', ')}${uses.max ? `, ${String(uses.max)} free use${uses.max === '1' ? '' : 's'} per ${per[String(uses.per)] ?? String(uses.per)}` : ''}`] : [];
+  });
+}
+
 function advancementLine(a: Obj, names: ReadonlyMap<string, string>): string {
   const c = isObj(a.configuration) ? a.configuration : {};
   const items = [...(Array.isArray(c.items) ? c.items : []), ...(Array.isArray(c.pool) ? c.pool : [])];

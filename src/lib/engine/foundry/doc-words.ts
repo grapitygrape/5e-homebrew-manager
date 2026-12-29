@@ -201,7 +201,8 @@ function targeting(t: Obj): string {
   const over = yesNo(
     t.override,
     "in place of the item's",
-    'unless the item sets its own',
+    // Not "where the item has none": a spell's wins even when it's empty.
+    "doesn't replace the item's",
   );
   return joined([own, over]);
 }
@@ -357,7 +358,7 @@ function armorClass(f: Obj): string {
   if (plain && calcs.includes('unarmored') && !formulas.length)
     return 'From its armor and Dexterity';
   const ways = [
-    natural ? `natural armor ${flat}` : '',
+    natural ? joined(['natural armor', flat], ' ') : '',
     ...methods,
     ...formulas,
   ].filter(Boolean);
@@ -604,7 +605,10 @@ function choices(c: Obj): string {
   const held = c.choices;
   const picks = Array.isArray(held)
     ? objs(held).map((p) => {
-        const pool = joined(list(p.pool).map(traitKey));
+        // "All armor" is what a grant gives; a pick is any one of them.
+        const pool = joined(
+          list(p.pool).map((k) => traitKey(k).replace(/^All /, 'any ')),
+        );
         return `choose ${str(p.count)} of ${pool || 'any'}`;
       })
     : Object.entries(obj(held)).map(([level, at]) => {
@@ -663,17 +667,26 @@ const PER: Record<string, string> = {
   day: 'day',
 };
 
-/** A class table's column: its kind, and a value from each level on. */
+/**
+ * A class table's column: its kind, and a value from each level on. A change
+ * of kind leaves the old one's fields behind, so only the kind's own are read.
+ */
 function scale(c: Obj): string {
-  const units = str(obj(c.distance).units);
+  const type = str(c.type);
+  const of = (kind: string) => !type || type === kind;
+  const units = of('distance') ? str(obj(c.distance).units) : '';
   const each = Object.entries(obj(c.scale)).map(([level, at]) => {
     const { value, number, faces, per } = obj(at);
-    const dice = given(faces) ? `${str(number)}d${str(faces)}` : '';
-    const each = given(per) ? ` per ${PER[str(per)] ?? str(per)}` : '';
-    const plain = units ? feet(value, units) : str(value);
-    return `level ${level}: ${dice || plain + each}`;
+    const dice =
+      of('dice') && given(faces) ? `${str(number)}d${str(faces)}` : '';
+    const often =
+      of('usage') && given(per) ? ` per ${PER[str(per)] ?? str(per)}` : '';
+    const plain =
+      type === 'dice' ? '' : units ? feet(value, units) : str(value);
+    const said = dice || plain + often;
+    return said && `level ${level}: ${said}`;
   });
-  const kind = COLUMN[str(c.type)] ?? str(c.type);
+  const kind = COLUMN[type] ?? type;
   const said = upper(joined(each));
   if (!kind) return said;
   return said ? `${said} (${kind})` : upper(kind);

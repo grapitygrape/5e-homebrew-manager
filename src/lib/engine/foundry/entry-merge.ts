@@ -20,13 +20,13 @@
 import { isObj, type Obj } from '../../util.ts';
 import {
   compareDoc,
+  samePlaces,
   takeUnits,
   type Added,
   type Difference,
-  type PartPath,
   type Versions,
 } from './doc-merge.ts';
-import { partKey, partsIn, STEP_KINDS } from './doc-parts.ts';
+import { partKey, STEP_KINDS } from './doc-parts.ts';
 
 /** One document of an entry; `versions` as `packRead` gives them. */
 export interface EntryDoc {
@@ -68,26 +68,14 @@ function followParts(doc: Obj, moved: Moved): Obj {
 
 /**
  * The parts whose id is another in `after`, which has the same ones in the same
- * order: by `pathOf` in `before`, that id.
+ * order: by the document's id and the path in `before`, that id.
  */
-function movedIn(before: Obj, after: Obj): [string, string][] {
-  const walk = (a: Obj, b: Obj, at: string): [string, string][] => {
-    const theirs = partsIn(b);
-    return partsIn(a).flatMap((p, i) => {
-      const path = `${at}|${partKey(p)}`;
-      const own: [string, string][] =
-        p.id === theirs[i].id ? [] : [[path, theirs[i].id]];
-      return p.kind === 'items'
-        ? [...own, ...walk(p.data, theirs[i].data, path)]
-        : own;
-    });
-  };
-  return walk(before, after, String(before._id));
-}
-
-/** A part as `movedIn` names it. */
-export const pathOf = (docId: unknown, part: PartPath): string =>
-  [String(docId), ...part.map(partKey)].join('|');
+const movedIn = (before: Obj, after: Obj): [string, string][] =>
+  samePlaces(before, after).flatMap(([was, now]) => {
+    const { id } = now.at(-1)!;
+    const path = [String(before._id), ...was.map(partKey)].join('|');
+    return was.at(-1)!.id === id ? [] : [[path, id]];
+  });
 
 /** A part paired by what it links to can move once that has: rarely twice. */
 const PASSES = 4;
@@ -102,10 +90,11 @@ export function compareDocs(docs: Readonly<Record<string, EntryDoc>>): {
   let moved: Moved = new Map();
   for (let pass = 1; ; pass++) {
     const compared = Object.entries(docs).map(([key, d]) => {
-      const { file } = d.versions;
+      const { file, plain } = d.versions;
       const versions = {
         ...d.versions,
         file: file && followParts(file, moved),
+        ...(plain && { plain: followParts(plain, moved) }),
       };
       return { key, was: file, ...compareDoc(key, d.name, versions) };
     });

@@ -595,7 +595,7 @@ Subclasses are validated against `5etools-utils/schema/brew/class/class.json` (s
 
 ## Schema References
 
-- **Inline statblock entries:** Use `{"type": "statblock", "tag": "subclass", ...}` inside an `entries` array to embed a subclass statblock (requires `name`, `shortName`, `source`, `className`, `classSource`).
+- **Inline statblock entries:** Use `{"type": "statblock", "tag": "subclass", ...}` inside an `entries` array to embed a subclass statblock (requires `name`, `shortName`, `source`, `className`, `classSource`). `"tag": "subclassFluff"` takes the same fields and embeds the subclass's fluff instead.
 - **Subclass schema:** `5etools-utils/schema/brew/class/class.json` (subclass $def)
 - **Additional spells:** `5etools-utils/schema/brew/util-additionalspells.json`
 - **Copy/inheritance:** `5etools-utils/schema/brew/util-copy.json`

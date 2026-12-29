@@ -14,9 +14,8 @@
  *   the same name is new beside it. One a GM deleted and made again is theirs,
  *   and the one that was sent is removed in Foundry. On gear, one that wasn't
  *   sent may be its compendium's; when the file has it by the same id, type and
- *   name, Foundry's is picked. One a saved edit put in the file
- *   (saved-edits.ts) has the id Foundry gave it, so it's the same part from
- *   then on.
+ *   name, Foundry's is picked. One a saved edit put in the file is a GM's in
+ *   the world it was saved from (`Versions.here`), and new in any other.
  *   Nothing is picked to be removed while it holds a GM's part or edit, however
  *   deep. With nothing read back from the last send, what was sent stands in
  *   for what was stored.
@@ -33,9 +32,10 @@ import {
   keepApart,
   partKey,
   partsIn,
+  savedParts,
   type DocPart,
   type PartKind,
-  type SavedPart,
+  type PartMark,
 } from './doc-parts.ts';
 import { isProse, partNames, shownPart, unitOf, valueAt } from './doc-units.ts';
 import {
@@ -67,8 +67,14 @@ export interface Versions {
   stored: Obj | null;
   file: Obj | null;
   foundry: Obj | null;
-  /** The parts of `file` that saved edits are of; `part`: with its own ids. */
-  saved?: ({ part: PartPath } & SavedPart)[];
+  /** `file` without the edits saved from Foundry (saved-edits.ts), when some are on it. */
+  plain?: Obj;
+  /** The id of some of the parts of `file` in this world's Foundry, which an edit was saved from. */
+  here?: { part: PartPath; id: string }[];
+  /** What those that edits put in were when they were last sent somewhere, by id. */
+  from?: ReadonlyMap<string, PartMark>;
+  /** Foundry's ids here that saved edits know a part by. No other part gets one, also once that part is gone. */
+  spent?: string[];
 }
 
 /** Outermost first; [] for a document itself. */
@@ -162,7 +168,7 @@ function takePath(into: Obj, from: Obj, path: string): void {
  * A part in each version; undefined: isn't there. `went`: in the last send,
  * also on gear, where `sent` is what was stored.
  */
-type At = { [K in keyof Versions | 'went']?: Obj };
+type At = { [K in 'sent' | 'stored' | 'file' | 'foundry' | 'went']?: Obj };
 /** Foundry's first: a part goes by the name it has there. */
 const VERSIONS = ['foundry', 'file', 'sent', 'stored', 'went'] as const;
 
@@ -261,15 +267,23 @@ export function compareDoc(
   const stored = sent && (v.stored ?? sent);
   const known = sent !== undefined;
   let file = v.file;
-  const saved = new Map<Obj, SavedPart>();
-  for (const { part, ...known } of v.saved ?? []) {
-    const data = file && partAt(file, part);
-    if (data) saved.set(data, known);
-  }
+  // One that's gone from this world was made anew there, or will be.
+  const there = partIds([sent, stored, foundry]);
+  const here = (v.here ?? []).filter((h) => there.has(h.id));
+  const saved =
+    file && v.plain
+      ? savedParts(file, v.plain, here, v.from ?? new Map())
+      : undefined;
   if (file && sent) {
     const held = [stored, foundry].filter((d) => !!d);
-    file = keepApart(alignTo(file, sent, saved), sent, held, saved);
-  } else if (file && foundry) file = alignTo(file, foundry, saved);
+    file = keepApart(
+      alignTo(file, sent, saved, v.spent),
+      sent,
+      held,
+      saved,
+      v.spent,
+    );
+  } else if (file && foundry) file = alignTo(file, foundry, saved, v.spent);
 
   const ids = partIds([sent, stored, file, foundry]);
   const found: { difference: Difference; full: string }[] = [];
@@ -485,6 +499,22 @@ const partWith = (doc: Obj | undefined, at: PartPath[number]) =>
 export const partAt = (doc: Obj, part: PartPath): Obj | undefined =>
   part.reduce<Obj | undefined>(partWith, doc);
 
+/** The path of each part in two documents that have the same ones in the same order. */
+export function samePlaces(a: Obj, b: Obj): [PartPath, PartPath][] {
+  const theirs = partsIn(b);
+  return partsIn(a).flatMap((p, i): [PartPath, PartPath][] => {
+    const [mine, other] = [p, theirs[i]].map(({ kind, id }) => ({ kind, id }));
+    const inner = p.kind === 'items' ? samePlaces(p.data, theirs[i].data) : [];
+    return [
+      [[mine], [other]],
+      ...inner.map(([x, y]): [PartPath, PartPath] => [
+        [mine, ...x],
+        [other, ...y],
+      ]),
+    ];
+  });
+}
+
 /**
  * A part of `into` made `data`, added, or with undefined removed. `none`: what
  * these parts are kept in when `into` has none yet.
@@ -526,7 +556,7 @@ const takePart = (into: Obj, from: Obj, part: PartPath[number]): void =>
 export function takeUnits(
   into: Obj,
   from: Obj,
-  differences: Difference[],
+  differences: { part: PartPath; paths: string[] }[],
 ): Obj {
   const out = structuredClone(into);
   for (const { part, paths } of differences) {

@@ -166,9 +166,11 @@ export async function readIntakeContext(file: string, io: IntakeIo = apiIntakeIo
   const exporter = (b: Obj) =>
     exportForFoundry(b, { source: brewSource(b), rules: brewRules(b), packs: {}, world: { everySpell: true } }, { siteFiles, folders: false }) as unknown as ExportLike;
   // With the tables its text shows by name in the text: the model has only what it's given.
-  const lib = resolveFile(showTables(brew, { siteFiles }), { siteFiles });
+  const shown = showTables(brew, { siteFiles });
+  const lib = resolveFile(shown, { siteFiles });
   return prepareIntake(brew, {
     resolved: (prop) => lib.records(prop) as Obj[],
+    shown,
     exporter,
     refs: intakeReference(),
   });

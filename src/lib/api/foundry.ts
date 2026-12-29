@@ -417,7 +417,7 @@ export const getFoundryBridgeFeatures = async (
 /** Refuse what an older bridge can't do, or would do only part of. */
 async function needsFeature(clientId: string, feature: string): Promise<void> {
   if (!(await getFoundryBridgeFeatures(clientId)).includes(feature))
-    throw new Error("This world's bridge module is older than 1.20.0. Deploy the bridge, then reload the world.");
+    throw new Error('The module in this world is too old. Update it from Settings, then reload the world.');
 }
 
 /** Every document in the world with one of these names, and what each one is (module 1.20.0). */

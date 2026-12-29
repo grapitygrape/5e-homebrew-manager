@@ -51,17 +51,29 @@ import {
   type WorldLosses,
 } from '#lib/engine/foundry/entry-undo.ts';
 import {
+  idsSpent,
   isAbout,
-  nextEdit,
-  type SavedEdit,
-} from '#lib/engine/foundry/saved-edits.ts';
-import type { SentLine, WorldLog, WorldRef } from '#lib/engine/foundry/send-log.ts';
+  partsHere,
+  type InWorld,
+} from '#lib/engine/foundry/apply-edits.ts';
+import { editOf } from '#lib/engine/foundry/make-edit.ts';
+import type { SavedEdit } from '#lib/engine/foundry/saved-edits.ts';
+import {
+  inModule,
+  type SentLine,
+  type WorldLog,
+  type WorldRef,
+} from '#lib/engine/foundry/send-log.ts';
 import {
   docKey,
   goingDocuments,
   type SendRow,
 } from '#lib/engine/foundry/send-rows.ts';
-import type { PackCopies, SentCopy } from '#lib/engine/foundry/sent-copies.ts';
+import {
+  idsSince,
+  type PackCopies,
+  type SentCopy,
+} from '#lib/engine/foundry/sent-copies.ts';
 import { emptyOverlay } from '#lib/engine/intake/overlay.ts';
 import { textHash, valueHash } from '#lib/engine/intake/state.ts';
 import {
@@ -102,6 +114,8 @@ export interface EntryComparison {
   /** For `editFrom`, by `docKey`: the file's documents as the exporter made them, and as they were compared. */
   unedited: Record<string, Obj>;
   aligned: Record<string, Obj | null>;
+  /** The send that gave each document's parts the ids they have in Foundry, by `docKey` (`idsSince`). */
+  since: Record<string, string>;
 }
 
 /** An entry as `compareEntry` finds it, with what an update of it needs. */
@@ -280,7 +294,7 @@ export async function look(target: EntryTarget, io: ExportIo): Promise<Looked> {
     );
   const log = sendLog.worlds[world.key];
   const line = log?.rows[row];
-  if (line?.docs.some((d) => !d.startsWith('Compendium.world.')))
+  if (line && inModule(line))
     throw new Error(
       "This entry was last sent to a module, and only the world's own compendiums can be updated. Send it to the world first.",
     );
@@ -349,6 +363,8 @@ export async function look(target: EntryTarget, io: ExportIo): Promise<Looked> {
   const docs: Record<string, EntryDoc> = {};
   const copies: Record<string, SentCopy | null> = {};
   const went: Record<string, string> = {};
+  const since: Record<string, string> = {};
+  const edited = new Set(built.on.map((o) => o.edit.doc));
   const declined = new Set<string>();
   let noCopy = false;
   for (const [type, keys] of byType([...new Set([...raw.keys(), ...logged])])) {
@@ -359,6 +375,7 @@ export async function look(target: EntryTarget, io: ExportIo): Promise<Looked> {
       copies[key] = copy ?? null;
       // Older than its line: a send that stopped before it was saved.
       const newest = copy && copy.at >= (line?.at ?? '') ? copy : undefined;
+      since[key] = newest ? idsSince(newest) : (line?.at ?? '');
       if (newest?.declined) declined.add(key);
       const counts = newest?.declined ? undefined : newest;
       return {
@@ -366,10 +383,11 @@ export async function look(target: EntryTarget, io: ExportIo): Promise<Looked> {
         sent: counts?.sent,
         stored: counts?.stored,
         file: raw.get(key),
+        plain: edited.has(key) ? built.unedited.get(key) : undefined,
       };
     });
     const asked = versions.flatMap((v) =>
-      [v.sent, v.stored, v.file].filter((d) => d !== undefined),
+      [v.sent, v.stored, v.file, v.plain].filter((d) => d !== undefined),
     );
     const read = there.has(type)
       ? await readPack(
@@ -411,12 +429,15 @@ export async function look(target: EntryTarget, io: ExportIo): Promise<Looked> {
       // A lost one is compared as it was, so links into it read as they did; nothing of it is listed.
       const foundry =
         read.has.get(split(v.key)[1]) ?? (lost[v.key]?.doc as Obj | undefined);
-      const [sent, stored, formed] = [
+      const [sent, stored, formed, plain] = [
         form(v.sent),
         form(v.stored),
         form(v.file),
+        form(v.plain),
       ];
       const now = v.file ? fileForm(formed, v.file, foundry) : null;
+      const here = { key: world.key, since: since[v.key] };
+      const its = edits.filter((e) => e.doc === v.key);
       const name = String((v.file ?? foundry ?? v.sent)?.name ?? '');
       if (now && foundry && !sent && !lost[v.key]) noCopy = true;
       // With no copy the line still says it was sent: gone from one side, it was taken away there.
@@ -432,13 +453,25 @@ export async function look(target: EntryTarget, io: ExportIo): Promise<Looked> {
           stored,
           file: now,
           foundry: foundry ?? null,
-          ...(built.saved[v.key] && { saved: built.saved[v.key] }),
+          ...(v.plain && {
+            plain: fileForm(plain, v.plain, foundry),
+            ...partsHere(
+              built.on.filter((o) => o.edit.doc === v.key),
+              here,
+            ),
+          }),
+          ...(its.length && { spent: idsSpent(its, here) }),
         },
       };
     }
   }
   const { differences: all, added, files } = compareDocs(docs);
   const aside = built.aside.filter((e) => docs[e.doc]);
+  const inWorld = (key: string): InWorld => ({
+    world: { key: world.key, since: since[key] },
+    built: built.unedited.get(key) ?? {},
+    versions: docs[key].versions,
+  });
   const differences = all
     .filter((d) => !lost[d.doc])
     // Still new, and still not wanted.
@@ -448,7 +481,7 @@ export async function look(target: EntryTarget, io: ExportIo): Promise<Looked> {
         : unsure.has(d.doc)
           ? { ...d, pick: null }
           : d.under === 'file' &&
-              aside.some((e) => isAbout(e, d, docs[d.doc].versions.foundry))
+              aside.some((e) => isAbout(e, d, inWorld(e.doc)))
             ? { ...d, under: 'both' as const, pick: 'foundry' as const }
             : d,
     );
@@ -482,6 +515,7 @@ export async function look(target: EntryTarget, io: ExportIo): Promise<Looked> {
       docs: versions,
       unedited: Object.fromEntries(built.unedited),
       aligned: files,
+      since,
     },
     undo,
     lost,
@@ -511,12 +545,14 @@ export function editFrom(
   c: EntryComparison,
   d: Difference | Added,
 ): SavedEdit | { no: string } {
-  const { file: form, foundry } = c.docs[d.doc];
-  const got = nextEdit(
+  const got = editOf(
     d,
-    c.unedited[d.doc] ?? {},
-    foundry ?? {},
-    { form: form ?? {}, aligned: c.aligned[d.doc] ?? {} },
+    {
+      world: { key: c.target.world.key, since: c.since[d.doc] },
+      built: c.unedited[d.doc] ?? {},
+      versions: c.docs[d.doc],
+      aligned: c.aligned[d.doc] ?? {},
+    },
     c.edits,
   );
   return 'no' in got ? got : { ...got, row: c.target.row };

@@ -85,7 +85,7 @@ describe('the saved Foundry version', () => {
     await apiBuildIo.saveSnapshot!('Ada; Glimmer Guide.json');
     const { _id } = (JSON.parse(written().find((f) => f.name === 'item.json')!.text) as { documents: Obj[] }).documents[0];
     const edit = (was: number) => ({
-      id: 'e', at: '', doc: `item|${String(_id)}`, part: [], heading: 'Glimmer Rod', what: 'Price', value: '650 gp', marks: [[]],
+      id: 'e', at: '', doc: `item|${String(_id)}`, part: [], worlds: {}, heading: 'Glimmer Rod', what: 'Price', value: '650 gp', marks: [[]],
       changes: [{ path: 'system.price.value', was, now: 650 }],
     });
     const priceWith = async (was: number) => {

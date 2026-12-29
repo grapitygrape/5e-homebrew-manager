@@ -1,10 +1,11 @@
 <!--
   LookDecisions - what the creator can decide about one translation: Looks
   right, Ask again (with a note) and text only, of those `can` names. Make one
-  for each entry (`{#key}`), so a note stays with its own.
+  for each entry (`{#key}`), so a note stays with its own. Cancel goes away when
+  it's pressed, so focus goes back to Ask again.
 -->
 <script lang="ts">
-  import type { Snippet } from 'svelte';
+  import { tick, type Snippet } from 'svelte';
   import type { StagedDecision } from '#lib/engine/intake/index.ts';
   import Button from '#lib/ui/Button.svelte';
   import TextInput from '#lib/ui/TextInput.svelte';
@@ -36,6 +37,13 @@
 
   let asking = $state(false);
   let note = $state('');
+  let row = $state<HTMLElement>();
+
+  async function cancel() {
+    asking = false;
+    await tick();
+    row?.querySelector<HTMLElement>('[data-action="ask-again"]')?.focus();
+  }
 
   function ask() {
     const said = note.trim();
@@ -70,13 +78,13 @@
       >
         Ask again
       </Button>
-      <Button variant="text" {size} onclick={() => (asking = false)}>
+      <Button variant="text" {size} onclick={() => void cancel()}>
         Cancel
       </Button>
     </div>
   </form>
 {:else}
-  <div class="look-decisions">
+  <div class="look-decisions" bind:this={row}>
     {#if can.includes('accept')}
       <Button
         variant="primary"

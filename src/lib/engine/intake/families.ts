@@ -205,6 +205,25 @@ function resolvedOf(resolved: ResolvedRecords | undefined, prop: string, rec: Ob
 export const sourceOf = (rec: Obj): string =>
   str(rec.source) || (isObj(rec.inherits) ? str(rec.inherits.source) : '');
 
+/**
+ * A part of the file as the prompt shows it: with the tables its text shows by
+ * name in the text (`showTables`, which keeps everything else in its place).
+ */
+type Shown = (rec: Obj) => Obj;
+
+function shownIn(brew: Obj, shown: Obj): Shown {
+  const by = new Map<Obj, Obj>();
+  for (const prop of ['race', 'background', 'classFeature', 'subclassFeature'])
+    list(brew, prop).forEach((r, i) => by.set(r, list(shown, prop)[i] ?? r));
+  return (rec) => by.get(rec) ?? rec;
+}
+
+/** A trait or feature with a table shown in it: other rows are an edit to it, too. */
+function makePart(key: IntakeRecordKey, raw: Obj, shown: Obj): IntakeRecord {
+  const r = makeRecord(key, raw, shown);
+  return shown === raw ? r : { ...r, hash: valueHash([r.hash, recordHash(shown)]) };
+}
+
 /** One record per family, for the kinds the planner batches. */
 function single(
   brew: Obj,
@@ -231,7 +250,7 @@ function single(
   return out;
 }
 
-function classFamilies(brew: Obj): IntakeFamily[] {
+function classFamilies(brew: Obj, shown: Shown): IntakeFamily[] {
   const out: IntakeFamily[] = [];
   const features = list(brew, 'classFeature');
   for (const cls of list(brew, 'class')) {
@@ -243,7 +262,7 @@ function classFamilies(brew: Obj): IntakeFamily[] {
     for (const f of features) {
       if (lower(f.className) !== lower(name) || lower(f.classSource) !== lower(source)) continue;
       records.push(
-        makeRecord(
+        makePart(
           {
             prop: 'classFeature',
             name: str(f.name),
@@ -253,7 +272,7 @@ function classFamilies(brew: Obj): IntakeFamily[] {
             level: Number(f.level),
           },
           f,
-          f,
+          shown(f),
         ),
       );
     }
@@ -299,7 +318,7 @@ function classFamilies(brew: Obj): IntakeFamily[] {
       )
         continue;
       records.push(
-        makeRecord(
+        makePart(
           {
             prop: 'subclassFeature',
             name: str(f.name),
@@ -311,7 +330,7 @@ function classFamilies(brew: Obj): IntakeFamily[] {
             level: Number(f.level),
           },
           f,
-          f,
+          shown(f),
         ),
       );
     }
@@ -328,7 +347,7 @@ function classFamilies(brew: Obj): IntakeFamily[] {
 }
 
 /** A species' named trait entries, and its lineages (`_versions`). */
-function speciesFamilies(brew: Obj): IntakeFamily[] {
+function speciesFamilies(brew: Obj, shownOf: Shown): IntakeFamily[] {
   const out: IntakeFamily[] = [];
   for (const race of list(brew, 'race')) {
     const name = str(race.name);
@@ -340,23 +359,29 @@ function speciesFamilies(brew: Obj): IntakeFamily[] {
       raceName: name,
       raceSource: source,
     });
+    const full = shownOf(race);
+    const entriesOf = (r: Obj): unknown[] => (Array.isArray(r.entries) ? r.entries : []);
+    const versionsOf = (r: Obj): unknown[] => (Array.isArray(r._versions) ? r._versions : []);
+    // Told by the text as shown: a table there by its name is no trait.
+    const isTrait = (e: unknown): e is Obj => isObj(e) && typeof e.name === 'string' && !!e.name;
     const shown: Obj = {
-      ...race,
-      entries: (Array.isArray(race.entries) ? race.entries : []).map((e) =>
-        isObj(e) && e.name ? `(trait: ${str(e.name)}, below)` : e,
-      ),
+      ...full,
+      entries: entriesOf(full).map((e) => (isTrait(e) ? `(trait: ${str(e.name)}, below)` : e)),
     };
     const records: IntakeRecord[] = [
       makeRecord({ prop: 'race', name, source }, race, shown, { parent: true }),
     ];
-    for (const e of Array.isArray(race.entries) ? race.entries : [])
-      if (isObj(e) && typeof e.name === 'string' && e.name)
-        records.push(makeRecord(trait(e.name), e, e));
-    for (const v of Array.isArray(race._versions) ? race._versions : []) {
+    entriesOf(race).forEach((e, i) => {
+      const text = entriesOf(full)[i];
+      if (isObj(e) && isTrait(text)) records.push(makePart(trait(str(e.name)), e, text));
+    });
+    for (const [i, v] of versionsOf(race).entries()) {
       if (!isObj(v) || typeof v.name !== 'string') continue;
       // "Elf; Drow Lineage" → the lineage document is named "Drow".
       const lineage = v.name.split('; ')[1]?.replace(/\s+Lineage$/i, '') ?? v.name;
-      records.push(makeRecord(trait(lineage), v, { name: lineage, ...promptText(v) }));
+      const text = versionsOf(full)[i] as Obj;
+      const r = makePart(trait(lineage), v, text);
+      records.push({ ...r, text: { name: lineage, ...promptText(text) } });
     }
     out.push({
       id: `species:${lower(name)}|${lower(source)}`,
@@ -371,7 +396,7 @@ function speciesFamilies(brew: Obj): IntakeFamily[] {
 }
 
 /** A background, and its "Feature: …" entry as the exporter writes it. */
-function backgroundFamilies(brew: Obj): IntakeFamily[] {
+function backgroundFamilies(brew: Obj, shown: Shown): IntakeFamily[] {
   const out: IntakeFamily[] = [];
   for (const bg of list(brew, 'background')) {
     const name = str(bg.name);
@@ -379,14 +404,15 @@ function backgroundFamilies(brew: Obj): IntakeFamily[] {
     // The background's own record goes along with its feature (gate.ts);
     // its text holds the feature's, so on its own it would always look bare.
     const records: IntakeRecord[] = [
-      makeRecord({ prop: 'background', name, source }, bg, bg, { parent: true }),
+      makeRecord({ prop: 'background', name, source }, bg, shown(bg), { parent: true }),
     ];
-    const walk = (v: unknown): void => {
-      if (Array.isArray(v)) return v.forEach(walk);
-      if (!isObj(v)) return;
+    /** `full`: the same place with its tables shown. */
+    const walk = (v: unknown, full: unknown): void => {
+      if (Array.isArray(v)) return v.forEach((x, i) => walk(x, (full as unknown[])[i]));
+      if (!isObj(v) || !isObj(full)) return;
       if (typeof v.name === 'string' && /^Feature:/i.test(v.name)) {
         records.push(
-          makeRecord(
+          makePart(
             {
               // The exporter names the feature without "Feature: ".
               prop: 'backgroundFeature',
@@ -396,14 +422,14 @@ function backgroundFamilies(brew: Obj): IntakeFamily[] {
               backgroundSource: source,
             },
             v,
-            v,
+            full,
           ),
         );
         return;
       }
-      walk(v.entries);
+      walk(v.entries, full.entries);
     };
-    walk(bg.entries);
+    walk(bg.entries, shown(bg).entries);
     out.push({
       id: `background:${lower(name)}|${lower(source)}`,
       kind: 'background',
@@ -468,14 +494,16 @@ function summaryOf(mon: Obj): Obj {
 /**
  * Every family in a brew. `resolved` gives the records with `_copy`
  * applied (`resolveFile(brew, files).records`); without it, records are
- * shown as written.
+ * shown as written. `shown`: the brew with the tables its text shows by name
+ * in the text (`showTables`), for the records `resolved` doesn't give.
  */
-export function brewFamilies(brew: Obj, resolved?: ResolvedRecords): IntakeFamily[] {
+export function brewFamilies(brew: Obj, resolved?: ResolvedRecords, shown: Obj = brew): IntakeFamily[] {
+  const of = shownIn(brew, shown);
   return [
-    ...speciesFamilies(brew),
-    ...classFamilies(brew),
+    ...speciesFamilies(brew, of),
+    ...classFamilies(brew, of),
     ...single(brew, ['feat'], 'feat', 'feat', resolved),
-    ...backgroundFamilies(brew),
+    ...backgroundFamilies(brew, of),
     ...single(brew, ['optionalfeature'], 'feat', 'optional feature', resolved),
     ...single(brew, ['spell'], 'spell', 'spell', resolved),
     ...single(brew, ['item', 'baseitem', 'magicvariant'], 'item', 'item', resolved),

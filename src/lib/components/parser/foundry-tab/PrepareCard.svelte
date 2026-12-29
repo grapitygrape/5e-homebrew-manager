@@ -2,7 +2,7 @@
   PrepareCard - the Foundry tab's Prepare: who reads the entry and the button,
   then each part of it with where it stands and what a player gets. One that
   needs a look is decided here, and with no agent the requests are answered
-  here, as on the Send to Foundry page.
+  here, as on the Send to Foundry page. Where focus goes after a press: press.ts.
 -->
 <script lang="ts">
   import ConfirmRow from '#lib/components/foundry-send/ConfirmRow.svelte';
@@ -13,6 +13,7 @@
   import type { Prepared } from '#lib/state/send-page.svelte.ts';
   import Button from '#lib/ui/Button.svelte';
   import { formatNumber, plural } from '#lib/util.ts';
+  import { press } from './press.ts';
   import RunNote from './RunNote.svelte';
 
   let { tab }: { tab: FoundryTab } = $props();
@@ -56,10 +57,26 @@
   );
 
   let sure = $state(false);
+  let root = $state<HTMLElement>();
+
+  const run = (again = false) =>
+    void press(
+      () => root,
+      () => tab.prepare(again),
+    );
+  /** Decide, then on to the next one that needs a look. */
+  const decide = (fn: () => Promise<void>) =>
+    void press(() => root, fn, '.prepare-look button:enabled');
 </script>
 
 {#if page && row}
-  <div class="prepare-card">
+  <div
+    class="prepare-card"
+    role="group"
+    aria-label="Prepare for Foundry"
+    tabindex="-1"
+    bind:this={root}
+  >
     {#if !answered}
       <p>
         {page.byHand
@@ -67,7 +84,7 @@
           : 'Your AI app reads it, builds what Foundry needs, then checks it against the text.'}
       </p>
     {:else}
-      <ul class="prepare-parts">
+      <ul class="foundry-tab-list">
         {#each parts as part (part.id)}
           <li>
             <div class="prepare-part-head">
@@ -90,9 +107,9 @@
                   size="small"
                   textOnly="Text only"
                   disabled={tab.blocked}
-                  onaccept={() => void tab.looksRight(part.id)}
-                  onask={(note) => void tab.askAgain(part.id, note)}
-                  ontextonly={() => void tab.asTextOnly(part.id)}
+                  onaccept={() => decide(() => tab.looksRight(part.id))}
+                  onask={(note) => decide(() => tab.askAgain(part.id, note))}
+                  ontextonly={() => decide(() => tab.asTextOnly(part.id))}
                 />
               </div>
             {/if}
@@ -103,19 +120,24 @@
 
     <RunNote {tab} />
     {#if tab.runState === 'sending'}
-      <p role="status">This entry is being sent to Foundry.</p>
+      <p role="status">
+        Foundry is being changed. Prepare is off until that's done.
+      </p>
     {/if}
 
     {#if calls.length}
       <WaitingCalls
         {page}
         {calls}
+        noun={tab.asked[0]}
+        nouns={tab.asked[1]}
+        start="Prepare"
         disabled={tab.blocked}
         onsave={(call, reply) => void tab.paste(call, reply)}
       />
     {/if}
 
-    {#if !asked}
+    {#if !asked || page.promptMissing}
       {#if todo.length}
         <div>
           <Button
@@ -123,7 +145,7 @@
             size="small"
             data-action="prepare"
             disabled={tab.blocked}
-            onclick={() => void tab.prepare()}
+            onclick={() => run()}
           >
             {label}
           </Button>
@@ -142,7 +164,7 @@
           action="prepare-again"
           yesAction="confirm-prepare-again"
           disabled={tab.blocked}
-          onyes={() => void tab.prepare(true)}
+          onyes={() => run(true)}
         />
       {/if}
     {/if}
@@ -164,24 +186,6 @@
   }
 
   /* ── Prepare Card - Parts ─────────────────────────────────────────────── */
-  .prepare-parts {
-    margin: 0;
-    padding: 0;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    list-style: none;
-
-    & li {
-      padding-block: var(--space-2);
-      padding-inline: var(--space-3);
-      overflow-wrap: anywhere;
-    }
-
-    & li + li {
-      border-block-start: 1px solid var(--border);
-    }
-  }
-
   .prepare-part-head {
     display: flex;
     align-items: baseline;

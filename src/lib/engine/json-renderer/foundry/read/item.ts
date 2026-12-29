@@ -316,8 +316,12 @@ function bundleOf(rec: Entity): number {
   return n != null && n > 1 ? n : 1;
 }
 
+/** By its flag, else by the item it is one of (`baseItem: "arrow|PHB"`). */
 const ammoKind = (rec: Entity): string =>
-  AMMO_FLAGS.find(([flag]) => rec[flag])?.[1] ?? '';
+  AMMO_FLAGS.find(([flag]) => rec[flag])?.[1] ??
+  String(rec.baseItem ?? '')
+    .split('|')[0]
+    .toLowerCase();
 
 function readWeapon(rec: Entity, typeCode: string): WeaponReading {
   const props = (Array.isArray(rec.property) ? rec.property : []).map((p) =>

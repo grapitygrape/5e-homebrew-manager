@@ -80,7 +80,8 @@ import {
 import { emptySendLog, inWorld, lastWorld, type InWorld, type Present, type SendLog, type SentLine, type WorldLog, type WorldRef } from '#lib/engine/foundry/send-log.ts';
 import { withMoved } from '#lib/engine/foundry/world-merge.ts';
 import { leftOutOf } from '#lib/engine/foundry/left-out.ts';
-import { applyEdits, type SavedEdit } from '#lib/engine/foundry/saved-edits.ts';
+import { applyEdits } from '#lib/engine/foundry/apply-edits.ts';
+import type { SavedEdit } from '#lib/engine/foundry/saved-edits.ts';
 import { isEditOf, SEND_GROUPS, versionHash, type SendGroup, type SendRow } from '#lib/engine/foundry/send-rows.ts';
 import type { BridgeClientInfo, WantedCopy } from '#lib/engine/foundry/types.ts';
 import type { ExportOutcome } from '#lib/foundry-export.ts';
@@ -152,16 +153,18 @@ const STANDS = ['look', 'changed', 'new', 'text-only', 'ready', 'none'] as const
 export type Prepared = (typeof STANDS)[number];
 
 /** What a run is on, in words. */
-export function runText(page: Pick<SendPage, 'phase' | 'stopping' | 'secondRead' | 'asking'>): string {
+export function runText(page: Pick<SendPage, 'phase' | 'stopping' | 'secondRead' | 'asking' | 'waiting'>): string {
   if (page.stopping) return 'Stopping…';
   if (page.phase === 'reading-file') return 'Reading the file…';
   if (page.phase === 'checking')
     return page.secondRead
-      ? `Checking each result against the book, ${page.secondRead.done} of ${page.secondRead.total}`
-      : 'Checking each result against the book';
+      ? `Checking each result against its text, ${page.secondRead.done} of ${page.secondRead.total}`
+      : 'Checking each result against its text';
   if (page.phase === 'saving') return 'Saving…';
   const asking = [...new Set(Object.values(page.asking))];
-  return asking.length ? `Translating ${asking.join(', ')} and others` : 'Translating…';
+  // `asking` has the first entry of each request.
+  const others = page.waiting.flatMap((c) => c.records).length > asking.length;
+  return asking.length ? `Preparing ${asking.join(', ')}${others ? ' and others' : ''}` : 'Preparing…';
 }
 
 /** Held up for longer than this, typing would stutter. */
@@ -261,6 +264,8 @@ export class SendPage {
   readonly fixes: SourceFixes;
   pasteError = $state<Record<string, string>>({});
   note = $state('');
+  /** A request couldn't be copied, as its file is gone: a run writes it again. */
+  promptMissing = $state(false);
 
   #ctx: Promise<IntakeContext> | null = null;
   #texts = $state.raw<Map<string, Obj>>(new Map());
@@ -528,6 +533,11 @@ export class SendPage {
     await this.#io.changeEdits(this.file, change);
     this.edits = await this.#io.edits(this.file);
     if (this.#ctx) this.#look(await this.#ctx);
+  }
+
+  /** Some of it goes with what was prepared, for its text now or an earlier one. */
+  hasPrepared(row: Pick<SendRow, 'records'>): boolean {
+    return row.records.some((id) => !!this.files?.overlay.records[id]);
   }
 
   /** Each comparison with a world builds the book a few times, and one of those would hold the editor up. */
@@ -874,6 +884,9 @@ export class SendPage {
     this.#stop = false;
     this.halted = false;
     this.problem = '';
+    // Said of a request as it was; the run may write it again.
+    this.note = '';
+    this.promptMissing = false;
     this.phase = 'saving';
     try {
       await fn();
@@ -900,25 +913,27 @@ export class SendPage {
 
   // ---- answering by hand ----
 
-  async #prompt(call: string): Promise<string> {
+  /** `start`: the button that writes the requests, as the view it's asked from calls it. */
+  async #prompt(call: string, start = this.#only ? 'Prepare' : 'Start'): Promise<string> {
     const meta = this.files?.calls.find((c) => c.id === call);
     const text = await getIntakeCallPrompt(this.file, call);
-    if (!meta || text == null) throw new Error("This request's file is missing. Press Start again.");
+    this.promptMissing = !meta || text == null;
+    if (!meta || text == null) throw new Error(`This request's file is missing. Press ${start} again.`);
     return pastePrompt(meta, promptFromCallFile(text));
   }
 
-  async copyPrompt(call: string): Promise<void> {
+  async copyPrompt(call: string, start?: string): Promise<void> {
     try {
-      await copyText(await this.#prompt(call));
+      await copyText(await this.#prompt(call, start));
       this.note = 'Copied. Paste it into a chat, then paste the whole answer here.';
     } catch (e) {
       this.note = errorText(e);
     }
   }
 
-  async sendPrompt(call: string, provider: SendProvider): Promise<void> {
+  async sendPrompt(call: string, provider: SendProvider, start?: string): Promise<void> {
     try {
-      const prompt = await this.#prompt(call);
+      const prompt = await this.#prompt(call, start);
       const target = sendTarget(provider, prompt);
       if (!target.prefilled) await copyText(prompt);
       await openExternalTarget(target.url);

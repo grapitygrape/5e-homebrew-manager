@@ -32,6 +32,7 @@ import { activity, type ActivityType } from '../json-renderer/foundry/dnd5e/acti
 import { LINK_TAGS, splitLinkTag } from '../json-renderer/core/tag-registry.ts';
 import { expandPaths } from '../json-renderer/foundry/dnd5e/side-data.ts';
 import { sideEntryKeys, taggedSpell, type RecordDoc } from './reading.ts';
+import type { OwnCreature } from './prompt.ts';
 import { recordKeyId, valueHash, type IntakeRecordKey } from './state.ts';
 import { NATIVE_FIELDS } from './templates.ts';
 
@@ -117,6 +118,8 @@ export interface CheckOptions {
   pools?: ReadonlyMap<string, string>;
   /** Features printed inside another, by identifier → the one that holds their uses. */
   poolParts?: ReadonlyMap<string, string>;
+  /** The file's creatures, by "name|source" in lower case. */
+  creatures?: ReadonlyMap<string, OwnCreature>;
   /** Whether `materials` has the world's: one that isn't there is then an error, else a warning. */
   world?: boolean;
 }
@@ -202,6 +205,7 @@ function statblockTag(tag: string, first: string): string | null {
     case 'actSaveSuccessOrFail': return 'Failure or Success:';
     case 'actTrigger': return 'Trigger:';
     case 'actResponse': return first.includes('d') ? 'Response\u2014' : 'Response:';
+    case 'hitYourSpellAttack': return first || 'your spell attack modifier';
     case 'm': return 'Miss: ';
     case 'hom': return 'Hit or Miss: ';
     case 'atk': return attackLabel(first, false);
@@ -259,6 +263,9 @@ export const rollsAsShown = (s: string): string =>
 /** Links by the name they point to: `{@creature ghoul|MM|the dead}` → "ghoul". */
 export const linksByName = (s: string): string =>
   s.replace(/\{@(?!dice|damage|dc|hit|h\b)\w+\s+([^{}|]+)\|[^{}]*\}/g, (_m, name: string) => name.trim());
+
+/** An attack's tag by its letters: `{@atk ms,rs}` → "ms,rs". */
+export const attackAsWritten = (s: string): string => s.replace(/\{@atkr? ([^{}|]+)[^{}]*\}/g, '$1');
 
 /** Text compared loosely: tags shown, lower case, punctuation, "DC" and a leading "+" dropped. */
 export function loose(s: string): string {
@@ -548,7 +555,7 @@ class Checker {
       .replace(/(?:\d+|(?<![\d)]\s*))d\d+(?:(?:rr|ro|r|xo|x|kh|kl|k|dh|dl|d|min|max)(?:[<>=]{0,2}\d+)?)*/g, '1')
       // A die count worked out in brackets, as dnd5e's own packs write it:
       // "(@item.level)d6", "(1 + @abilities.wis.mod)d8".
-      .replace(/\)d\d+/g, ')')
+      .replace(/\)d\d+(?:(?:rr|ro|r|xo|x|kh|kl|k|dh|dl|d|min|max)(?:[<>=]{0,2}\d+)?)*/g, ')')
       // A die size in brackets, which Foundry's dice grammar takes too: "1d(6 + 2)".
       .replace(/(\d|\))d\(/g, '$1*(')
       // And keeps the highest of them: "3d(6 + 2)kh2".
@@ -594,6 +601,49 @@ class Checker {
       if (isObj(p.custom) && p.custom.enabled) this.formula(`${w} formula`, p.custom.formula);
       if (isObj(p.scaling)) this.enumIs(`${w} scaling`, p.scaling.mode, ['whole', 'half']);
     }
+  }
+}
+
+/** Whether a leftOut says something about it. */
+const explainedIn = (leftOut: Obj[]) => (re: RegExp) => leftOut.some((x) => re.test(`${String(x.quote)} ${String(x.reason)}`));
+
+/** A summon's creatures of the file itself: they have to be there, and to get
+ * the Armor Class and hit points their documents lack. */
+function checkPlaced(c: Checker, aw: string, input: ReplyInput, full: Obj, wrote: boolean, own: ReadonlyMap<string, OwnCreature>, leftOut: Obj[]) {
+  const sources = new Set([...own.keys()].map((k) => k.slice(k.lastIndexOf('|') + 1)));
+  const mine = `${input.key.name}|${input.key.source}`.toLowerCase();
+  const placed = new Set<OwnCreature>();
+  for (const p of Array.isArray(full.profiles) ? full.profiles.filter(isObj) : []) {
+    const [, name, source] = /^@creature\[([^|\]]+)\|([^\]]*)\]$/.exec(String(p.uuid ?? '')) ?? [];
+    if (!name || !sources.has(source.trim().toLowerCase())) continue;
+    let it = own.get(`${name.trim()}|${source.trim()}`.toLowerCase());
+    if (!it && wrote) {
+      // The one creature whose own record says this spell summons it.
+      const said = [...own.values()].filter((x) => x.spell === mine);
+      if (said.length === 1) {
+        it = said[0];
+        p.uuid = it.tag;
+        c.warnings.push(`${aw}: the file has no creature "${name}"; ${it.tag} says this summons it`);
+      } else {
+        const words = name.toLowerCase().split(' ');
+        const like = [...own.values()].filter((x) => x.name.toLowerCase().split(' ').some((w) => w.length > 2 && words.includes(w)));
+        c.errors.push(`${aw}: the file has no creature "${name}", so this places nothing. ${like.length ? `It has ${like.slice(0, 6).map((x) => x.tag).join(', ')}` : 'When it gives no stat block for it, leave the summon out and say so in leftOut'}`);
+      }
+    }
+    if (it) placed.add(it);
+  }
+  const bonuses = isObj(full.bonuses) ? full.bonuses : {};
+  const explained = explainedIn(leftOut);
+  lacking(c, aw, placed, bonuses, explained);
+}
+
+/** Says what the creatures' documents lack that no bonus of the summon makes up for. */
+function lacking(c: Checker, aw: string, placed: Iterable<OwnCreature>, bonuses: Obj, explained: (re: RegExp) => boolean) {
+  for (const it of placed) {
+    if (it.ac && !bonuses.ac && !explained(/armou?r class|\bac\b/i))
+      c.errors.push(`${aw}: the document of ${it.tag} has Armor Class ${it.acNow}, and its stat block says "${it.ac}": write the difference in "bonuses": {"ac": "formula"}, or say in leftOut why it can't be`);
+    if (it.hp && !bonuses.hp && !explained(/hit points?|\bhp\b/i))
+      c.errors.push(`${aw}: the document of ${it.tag} has ${it.hpNow} hit points, and its stat block says "${it.hp}": write the difference in "bonuses": {"hp": "formula"}, or say in leftOut why it can't be`);
   }
 }
 
@@ -748,7 +798,7 @@ export function checkReply(
     const plain = strings(input.quoteText).map(untag).join(' ');
     const text = loose(plain);
     // A tag can be quoted as its roll or link, or as what a reader sees of it.
-    const readings = [text, ...[rollsAsShown, linksByName].map((as) => loose(strings(input.quoteText).map(as).join(' ')))];
+    const readings = [text, ...[rollsAsShown, linksByName, attackAsWritten].map((as) => loose(strings(input.quoteText).map(as).join(' ')))];
     /** Whether the text gives any DC, a number or in words. */
     const hasDc = /\bDCs?(?![a-z])|\bdifficulty class\b/i.test(plain);
     const scales = new Set(input.scales);
@@ -834,6 +884,11 @@ export function checkReply(
       result.verdict = c.errors.length ? 'invalid' : verdict === 'change' || sideData === 'remove' ? 'change' : 'keep';
       return result;
     };
+    // A spell whose creature's own record names it, and a reply that writes no summon: the converter's gives no bonuses.
+    if (opts.creatures && input.key.prop === 'spell' && !input.hasSideData && !activitiesIn.some((x) => x.type === 'summon' || isObj(x.bonuses) || Array.isArray(x.profiles))) {
+      const mine = `${input.key.name}|${input.key.source}`.toLowerCase();
+      lacking(c, `${where}: no summon`, [...opts.creatures.values()].filter((x) => x.spell === mine), {}, explainedIn(leftOut));
+    }
     if (verdict !== 'change') return finish();
 
     // Scales first: activities may use them.
@@ -1022,6 +1077,8 @@ export function checkReply(
       }
       if (isObj(rest.target) && isObj(target.template) && target.template.type === 'line' && !target.template.width)
         c.errors.push(`${aw}: a line needs its "width" beside its size (template: {"type": "line", "size": "60", "width": "5"}); 5 when the text gives none`);
+      if (isObj(rest.target) && isObj(target.template) && ['cylinder', 'wall'].includes(String(target.template.type)) && target.template.height == null)
+        c.errors.push(`${aw}: a ${String(target.template.type)} needs its "height" beside its size (template: {"type": "${String(target.template.type)}", "size": "20", "height": "40"}); "" when the text gives none`);
       // dnd5e has no other place for the distance, and reads the activity's range unless it overrides.
       if (isObj(full.teleport)) {
         const { range, ...tp } = full.teleport;
@@ -1176,6 +1233,7 @@ export function checkReply(
         // With no profile at all the exporter takes the creatures the record names; an empty one places nothing.
         const wanting = Array.isArray(rest.profiles) ? rest.profiles.filter((p) => isObj(p) && !p.uuid && !p.cr) : [];
         if (wanting.length) c.errors.push(`${aw}: a creature to summon with neither "uuid" ("@creature[Name|Source]") nor "cr" places nothing: name the creature the text means`);
+        if (opts.creatures?.size) checkPlaced(c, aw, input, full, Array.isArray(rest.profiles), opts.creatures, leftOut);
         for (const [k, v] of Object.entries(isObj(full.bonuses) ? full.bonuses : {})) c.formula(`${aw} bonus ${k}`, v);
         c.formula(`${aw} temporary hit points`, full.tempHP);
       }
@@ -1384,6 +1442,26 @@ export function checkReply(
       for (const k of ['transfer', 'disabled']) if (full[k] !== true) delete full[k];
       if (own) changedEffects.set(String(own._id), full);
       effects.push(full);
+    }
+
+    // Effects by slot level: two whose levels overlap both apply, and their totals add up (+1 and +2 is +3).
+    for (const a of activities) {
+      const byLevel = (Array.isArray(a.effects) ? a.effects : []).filter(isObj).flatMap((x) => {
+        const effect = effects.find((f) => fullId(f.foundryId) === fullId(x.foundryId));
+        const level = isObj(x.level) ? x.level : {};
+        const adds = (effect && Array.isArray(effect.changes) ? effect.changes : []).filter((ch): ch is Obj => isObj(ch) && ch.mode === 'add' && /^[+-]?\d+$/.test(String(ch.value)));
+        return effect && adds.length ? [{ effect, adds, leveled: isObj(x.level), min: Number(level.min) || 0, max: Number(level.max) || Infinity }] : [];
+      });
+      // The first pair says it for all of them.
+      pairs: for (const [i, x] of byLevel.entries())
+        for (const y of byLevel.slice(i + 1)) {
+          const from = Math.max(x.min, y.min);
+          if (!(x.leveled || y.leveled) || from > Math.min(x.max, y.max)) continue;
+          const key = x.adds.find((p) => y.adds.some((q) => p.key === q.key && Number(p.value) !== Number(q.value)))?.key;
+          if (!key) continue;
+          c.errors.push(`${where}: "${String(x.effect.name)}" and "${String(y.effect.name)}" both apply at level ${from}, and their ${String(key)} adds up. When each holds the whole bonus, end every lower one's "level" with a "max", so that one applies at each level`);
+          break pairs;
+        }
     }
 
     // dnd5e refuses a button that spends uses its item doesn't have.

@@ -4,12 +4,11 @@
   (DifferenceTable), Update, and Undo of the last one. Above the list it says
   what the last update or undo came to, and what an update lost.
   What is compared, picked and written is lib/state/entry-update.svelte.ts.
-
-  A pressed button can go away, or turn off while it works. So after each press
-  focus goes to what it came to, unless it has moved on by then.
+  With no world open it says what the last one came to, whichever it was.
+  Where focus goes after a press: press.ts.
 -->
 <script lang="ts">
-  import { tick, untrack } from 'svelte';
+  import { untrack } from 'svelte';
   import OldModuleNote from '#lib/components/foundry-send/OldModuleNote.svelte';
   import SendProblems from '#lib/components/foundry-send/SendProblems.svelte';
   import SendProgress from '#lib/components/foundry-send/SendProgress.svelte';
@@ -24,6 +23,7 @@
   import StatusText from '#lib/ui/StatusText.svelte';
   import { formatNumber, plural } from '#lib/util.ts';
   import DifferenceTable from './DifferenceTable.svelte';
+  import { press as pressIn } from './press.ts';
   import RunNote from './RunNote.svelte';
 
   let {
@@ -39,6 +39,7 @@
     { id: 'pick', label: 'Pick one' },
     { id: 'both', label: 'Changed in both' },
     { id: 'file', label: 'Changed in this file' },
+    { id: 'left', label: 'Left out before' },
     { id: 'foundry', label: 'Edited in Foundry' },
   ];
 
@@ -131,22 +132,13 @@
   });
 
   let root = $state<HTMLElement>();
-  /** Do what was pressed, then focus what it came to: `focus`, or the card. */
-  async function press(
-    fn: () => unknown,
-    focus = '[data-outcome]',
-  ): Promise<void> {
-    await fn();
-    await tick();
-    const now = document.activeElement;
-    if (!root || (now && now !== document.body && !root.contains(now))) return;
-    (root.querySelector<HTMLElement>(focus) ?? root).focus();
-  }
+  const press = (fn: () => unknown, focus?: string) =>
+    pressIn(() => root, fn, focus);
 </script>
 
 {#snippet undoControl()}
   {#if updating.asksUndo}
-    <div class="update-notice">
+    <div class="foundry-tab-notice">
       <p>
         Foundry changed since that update, or the entry was sent again. Undoing
         it puts back what was there before the update, over any edits made
@@ -195,6 +187,19 @@
   {/if}
 {/snippet}
 
+{#snippet goToSend()}
+  <div>
+    <Button
+      variant="primary"
+      size="small"
+      data-action="go-to-send"
+      onclick={() => onopen('send')}
+    >
+      Go to Send
+    </Button>
+  </div>
+{/snippet}
+
 {#snippet checked()}
   <p class="update-checked">
     <span class="update-muted">
@@ -212,7 +217,7 @@
   </p>
 {/snippet}
 
-{#if page && row && world}
+{#if page && row}
   <div
     class="update-card"
     role="group"
@@ -246,9 +251,9 @@
         {:else if result.outcome}
           <p>
             {isPartial
-              ? `Not all of it was updated in ${world.world}.`
+              ? `Not all of it was updated in ${result.world}.`
               : result.picked
-                ? `Updated in ${world.world}.`
+                ? `Updated in ${result.world}.`
                 : "Nothing was sent: Foundry's versions are kept."}{result.outcome.packs.some(
               (p) => p.reload,
             )
@@ -264,8 +269,16 @@
       </div>
     {/if}
 
-    {#if updating.tooOld}
+    {#if !world}
+      <p>{tab.noWorld}.</p>
+    {:else if updating.tooOld}
       <OldModuleNote />
+    {:else if updating.inModule}
+      <p>
+        It was last sent to a module, and only what's in the world's own
+        compendiums can be updated. Send it to the world first.
+      </p>
+      {@render goToSend()}
     {:else if updating.problem}
       <StatusText as="p" variant="error" role="status">
         Couldn't compare it with {world.world}: {updating.problem}
@@ -291,16 +304,7 @@
         It's gone from Foundry: {world.world} has none of it any more. Send puts it
         back.
       </p>
-      <div>
-        <Button
-          variant="primary"
-          size="small"
-          data-action="go-to-send"
-          onclick={() => onopen('send')}
-        >
-          Go to Send
-        </Button>
-      </div>
+      {@render goToSend()}
       {@render checked()}
     {:else if updating.needsPreparing}
       <p>
@@ -339,8 +343,15 @@
         {/if}
       </div>
     {:else}
+      {#if comparison && tab.isUnprepared}
+        <p class="update-muted">
+          {page.prepared(row) === 'look'
+            ? 'It needs a look, so for now'
+            : "It isn't prepared, so"} this is about its text and fields only.
+        </p>
+      {/if}
       {#if updating.moved}
-        <p class="update-notice" role="status" tabindex="-1" data-outcome>
+        <p class="foundry-tab-notice" role="status" tabindex="-1" data-outcome>
           {updating.moved === 'foundry' ? 'Foundry' : 'The file'} changed since this
           list was made, so nothing was updated. This is the new list. Your picks
           are kept where both versions are still the same.
@@ -348,7 +359,7 @@
       {/if}
 
       {#if ownLost.length}
-        <div class="update-notice">
+        <div class="foundry-tab-notice">
           <p>
             An update of {row.name} took {names(ownLost)} out of Foundry without meaning
             to. Nobody removed {plural(ownLost.length, 'it', 'them')} there.
@@ -364,7 +375,7 @@
         </div>
       {/if}
       {#each lostElsewhere as { id, entry, docs } (id)}
-        <p class="update-notice">
+        <p class="foundry-tab-notice">
           An update of {entry ?? "an entry that isn't in this file any more"} took
           {names(docs)} out of Foundry without meaning to. Nobody removed {plural(
             docs.length,
@@ -378,7 +389,7 @@
         </p>
       {/each}
       {#if unsure.length}
-        <div class="update-notice">
+        <div class="foundry-tab-notice">
           <p>
             {names(unsure)}
             {plural(unsure.length, "isn't", "aren't")} in Foundry. Someone removed
@@ -386,7 +397,7 @@
             took {plural(unsure.length, 'it', 'them')} out without meaning to. This
             app can't tell, as it can't read what that update kept:
           </p>
-          <ul class="update-files">
+          <ul>
             {#each unsureFiles as file (file)}<li>{file}</li>{/each}
           </ul>
           <p>
@@ -400,18 +411,18 @@
       {/if}
 
       {#if comparison}
-        {#if !updating.hasWork && !lost.length}
+        {#if updating.isCurrent && !updating.hasWork && !lost.length}
           <StatusText as="p" variant="ok">
             Foundry has the latest version{has('foundry')
               ? ', with the edits made there'
-              : ''}.
+              : ''}{has('left') ? ', without what was left out' : ''}.
           </StatusText>
         {/if}
         {#each sections as { id, label, differences } (id)}
           <section class="update-section">
             <h3>{label}</h3>
             {#if id === 'pick' && comparison.noCopy}
-              <p class="update-notice">
+              <p class="foundry-tab-notice">
                 This was sent before the app kept copies, so it can't tell who
                 changed what. Pick a version of each. Next time it will know.
               </p>
@@ -503,25 +514,10 @@
     color: var(--text-muted);
   }
 
-  /* ── Update Card - Notices ────────────────────────────────────────────── */
+  /* ── Update Card - Result ─────────────────────────────────────────────── */
   .update-result {
     display: grid;
     gap: var(--space-2);
-  }
-
-  .update-notice {
-    display: grid;
-    gap: var(--space-2);
-    padding-block: var(--space-2);
-    padding-inline: var(--hm-space-2-5);
-    border-inline-start: 0.1875rem solid var(--warn);
-    border-radius: var(--radius-sm);
-    background: var(--bg-hover);
-  }
-
-  .update-files {
-    margin: 0;
-    padding-inline-start: var(--space-4);
   }
 
   /* ── Update Card - Sections ───────────────────────────────────────────── */
@@ -559,12 +555,5 @@
     inset-block-end: calc(-1 * var(--hm-space-1-5));
     padding-block: var(--space-2);
     background: var(--bg-panel);
-  }
-
-  /* ── Update Card - States ─────────────────────────────────────────────── */
-  .update-card:focus-visible,
-  .update-card [data-outcome]:where(div, p):focus-visible {
-    outline: var(--hm-space-0-5) solid var(--gold);
-    outline-offset: var(--hm-space-0-5);
   }
 </style>

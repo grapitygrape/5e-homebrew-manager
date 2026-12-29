@@ -9,11 +9,19 @@
   let {
     page,
     calls,
+    noun = 'entry',
+    nouns = 'entries',
+    start = 'Start',
     disabled = false,
     onsave,
   }: {
     page: SendPage;
     calls: IntakeCallMeta[];
+    /** What a request asks about, one and several. */
+    noun?: string;
+    nouns?: string;
+    /** The button that writes the requests, for when one is missing. */
+    start?: string;
     /** No answer can be taken now, though the page isn't busy. */
     disabled?: boolean;
     onsave: (call: string, reply: string) => void;
@@ -25,12 +33,12 @@
   {#each calls as call (call.id)}
     <WaitingCall
       {call}
-      noun="entry"
-      nouns="entries"
+      {noun}
+      {nouns}
       error={page.pasteError[call.id]}
       disabled={disabled || page.busy}
-      oncopy={() => page.copyPrompt(call.id)}
-      onsend={(provider) => page.sendPrompt(call.id, provider)}
+      oncopy={() => page.copyPrompt(call.id, start)}
+      onsend={(provider) => page.sendPrompt(call.id, provider, start)}
       onsave={(reply) => onsave(call.id, reply)}
     />
   {/each}

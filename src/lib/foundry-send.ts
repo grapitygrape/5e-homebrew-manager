@@ -47,7 +47,8 @@ import {
 import type { Present, SentLine, WorldLog, WorldRef } from '#lib/engine/foundry/send-log.ts';
 import { wentAt, type SentCopy } from '#lib/engine/foundry/sent-copies.ts';
 import { stampOf } from '#lib/engine/foundry/entry-undo.ts';
-import { applyEdits, type SavedEdit } from '#lib/engine/foundry/saved-edits.ts';
+import { applyEdits } from '#lib/engine/foundry/apply-edits.ts';
+import type { SavedEdit } from '#lib/engine/foundry/saved-edits.ts';
 import { docKey, goingDocuments, missingLinks, reachOf, sendRows, versionHash, type Reach, type SendRow } from '#lib/engine/foundry/send-rows.ts';
 import { BRIDGE_FEATURES, type BridgeClientInfo, type WantedCopy } from '#lib/engine/foundry/types.ts';
 import { brewFamilies } from '#lib/engine/intake/families.ts';
@@ -420,6 +421,7 @@ export async function sendTicked(req: TickedSend, io: ExportIo = apiIo): Promise
           {
             at,
             ...(isSame(id, now) && { written: merged.went[id] }),
+            whole: merged.since[id],
             sent: merged.sent[id],
             stored: merged.stored(id, now),
             ...(merged.declined.includes(id) && { declined: true }),
