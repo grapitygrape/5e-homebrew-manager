@@ -236,7 +236,7 @@ describe("a world's two addresses", () => {
           };
           await expect(
             send(names, { ...more, ...(more.clear && { asked: stamps }) }),
-          ).rejects.toThrow('so nothing was sent. Send again.');
+          ).rejects.toThrow('so nothing was written to Foundry. Try again.');
           expect(contents()).toBe(before);
           expect(heldIn(HERE)).toEqual(['Bloom']);
           const out = await send(['Bloom'], { world: HERE });
@@ -257,7 +257,7 @@ describe("a world's two addresses", () => {
       await fakeApi.getSendLog('f', HERE);
       return read(file);
     };
-    await expect(send(['Bloom', 'Spark'])).rejects.toThrow('Send again.');
+    await expect(send(['Bloom', 'Spark'])).rejects.toThrow('Try again.');
     w.io.read = read;
     const out = await send(['Bloom', 'Spark'], { world: HERE });
     expect(out.asks).toBeUndefined();

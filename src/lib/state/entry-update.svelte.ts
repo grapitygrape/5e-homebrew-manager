@@ -42,12 +42,6 @@
  *   the same two values. None changes from a press on Update until the answer
  *   (`isLocked`), so what is shown is what is written.
  *
- * WHAT WAS LOST
- *   With each comparison that names lost documents, the Undos that may have them
- *   are read too, before the comparison counts (`isCurrent`). `backOf` says of
- *   each whether one can put it back. What isn't read yet, or can't be, is
- *   never a no: a Replace gives up the app's only copy.
- *
  * SAVING IN THE APP
  *   A value picked as Foundry's, or a part added there, can be ticked to be
  *   saved in the app (`savings`), so every later build has it. One that uses
@@ -217,17 +211,12 @@ interface UndoRead {
   problem: string;
 }
 
-/** Whether an Undo can put back one that's lost. 'unread': that couldn't be read. */
-export type Back = 'yes' | 'no' | 'reading' | 'unread';
-
 /** What the last comparison of an entry with a world came to. */
 interface Kept {
   /** `Question.id` it was asked by. */
   id: string;
   /** From an earlier one when this one failed; null for none. */
   comparison: EntryComparison | null;
-  /** The Undos that may have what it names as lost, by row id; null until they're read. */
-  undos: Record<string, UndoRead> | null;
   /** What the creator picked, by the difference's id. */
   picks: Record<string, Pick>;
   /** What the creator ticked to save in the app, by the id of the difference or added part. */
@@ -510,7 +499,6 @@ export class EntryUpdate {
     if (q.id === this.#question?.id || failedAgain) {
       const apart = again && comparison ? this.#apart(comparison, present) : [];
       this.#keep(q.target, q.id, comparison, { problem, present, apart });
-      await this.#readBack(q.row, q.world);
     }
     await this.#note(q);
   }
@@ -574,7 +562,6 @@ export class EntryUpdate {
         apart,
         tries,
       });
-      await this.#readBack(q.row, q.world);
     }
   }
 
@@ -590,7 +577,7 @@ export class EntryUpdate {
       tries = 0,
       apart = [],
     }: Partial<
-      Omit<Kept, 'id' | 'comparison' | 'undos' | 'picks' | 'ticks' | 'at'>
+      Omit<Kept, 'id' | 'comparison' | 'picks' | 'ticks' | 'at'>
     >,
   ): void {
     const before = this.#kept[target];
@@ -616,7 +603,6 @@ export class EntryUpdate {
       [target]: {
         id,
         comparison: comparison ?? before?.comparison ?? null,
-        undos: comparison ? null : (before?.undos ?? null),
         picks,
         ticks,
         problem,
@@ -1020,7 +1006,6 @@ export class EntryUpdate {
           moved: changed.foundry === shown.foundry ? 'file' : 'foundry',
           did,
         });
-        void this.#readBack(row, world);
       };
       if (ticked.size) {
         const now = await compareEntry(this.#entry(row, world));
@@ -1131,16 +1116,9 @@ export class EntryUpdate {
       : '';
   }
 
-  async #undoFor(
-    row: SendRow,
-    world: BridgeClientInfo,
-    deep = false,
-  ): Promise<UndoRead> {
+  async #undoFor(row: SendRow, world: BridgeClientInfo): Promise<UndoRead> {
     try {
-      const step = await undoOf(this.#entry(row, world), undefined, {
-        deep,
-      });
-      return { step, problem: '' };
+      return { step: await undoOf(this.#entry(row, world)), problem: '' };
     } catch (e) {
       return { step: null, problem: errorText(e) };
     }
@@ -1157,30 +1135,6 @@ export class EntryUpdate {
       this.#undos = { ...this.#undos, [targetOf(row!, world!)]: undo };
   }
 
-  /** Read the Undos that may have what the entry's comparison names as lost. */
-  async #readBack(row: SendRow, world: BridgeClientInfo): Promise<void> {
-    const target = targetOf(row, world);
-    const page = this.#tab.page!;
-    const { comparison: of } = this.#kept[target] ?? {};
-    if (!of?.lost.length) return;
-    const { written } = page;
-    const ids = new Set(of.lost.map((l) => l.row ?? row.id));
-    const undos = Object.fromEntries(
-      await Promise.all(
-        page.rows
-          .filter((r) => ids.has(r.id))
-          .map(
-            async (r) => [r.id, await this.#undoFor(r, world, true)] as const,
-          ),
-      ),
-    );
-    const last = this.#kept[target];
-    if (last?.comparison !== of) return;
-    this.#kept = { ...this.#kept, [target]: { ...last, undos } };
-    if (undos[row.id] && written === page.written)
-      this.#undos = { ...this.#undos, [target]: undos[row.id] };
-  }
-
   /** The time of the update Undo would undo; '' for none. */
   get undoable(): string {
     return this.#undos[this.#target]?.step?.at ?? '';
@@ -1189,53 +1143,6 @@ export class EntryUpdate {
   /** What Undo puts back first is what a send took out since the last update. */
   get undoesSend(): boolean {
     return !!this.#undos[this.#target]?.step?.bySend;
-  }
-
-  /** The Undo that may have one that's lost, once it's read. */
-  #undoWith({ row }: LostOne): UndoRead | undefined {
-    return this.#last?.undos?.[row ?? this.#tab.row!.id];
-  }
-
-  /** The Undo with one that's lost would stop, as a compendium it writes to was deleted: that one's, or another's. */
-  isStuck(l: LostOne): boolean {
-    const step = this.#undoWith(l)?.step;
-    // What a send took out goes back by itself, and the rest after it.
-    const isNext = !!step?.bySend && !l.bySend;
-    return !!l.noPack || !!(isNext ? step.nextStuck : step?.stuck);
-  }
-
-  /** Whether an Undo can still put back one that's lost. */
-  backOf(l: LostOne): Back {
-    const isListed = !l.row || this.#tab.page!.rows.some((r) => r.id === l.row);
-    if (!isListed || this.isStuck(l)) return 'no';
-    const undo = this.#undoWith(l);
-    if (!undo) return 'reading';
-    if (undo.problem) return 'unread';
-    return undo.step ? 'yes' : 'no';
-  }
-
-  /**
-   * The same once the entry was replaced: only what an update's undo has can come
-   * back then. 'again': replacing it makes the compendium that Undo needs again.
-   * 'unlisted': the entry of that update left the file. null: no undo has it.
-   */
-  backAfterReplace(l: LostOne): Back | 'again' | 'unlisted' | null {
-    const page = this.#tab.page!;
-    if (l.row && !page.rows.some((r) => r.id === l.row)) return 'unlisted';
-    const undo = this.#undoWith(l);
-    if (!undo) return 'reading';
-    if (undo.problem) return 'unread';
-    const { step } = undo;
-    if (!step?.has?.includes(l.key)) return null;
-    if (!(step.bySend ? step.nextStuck : step.stuck)) return 'yes';
-    const made = page.compendiaOf(this.#tab.row!).map((c) => c.key);
-    return step.needs?.every((n) => made.includes(n)) ? 'again' : 'no';
-  }
-
-  /** Why it couldn't be read whether an Undo can put these back; '' when it was. */
-  undoProblem(lost: readonly LostOne[]): string {
-    const all = lost.map((l) => this.#undoWith(l)?.problem ?? '');
-    return [...new Set(all)].filter(Boolean).join(' ');
   }
 
   /** How many of the edits saved in the app with that update are still there. */

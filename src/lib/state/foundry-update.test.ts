@@ -1933,7 +1933,7 @@ describe('undo', () => {
     expect(await undoUpdate(target(FURY), {}, w.io)).toBe('changed');
     await expect(
       undoUpdate(target(FURY), { evenIfChanged: true }, w.io),
-    ).rejects.toThrow("hasn't got this compendium any more");
+    ).rejects.toThrow('This compendium is missing in Foundry');
 
     // One the update made for the entry's first documents there.
     await update('Soot Deck');
@@ -2514,6 +2514,9 @@ describe('Undo after something was sent', () => {
           key: expect.stringMatching(/^item\|/),
           name: 'Tallow',
           row: idOf('Wick Eater'),
+          // Its edit stays in the app with that entry's Undo.
+          undo: 'can',
+          keptBy: idOf('Wick Eater'),
         },
       ]);
       expect(said(c.differences).map(([heading]) => heading)).toEqual([

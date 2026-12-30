@@ -438,23 +438,24 @@ describe("Update's line", () => {
       lib.compareEntry.mockResolvedValue(compared([], is));
       return sendCard(await tabOf('send'));
     };
-    const lost = { key, name: 'Fury' };
+    const none = { key, name: 'Fury' };
+    const lost = { ...none, undo: 'can' } as const;
     expect(await said({ lost: [lost] })).toContain('Update can put it back');
     const other = await said({ lost: [{ ...lost, row: 'ember' }] });
     expect(other).toContain('Undo last update for Guild of Embers');
     expect(other).not.toContain('Update can put it back');
-    const gone = await said({ lost: [{ ...lost, row: 'gone' }] });
+    const gone = await said({ lost: [{ ...none, row: 'gone' }] });
     expect(gone).toMatch(/Undo can't .* Replacing it sends this file's version/);
     expect(hasAction(gone, 'go-to-update')).toBe(false);
     expect(hasAction(gone, 'replace')).toBe(true);
     const sent = await said({ lost: [{ ...lost, bySend: true }] });
     expect(sent).toContain('A send took it, without meaning to, out of');
     expect(sent).not.toContain('An update took');
-    const noPack = await said({ lost: [{ ...lost, noPack: true }] });
-    expect(noPack).toMatch(
-      /compendium was deleted .* Replacing it sends this file's version/,
+    const stuck = await said({ lost: [{ ...none, undo: 'stuck' }] });
+    expect(stuck).toMatch(
+      /Undo can't put it back while a compendium is missing in Foundry\. Replacing it sends this file's version/,
     );
-    expect(hasAction(noPack, 'go-to-update')).toBe(false);
+    expect(hasAction(stuck, 'go-to-update')).toBe(false);
     const unsure = await said({ unsure: [{ ...lost, files: ['a.json'] }] });
     expect(unsure).toContain('None of it is left in');
     expect(unsure).not.toMatch(/already in|keeps edits/);
@@ -1061,8 +1062,8 @@ describe('What nothing can say for sure', () => {
     lib.compareEntry.mockResolvedValue(
       compared([], {
         lost: [
-          { key: 'class|hot', name: 'Hot Wax' },
-          { key: 'class|wick', name: 'Long Wick', row: 'ember' },
+          { key: 'class|hot', name: 'Hot Wax', undo: 'can' },
+          { key: 'class|wick', name: 'Long Wick', row: 'ember', undo: 'can' },
           { key: 'class|drip', name: 'Drip', row: 'not-in-the-file' },
         ],
       }),
@@ -1076,7 +1077,7 @@ describe('What nothing can say for sure', () => {
     expect(body).toMatch(/An update of Guild of Embers took Long Wick out/);
     // This card stays with its entry until Back.
     expect(body).toMatch(/Go Back, put the cursor in Guild of Embers/);
-    expect(body).toMatch(/Drip out .* Undo can't put it back any more/);
+    expect(body).toMatch(/Drip out .* Undo can't put it back\. Replace/);
     // It only goes along with this one, so replacing this leaves it.
     expect(body).toMatch(/Replace everything, under More options/);
     expect(body).not.toContain('latest version');
@@ -1088,8 +1089,14 @@ describe('What nothing can say for sure', () => {
   });
 
   describe('what a send took out', () => {
-    const HOT = { key: 'class|hot', name: 'Hot Wax', bySend: true } as const;
-    const WICK = { key: 'class|wick', name: 'Long Wick' };
+    const HOT = {
+      key: 'class|hot',
+      name: 'Hot Wax',
+      bySend: true,
+      undo: 'can',
+    } as const;
+    const WICK = { key: 'class|wick', name: 'Long Wick', undo: 'can' } as const;
+    const UNREAD = { undo: undefined, unread: ['undo/fury.json'] };
     const GONE = ['Compendium.world.classes.Item.hot'];
     /** With an edit only the app still has. */
     const EDITED = {
@@ -1142,10 +1149,10 @@ describe('What nothing can say for sure', () => {
 
     it("says what can bring it back once Undo can't, and has no Undo", async () => {
       extra = { ownDocsOf: () => new Set(['class|fury', 'class|hot']) };
-      const tab = await lostCard([{ ...HOT, noPack: true }]);
+      const tab = await lostCard([{ ...HOT, undo: 'stuck' }]);
       const body = card(tab);
       expect(body).toMatch(
-        /Undo can't put it back any more, as a compendium was deleted .* Replace with a new copy, on the Send card/,
+        /Undo can't put it back while a compendium is missing in Foundry\. Replace with a new copy, on the Send card/,
       );
       expect(hasAction(body, 'go-to-send')).toBe(true);
       expect(hasAction(body, 'undo-update')).toBe(false);
@@ -1165,26 +1172,6 @@ describe('What nothing can say for sure', () => {
       // Only that of its own goes with a new copy.
       expect(sendCard(own)).toContain('Hot Wax: ');
       expect(sendCard(own)).not.toContain('Long Wick: ');
-    });
-
-    it("before a Replace, nothing says what Undo can't do until that was read", async () => {
-      extra = { ownDocsOf: () => new Set([HOT.key]) };
-      const tab = await lostCard([EDITED]);
-      tab.open = 'send';
-      let answer = (_: unknown) => {};
-      lib.undoOf.mockReturnValue(new Promise((done) => (answer = done)));
-      tab.replacing = true;
-      await settle();
-      const reading = sendCard(tab);
-      expect(lib.undoOf).toHaveBeenCalled();
-      expect(isDisabled(actionTag(reading, 'confirm-replace'))).toBe(true);
-      expect(reading).not.toMatch(/Undo can't|No changes made/);
-      answer({ at: '2026-12-27T10:00:00Z', saved: [], bySend: true });
-      await settle();
-      expect(sendCard(tab)).toContain('Hot Wax: ');
-      expect(isDisabled(actionTag(sendCard(tab), 'confirm-replace'))).toBe(
-        false,
-      );
     });
 
     it('one lost whole keeps its question while it is compared again, with Replace off', async () => {
@@ -1223,85 +1210,73 @@ describe('What nothing can say for sure', () => {
         lineOf: () => ({ at: '', hash: 'v1', docs: GONE }),
         present: { uuids: new Set() },
       };
-      lib.undoOf.mockRejectedValue(new Error('locked: fury.json'));
-      lib.compareEntry.mockResolvedValue(compared([], { lost: [EDITED] }));
+      lib.compareEntry.mockResolvedValue(
+        compared([], { lost: [{ ...EDITED, ...UNREAD }] }),
+      );
       const tab = await tabOf('send');
       await tab.compare();
-      expect(sendCard(tab)).toContain('locked: fury.json');
+      expect(sendCard(tab)).toContain("can't read undo/fury.json");
       expect(sendCard(tab)).not.toMatch(/Undo can't/);
       expect(hasAction(sendCard(tab), 'go-to-update')).toBe(true);
       tab.replacing = true;
       await settle();
       expect(sendCard(tab)).toContain('Hot Wax: ');
-      expect(sendCard(tab)).toContain('locked: fury.json');
+      expect(sendCard(tab)).toContain("can't read undo/fury.json");
     });
 
-    it("what an update lost is named beside why its undo can't be read", async () => {
+    it("what an update lost is named beside the undo file that can't be read", async () => {
       extra = { ownDocsOf: () => new Set([WICK.key]) };
-      lib.undoOf.mockRejectedValue(new Error('locked: fury.json'));
-      lib.compareEntry.mockResolvedValue(compared([], { lost: [WICK] }));
+      lib.compareEntry.mockResolvedValue(
+        compared([], { lost: [{ ...WICK, ...UNREAD }] }),
+      );
       const tab = await tabOf('send');
       tab.replacing = true;
       await settle();
-      expect(sendCard(tab)).toMatch(/put back Long Wick: locked: fury\.json/);
-      expect(sendCard(tab)).not.toContain('No changes made');
-      // Its compendium is gone too, so the Undo couldn't go through now.
-      lib.compareEntry.mockResolvedValue(
-        compared([], { lost: [{ ...WICK, noPack: true }] }),
+      expect(sendCard(tab)).toMatch(
+        /whether Undo can put Long Wick back, as it can't read undo\/fury\.json/,
       );
-      await tab.updating.compareAnew();
-      expect(sendCard(tab)).toMatch(/put back Long Wick: locked: fury\.json/);
       expect(sendCard(tab)).not.toContain('No changes made');
     });
 
-    it("before a Replace, one that another entry's Undo has is said with that entry", async () => {
-      const said = async (row: string) => {
+    it("before a Replace, an edit that another entry's Undo keeps is said with that entry", async () => {
+      const said = async (lost: EntryComparison['lost'][number]) => {
         extra = { ownDocsOf: () => new Set([WICK.key]) };
-        lib.undoOf.mockImplementation(async (t: EntryTarget) =>
-          t.row === 'ember'
-            ? { at: '2026-12-27T10:00:00Z', saved: [], has: [WICK.key] }
-            : null,
-        );
-        lib.compareEntry.mockResolvedValue(
-          compared([], { lost: [{ ...WICK, row }] }),
-        );
+        lib.compareEntry.mockResolvedValue(compared([], { lost: [lost] }));
         const tab = await tabOf('send');
         tab.replacing = true;
         await settle();
         return sendCard(tab);
       };
-      expect(await said('ember')).toMatch(
-        /Undo last update for ([^.]*Ember[^.]*) can still put back Long Wick after this[^.]*, until the next update of \1\./,
+      const kept = await said({ ...WICK, row: 'ember', keptBy: 'ember' });
+      expect(kept).toMatch(
+        /Undo last update for ([^.]*Ember[^.]*) can put back Long Wick as Foundry had it, until the next update of \1\./,
       );
-      const gone = await said('gone');
-      expect(gone).toMatch(
-        /can't put back Long Wick, as the entry [^.]* isn't in this file any more/,
-      );
-      expect(gone).not.toContain('No changes made');
+      expect(kept).not.toMatch(/No changes made|Long Wick: /);
+      // One whose entry left the file counts as lost, and is listed.
+      const drops = {
+        differences: [inFoundry('w', { doc: WICK.key, heading: 'Long Wick' })],
+        added: [],
+      };
+      const gone = await said({ ...WICK, undo: undefined, row: 'gone', drops });
+      expect(gone).toMatch(/Long Wick: .*Only the app still has Long Wick/s);
+      expect(gone).not.toMatch(/No changes made|Undo last update/);
     });
 
-    it("another entry's Undo that can't be read, or go through, isn't promised either", async () => {
-      lib.compareEntry.mockResolvedValue(
-        compared([], { lost: [{ ...WICK, row: 'ember' }] }),
-      );
-      const said = async () => card(await tabOf('update'));
-      const undos = (ember: () => unknown) =>
-        lib.undoOf.mockImplementation(async (t: EntryTarget) =>
-          t.row === 'ember' ? ember() : null,
+    it("another entry's Undo that can't be read, or go through, isn't promised", async () => {
+      const said = async (is: Partial<EntryComparison['lost'][number]>) => {
+        lib.compareEntry.mockResolvedValue(
+          compared([], { lost: [{ ...WICK, row: 'ember', ...is }] }),
         );
-      undos(() => {
-        throw new Error('locked: ember.json');
-      });
-      const tab = await tabOf('update');
-      await tab.compare();
-      expect(card(tab)).toContain('locked: ember.json');
-      expect(card(tab)).not.toMatch(/Undo can't|Undo last update gets/);
-      undos(() => ({ at: '2026-12-27T10:00:00Z', saved: [], stuck: true }));
-      await tab.compare();
-      expect(card(tab)).toMatch(
-        /Undo can't put it back any more, as a compendium was deleted/,
+        return card(await tabOf('update'));
+      };
+      const unread = await said(UNREAD);
+      expect(unread).toContain("can't read undo/fury.json");
+      expect(unread).not.toMatch(/Undo can't|Undo last update gets/);
+      const stuck = await said({ undo: 'stuck' });
+      expect(stuck).toMatch(
+        /Undo can't put it back while a compendium is missing in Foundry\./,
       );
-      expect(await said()).not.toContain('Undo last update gets');
+      expect(stuck).not.toContain('Undo last update gets');
     });
 
     it('right after the send that lost it, before anything was compared', async () => {

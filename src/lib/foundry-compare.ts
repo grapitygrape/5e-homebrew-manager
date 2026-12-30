@@ -26,6 +26,14 @@
  * have it can't be read, nobody can tell: it's listed as removed, with no pick.
  * One Foundry has but can't read isn't gone either: that stops the comparison.
  *
+ * WHAT A REPLACE LOSES OF A LOST DOCUMENT
+ *   Its edits (`drops`), unless an Undo can bring back that very version as
+ *   things stand now: of an entry that's in the file, at least as new as the
+ *   loss, and with every compendium it writes to in Foundry (`undoNow`). Nothing
+ *   looks ahead to what a send will make. While an undo file that may have it
+ *   can't be read, that isn't known: it counts as lost, and is `unread`. The
+ *   cards and the Send to Foundry page all go by `lost` and `drops`.
+ *
  * The file's side has the edits saved from Foundry on it. One that's set aside,
  * as the file has something else there now, isn't in it: its difference is under
  * both, with Foundry's picked. The last send had the edit, so it would read as
@@ -108,7 +116,7 @@ import {
   type ExportIo,
   type ExportRequest,
 } from '#lib/foundry-export.ts';
-import { SENDS } from '#lib/engine/foundry/held-docs.ts';
+import { heldIn, SENDS, type Held } from '#lib/engine/foundry/held-docs.ts';
 import {
   packsIn,
   readPresent,
@@ -146,14 +154,24 @@ export interface EntryComparison {
   aside: SavedEdit[];
   /** Foundry has a document of it that no copy was kept of, so nothing says who changed what. */
   noCopy: boolean;
-  /** Documents an update or a send (`bySend`) took out without meaning to, by `docKey`. Undo puts them back, unless their compendium was deleted since (`noPack`), and so does replacing the entry, as the file has them. `row`: the other entry whose Undo it is. `drops`: the edits in it that replacing the entry loses for good. None when the Undo of an entry in the file has it as it was lost: that keeps it. */
+  /**
+   * Documents an update or a send (`bySend`) took out without meaning to, by `docKey`.
+   * `row`: the other entry whose update it was. `undo`: an Undo, of that entry or
+   * this one, can put it back as things stand; 'stuck': not while a compendium it
+   * writes to is missing in Foundry. Without it, none has it. `unread`: that isn't
+   * known, as these undo files may have it and can't be read. `drops`: its edits,
+   * which replacing it counts as lost; `keptBy`: the entry whose Undo keeps them
+   * instead (see WHAT A REPLACE LOSES).
+   */
   lost: {
     key: string;
     name: string;
     row?: string;
     bySend?: true;
-    noPack?: true;
+    undo?: 'can' | 'stuck';
+    unread?: string[];
     drops?: Drops;
+    keptBy?: string;
   }[];
   /** Missing in Foundry, and an update of another entry may have lost them: its undo file can't be read now. Their removal has no pick. `files`: the paths of those that may have it. */
   unsure: { key: string; name: string; files: string[] }[];
@@ -194,8 +212,13 @@ export interface LookedRows {
   unsure: ReadonlyMap<string, string[]>;
   /** The documents an update or a send lost; `row`: whose undo has it, when that's another entry's. */
   lost: Record<string, LostDoc & { row?: string; bySend?: true }>;
-  /** Of those lost, with edits: what writing the file's version loses, as no Undo of an entry in the file has it then. */
+  /** Of those lost, with edits: what writing the file's version counts as lost (see WHAT A REPLACE LOSES). */
   drops: ReadonlyMap<string, Drops>;
+  /** What an Undo can do for a lost one as things stand, on the card of the entry `row`: `lost[]` of its comparison has the same. */
+  undoFor: (
+    key: string,
+    row: string,
+  ) => Promise<Pick<EntryComparison['lost'][number], 'undo' | 'unread'>>;
   /** With `behind`: what's there that isn't the file's, and that no line or copy tells of. One that can't be read has no name. */
   strangers: ReadonlySet<string>;
   docs: Record<string, EntryDoc>;
@@ -239,6 +262,26 @@ export const split = (key: string): [type: string, id: string] => {
   const at = key.indexOf('|');
   return [key.slice(0, at), key.slice(at + 1)];
 };
+
+/** The compendia an undo writes to: of what its update changed, and of what one before it lost. */
+const putsBackIn = (of: EntryUndo): string[] => [
+  ...Object.keys(of.wrote).flatMap((key) =>
+    of.before[key] ? [of.packs[split(key)[0]]] : [],
+  ),
+  ...Object.values(of.lost).map((l) => l.pack),
+];
+
+/** What an entry's Undo does as things stand. */
+interface UndoNow {
+  /** What a send took out of it since its last update, by `docKey`: the first press puts that back. */
+  first: ReadonlySet<string>;
+  /** What its last update's undo has as lost. */
+  own: Record<string, LostDoc>;
+  /** A compendium the first press writes to is missing in Foundry. */
+  firstStuck: boolean;
+  /** That, or one its update's undo writes to: lib/foundry-undo.ts stops there. */
+  stuck: boolean;
+}
 
 /** The keys of `docs`, by type. */
 export function byType(keys: string[]): Map<string, string[]> {
@@ -680,6 +723,15 @@ export async function lookRows(
         logged.add(docKey(type, id));
         leftBehind.push(docKey(type, id));
       }
+  /** The undo files that may have a document, and can't be read. */
+  const unreadFor = (pack: string, key: string): string[] => {
+    if (!others) return [];
+    unread ??= Object.entries(others.unread).map(([hash, path]) => [
+      path,
+      mayBeUnread([hash], wholeRows, whole, log),
+    ]);
+    return unread.flatMap(([path, may]) => (may(pack, key) ? path : []));
+  };
   const linesOf = new Map<string, SentLine[]>();
   for (const line of Object.values(log?.rows ?? {}))
     for (const uuid of line.docs) {
@@ -842,13 +894,7 @@ export async function lookRows(
         // One that never went can't have been lost.
         if (lost[key] || declined.has(key) || !(copies[key] || lines.length))
           continue;
-        unread ??= Object.entries(others.unread).map(([hash, path]) => [
-          path,
-          mayBeUnread([hash], wholeRows, whole, log),
-        ]);
-        const files = unread.flatMap(([path, may]) =>
-          may(pack, key) ? path : [],
-        );
+        const files = unreadFor(pack, key);
         if (files.length) unsure.set(key, files);
       }
       let next = 0;
@@ -943,14 +989,81 @@ export async function lookRows(
   const added = new Map<string, Added>();
   const drops = new Map<string, Drops>();
   const inBook = new Set(book.rows.map((r) => r.id));
-  /** An entry's Undo still has it as it was lost, also after a replace. One that left the file, or has another name now, offers none. */
-  const isInUndo = (key: string): boolean =>
-    Object.entries(others?.lost ?? {}).some(
-      ([id, { [key]: one }]) =>
-        inBook.has(id) &&
-        one?.pack === lost[key].pack &&
-        one.at >= lost[key].at,
+  const sentCopies = new Map<string, Promise<PackCopies>>();
+  const copiesIn = (pack: string): Promise<PackCopies> => {
+    if (!sentCopies.has(pack))
+      sentCopies.set(pack, getSentCopies(file, world.key, pack));
+    return sentCopies.get(pack)!;
+  };
+  let held: Promise<Map<string, Held>> | undefined;
+  async function readUndo(id: string): Promise<UndoNow> {
+    const own = inEffect(await getEntryUndo(file, world.key, id));
+    held ??= getEntryUndo(file, world.key, SENDS).then(heldIn);
+    const line = log?.rows[id];
+    const first = [...(await held)].filter(
+      ([key, h]) =>
+        h.at > (own?.at ?? '') &&
+        (h.owners.includes(id) ||
+          !!line?.docs.some((d) => isUuidOf(d, h.pack, key))),
     );
+    let firstStuck = false;
+    for (const [key, h] of first)
+      firstStuck ||=
+        !present.packs.has(h.pack) &&
+        isLost(h, (await copiesIn(h.pack))[split(key)[1]]);
+    return {
+      first: new Set(first.map(([key]) => key)),
+      own: own ? mayBeLost(own) : {},
+      firstStuck,
+      stuck:
+        firstStuck ||
+        (!!own && putsBackIn(own).some((pack) => !present.packs.has(pack))),
+    };
+  }
+  const undos = new Map<string, Promise<UndoNow | null>>();
+  /** For an entry, by row id; null when its files can't be read. */
+  const undoNow = (id: string): Promise<UndoNow | null> => {
+    if (!undos.has(id)) undos.set(id, readUndo(id).catch(() => null));
+    return undos.get(id)!;
+  };
+  /** One of them has a lost document as it was lost, or newer. */
+  const hasIt = (own: UndoNow['own'], key: string): boolean =>
+    own[key]?.pack === lost[key].pack && own[key].at >= lost[key].at;
+  const keepers = new Map<string, Promise<string | undefined>>();
+  /**
+   * The entry whose Undo can bring back a lost document as it was lost, as things
+   * stand now, which a replacement leaves in the app. One that left the file, or
+   * has another name now, offers none.
+   */
+  const keeperOf = (key: string): Promise<string | undefined> => {
+    const find = async (): Promise<string | undefined> => {
+      if (unreadFor(lost[key].pack, key).length) return undefined;
+      for (const [id, its] of Object.entries(others?.lost ?? {})) {
+        if (!inBook.has(id) || !hasIt(its, key)) continue;
+        const undo = await undoNow(id);
+        if (undo && !undo.stuck && hasIt(undo.own, key)) return id;
+      }
+      return undefined;
+    };
+    if (!keepers.has(key)) keepers.set(key, find());
+    return keepers.get(key)!;
+  };
+  const undoFor: LookedRows['undoFor'] = async (key, row) => {
+    const one = lost[key];
+    const files = unreadFor(one.pack, key);
+    if (files.length) return { unread: files };
+    // Any entry's Undo puts back what a send lost of it.
+    const whose = one.bySend ? row : (one.row ?? row);
+    const undo = inBook.has(whose) ? await undoNow(whose) : undefined;
+    if (undo === null) return { unread: [] };
+    if (undo && one.bySend && undo.first.has(key))
+      return { undo: undo.firstStuck ? 'stuck' : 'can' };
+    if (undo && hasIt(undo.own, key))
+      return { undo: undo.stuck ? 'stuck' : 'can' };
+    return (await keeperOf(key)) ? { undo: 'can' } : {};
+  };
+  /** Lost ones with edits that an Undo keeps, by `docKey`: the entry whose it is. */
+  const keptBy = new Map<string, string>();
   for (const g of could) {
     await giveWay();
     const got = compareDocs(
@@ -962,14 +1075,17 @@ export async function lookRows(
     for (const d of its) if (!differences.has(d.id)) differences.set(d.id, d);
     for (const a of got.added) if (!lost[a.doc]) added.set(a.id, a);
     for (const key of g.keys) {
-      if (!lost[key] || !docs[key].versions.file || isInUndo(key)) continue;
+      if (!lost[key] || !docs[key].versions.file) continue;
       const one = {
         differences: got.differences.filter(
           (d) => d.doc === key && d.under !== 'file',
         ),
         added: got.added.filter((a) => a.doc === key),
       };
-      if (one.differences.length + one.added.length) drops.set(key, one);
+      if (!(one.differences.length + one.added.length)) continue;
+      const keeper = await keeperOf(key);
+      if (keeper) keptBy.set(key, keeper);
+      else drops.set(key, one);
     }
   }
 
@@ -987,6 +1103,20 @@ export async function lookRows(
       keys.flatMap((key) => (lost[key] ? [] : [[key, docs[key].versions]])),
     );
     const from = its.map((i) => compared.get(i)!);
+    const lostOf: EntryComparison['lost'] = [];
+    for (const key of keys) {
+      const one = lost[key];
+      if (!one) continue;
+      lostOf.push({
+        key,
+        name: String(one.doc.name ?? ''),
+        ...(one.row && one.row !== g.row && { row: one.row }),
+        ...(one.bySend && { bySend: true as const }),
+        ...(await undoFor(key, g.row)),
+        ...(drops.has(key) && { drops: drops.get(key) }),
+        ...(keptBy.has(key) && { keptBy: keptBy.get(key) }),
+      });
+    }
     comparisons.set(g.row, {
       target: { file, clientId, world, row: g.row },
       differences: from.flatMap((c) => c.differences),
@@ -994,19 +1124,7 @@ export async function lookRows(
       edits: edits.filter((e) => holds.has(e.doc) && !aside.includes(e)),
       aside: aside.filter((e) => holds.has(e.doc)),
       noCopy: keys.some((key) => noCopy.has(key)),
-      lost: keys.flatMap((key) => {
-        const one = lost[key];
-        return one
-          ? {
-              key,
-              name: String(one.doc.name ?? ''),
-              ...(one.row && one.row !== g.row && { row: one.row }),
-              ...(one.bySend && { bySend: true as const }),
-              ...(!present.packs.has(one.pack) && { noPack: true as const }),
-              ...(drops.has(key) && { drops: drops.get(key) }),
-            }
-          : [];
-      }),
+      lost: lostOf,
       unsure: keys.flatMap((key) =>
         unsure.has(key)
           ? { key, name: docs[key].name, files: unsure.get(key)! }
@@ -1040,6 +1158,7 @@ export async function lookRows(
     unsure,
     lost,
     drops,
+    undoFor,
     strangers,
     docs,
     files,

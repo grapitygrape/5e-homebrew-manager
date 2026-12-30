@@ -42,6 +42,27 @@ export function lostBy(lost: readonly LostOne[]): string {
   return sends < lost.length ? 'An update and a send' : 'A send';
 }
 
+/** What an Undo can do for lost documents that go back together, as their comparison found it: 'none' when no Undo has one of them. */
+export type Back = 'can' | 'stuck' | 'none' | 'unread';
+export const backOf = (lost: readonly LostOne[]): Back =>
+  lost.some((l) => !l.undo && !l.unread)
+    ? 'none'
+    : lost.some((l) => l.undo === 'stuck')
+      ? 'stuck'
+      : lost.some((l) => l.unread)
+        ? 'unread'
+        : 'can';
+
+/** That Undo can't put something back, as far as that goes: with the compendium back in Foundry, it can. */
+export const cantBack = (it: string, back: Back): string =>
+  `Undo can't put ${it} back${back === 'stuck' ? ' while a compendium is missing in Foundry' : ''}.`;
+
+/** That nobody knows whether Undo can put something back, with the undo files that can't be read. */
+export function unreadBack(it: string, lost: readonly LostOne[]): string {
+  const files = [...new Set(lost.flatMap((l) => l.unread ?? []))];
+  return `The app can't tell whether Undo can put ${it} back${files.length ? `, as it can't read ${files.join(' and ')}` : ''}.`;
+}
+
 /** An entry in a world. */
 export const targetOf = (row: SendRow, world: BridgeClientInfo): string =>
   `${row.id}\n${worldKey(world)}`;

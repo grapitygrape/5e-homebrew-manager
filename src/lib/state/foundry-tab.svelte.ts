@@ -100,15 +100,18 @@ import type {
   SendAsks,
 } from '#lib/foundry-export.ts';
 import { tooOldToSend } from '#lib/foundry-send.ts';
-import { EntryUpdate, type Back } from '#lib/state/entry-update.svelte.ts';
+import { EntryUpdate } from '#lib/state/entry-update.svelte.ts';
 import { foundry } from '#lib/state/foundry.svelte.ts';
 import {
+  backOf,
   BUSY,
+  cantBack,
   lostBy,
   OLD_MODULE,
   REST_MS,
   targetOf,
   TODO,
+  unreadBack,
   versionIn,
   WorldQueue,
   writesOf,
@@ -805,19 +808,6 @@ export class FoundryTab {
     );
   }
 
-  /** Of one that `isLost`: those an Undo can put back, those it can't, and those it isn't known of. */
-  get #lostBy(): Record<Back, LostOne[]> {
-    const { updating } = this;
-    const lost = this.isLost ? updating.comparison!.lost : [];
-    const of = (is: Back) => lost.filter((l) => updating.backOf(l) === is);
-    return {
-      yes: of('yes'),
-      no: of('no'),
-      reading: of('reading'),
-      unread: of('unread'),
-    };
-  }
-
   /** Those that only go along with it, which replacing it leaves missing. */
   #along(lost: readonly LostOne[]): LostOne[] {
     const own = this.page!.ownDocsOf(this.row!);
@@ -826,47 +816,39 @@ export class FoundryTab {
 
   /** Update has more to say of one that `isLost` than that replacing it is what's left. */
   get updateHelps(): boolean {
-    const { no, ...rest } = this.#lostBy;
-    return (
-      Object.values(rest).some((l) => l.length > 0) ||
-      this.#along(no).length > 0
-    );
+    const lost = this.isLost ? this.updating.comparison!.lost : [];
+    const no = lost.filter((l) => l.undo !== 'can' && !l.unread);
+    return no.length < lost.length || this.#along(no).length > 0;
   }
 
-  /** What can bring back one that `isLost`: the Undo of each entry whose update took some of it, or else replacing it. */
+  /** What can bring back one that `isLost`, as things stand: the Undo of each entry whose update took some of it, or else replacing it. */
   get howBack(): string {
     if (!this.isLost) return '';
-    const { updating } = this;
-    const { yes: back, no, reading, unread } = this.#lostBy;
-    if (reading.length) return 'Checking whether Undo can put it back…';
+    const { lost } = this.updating.comparison!;
+    const back = lost.filter((l) => l.undo === 'can');
+    const unread = lost.filter((l) => l.unread);
+    const no = lost.filter((l) => l.undo !== 'can' && !l.unread);
     const untold = unread.length
-      ? `The app couldn't read whether Undo can put ${back.length ? listNames(unread) : 'it'} back: ${updating.undoProblem(unread)}`
+      ? unreadBack(back.length ? listNames(unread) : 'it', unread)
       : '';
     if (!back.length && untold) return untold;
-    const along = this.#along(no);
     if (!back.length) {
-      const why = no.some((l) => l.noPack)
-        ? 'Its compendium was deleted in Foundry since, so '
-        : no.some((l) => updating.isStuck(l))
-          ? 'A compendium that Undo writes to was deleted in Foundry since, so '
-          : no.some((l) => l.row)
-            ? "The entry whose update that was isn't in this file any more, so "
-            : '';
-      return `${why}Undo can't put it back. Replacing it sends this file's version${
+      const along = this.#along(no);
+      return `${cantBack('it', backOf(no))} Replacing it sends this file's version${
         along.length
           ? `, but not of ${listNames(along)}. Update says what does`
           : ''
       }.`;
     }
     const others = this.page!.rows.filter((r) =>
-      back.some((l) => l.row === r.id),
+      back.some((l) => !l.bySend && l.row === r.id),
     );
     const undo = `Undo last update for ${listNames(others, others.length)}`;
     const ofOthers = `${undo}, on ${plural(others.length, 'its Update card', 'their Update cards')}, can put it back as it was.`;
     const ofOwn = others.length
       ? `Update can put back part of it, and ${undo} the rest.`
       : 'Update can put it back as it was.';
-    const how = back.some((l) => !l.row) ? ofOwn : ofOthers;
+    const how = back.some((l) => l.bySend || !l.row) ? ofOwn : ofOthers;
     // Not by replacing it: that writes over what the Undo has.
     const rest = no.length
       ? `That doesn't bring back ${listNames(no)}. Update says what does.`

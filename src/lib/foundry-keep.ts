@@ -192,7 +192,7 @@ export interface LostEdits {
   untold: string[];
   /** Whose work goes though it isn't in the file: what was made there, which is one of `edits` each, and what left the file and was edited. */
   others?: string[];
-  /** What a send or an update that stopped took out of Foundry, with edits: only the app has it, and no Undo will after this. */
+  /** What a send or an update that stopped took out of Foundry, with edits: only the app has it, and no Undo can bring it back as things stand (`drops` in lib/foundry-compare.ts). */
   held?: string[];
   /** The Manual Steps journal is one of `held`. It's no entry's, so it has no Undo: a send that merges puts it back. */
   heldNotes?: true;
@@ -347,27 +347,28 @@ const entryNameIn =
   (row: string): string =>
     now.rows.get(row)?.name ?? "an entry that isn't in this file any more";
 
-/** Why one that's lost was left. `row`: whose update lost it. */
+/** Why one that's lost was left, by what its entry's comparison says an Undo can do as things stand. `row`: whose update lost it. */
 function lostWhy(
   now: LookedRows,
-  key: string,
+  of: { bySend?: true } & Awaited<ReturnType<LookedRows['undoFor']>>,
   row: string,
-  present: Readings['present'],
 ): string {
-  const { bySend, pack } = now.lost[key];
   const took = `${
-    bySend
+    of.bySend
       ? 'A send that stopped partway'
       : `An update of ${entryNameIn(now)(row)}`
   } took it out of Foundry without meaning to.`;
-  const isStuck = !present.packs.has(pack);
-  if (isStuck || !now.rows.has(row))
-    return `${took} Undo can't put it back any more${
-      isStuck ? ', as its compendium was deleted' : ''
-    }. Replace everything sends the file's version.`;
+  if (of.undo === 'can')
+    return `${took} ${
+      of.bySend ? "Undo on the entry's Update card" : 'Undo last update there'
+    } puts it back as it was, and Replace everything sends the file's version.`;
   return `${took} ${
-    bySend ? "Undo on the entry's Update card" : 'Undo last update there'
-  } puts it back as it was, and Replace everything sends the file's version.`;
+    of.unread
+      ? "The app can't tell whether Undo can put it back."
+      : `Undo can't put it back${
+          of.undo === 'stuck' ? ' while a compendium is missing in Foundry' : ''
+        }.`
+  } Replace everything sends the file's version.`;
 }
 
 /** Why one was left that may be lost: `files` can't be read. */
@@ -495,6 +496,14 @@ export async function keepAlong(
     differences.filter((d) => d.under === 'unknown').map((d) => d.doc),
   );
   const leave = new Set([...missing, ...open]);
+  /** Why each that's lost was left: only those go by themselves, so no comparison says. */
+  const whys = new Map<string, string>();
+  for (const key of missing) {
+    const lost = now.lost[key];
+    if (!lost) continue;
+    const of = { ...lost, ...(await now.undoFor(key, row)) };
+    whys.set(key, lostWhy(now, of, lost.row ?? row));
+  }
   const picked = new Set(
     differences
       .filter((d) => d.pick === 'file' && !leave.has(d.doc))
@@ -537,16 +546,11 @@ export async function keepAlong(
         name: names.get(key)!,
         why: ALONG_NO_COPY,
       })),
-      ...missing.map((key) => {
-        const theirs = now.lost[key]?.row ?? row;
-        return {
-          row: theirs,
-          name: names.get(key)!,
-          why: now.lost[key]
-            ? lostWhy(now, key, theirs, present)
-            : unsureWhy(now.unsure.get(key)!),
-        };
-      }),
+      ...missing.map((key) => ({
+        row: now.lost[key]?.row ?? row,
+        name: names.get(key)!,
+        why: whys.get(key) ?? unsureWhy(now.unsure.get(key)!),
+      })),
     ],
   };
 }
@@ -730,14 +734,11 @@ export async function keepEdits(
   for (const id of goes) {
     const c = now.comparisons.get(id)!;
     const row = now.rows.get(id)!;
-    for (const { key, name, row: theirs = id } of c.lost) {
+    for (const lost of c.lost) {
+      const { key, name, row: theirs = id } = lost;
       if (said.has(key)) continue;
       said.add(key);
-      left.push({
-        row: theirs,
-        name,
-        why: lostWhy(now, key, theirs, present),
-      });
+      left.push({ row: theirs, name, why: lostWhy(now, lost, theirs) });
     }
     for (const { key, name, files } of c.unsure) {
       if (said.has(key)) continue;

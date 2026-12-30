@@ -18,10 +18,15 @@
   import { shortDay } from '#lib/engine/foundry/send-log.ts';
   import {
     sectionOf,
-    type Back,
     type Section,
   } from '#lib/state/entry-update.svelte.ts';
-  import type { LostOne } from '#lib/state/foundry-work.svelte.ts';
+  import {
+    backOf,
+    cantBack,
+    unreadBack,
+    type Back,
+    type LostOne,
+  } from '#lib/state/foundry-work.svelte.ts';
   import type {
     FoundryCard,
     FoundryTab,
@@ -139,14 +144,6 @@
     of.map((n) => n.name).join(', ');
   const lost = $derived(comparison?.lost ?? []);
   const ownLost = $derived(lost.filter((l) => !l.row));
-  /** Whether Undo can put back all of these, which go back together. */
-  function backOf(docs: readonly LostOne[]): Back {
-    const all = docs.map((l) => updating.backOf(l));
-    const [first] = (['no', 'reading', 'unread'] as const).filter((is) =>
-      all.includes(is),
-    );
-    return first ?? 'yes';
-  }
   /** What a send took out goes back first, by itself, unless an update carries it. */
   const ownGroups = $derived(
     [true, false].flatMap((bySend) => {
@@ -157,13 +154,14 @@
   /** The group Undo is shown with: what it puts back now. */
   const undoGroup = $derived(
     ownGroups.find(
-      (g) => g.back === 'yes' && g.bySend && updating.undoesSend,
-    ) ?? ownGroups.findLast((g) => g.back === 'yes'),
+      (g) => g.back === 'can' && g.bySend && updating.undoesSend,
+    ) ?? ownGroups.findLast((g) => g.back === 'can'),
   );
   const them = (docs: readonly unknown[]) => plural(docs.length, 'it', 'them');
+  const isNo = (back: Back) => back === 'none' || back === 'stuck';
   function howBack({ bySend, docs, back }: (typeof ownGroups)[number]): string {
     const it = them(docs);
-    if (back !== 'yes') return noBackText(docs, back);
+    if (back !== 'can') return noBackText(docs, back);
     if (updating.undoesSend)
       return bySend
         ? `Undo puts ${it} back.`
@@ -173,16 +171,10 @@
   /** Sending the entry itself again is enough, not all that goes with it. */
   const isOwn = (docs: readonly LostOne[]): boolean =>
     !!page && !!row && docs.every((l) => page.ownDocsOf(row).has(l.key));
-  /** What there is for those no Undo puts back any more, or nobody knows of. */
+  /** What there is for those no Undo puts back as things stand, or nobody knows of. */
   function noBackText(docs: readonly LostOne[], back: Back): string {
-    if (back === 'reading')
-      return `Checking whether Undo can put ${them(docs)} back…`;
-    if (back === 'unread')
-      return `The app couldn't read whether Undo can put ${them(docs)} back: ${updating.undoProblem(docs)}`;
-    const why = docs.some((l) => updating.isStuck(l))
-      ? ', as a compendium was deleted in Foundry since'
-      : '';
-    return `Undo can't put ${them(docs)} back any more${why}. ${
+    if (back === 'unread') return unreadBack(them(docs), docs);
+    return `${cantBack(them(docs), back)} ${
       isOwn(docs)
         ? 'Replace with a new copy, on the Send card,'
         : 'Replace everything, under More options on the Send to Foundry page,'
@@ -511,7 +503,7 @@
             {howBack(g)}
           </p>
           {#if g === undoGroup}{@render undoControl()}{/if}
-          {#if g.back === 'no' && isOwn(g.docs)}{@render goToSend()}{/if}
+          {#if isNo(g.back) && isOwn(g.docs)}{@render goToSend()}{/if}
         </div>
       {/each}
       {#each lostElsewhere as { id, entry, docs, back } (id)}
@@ -521,11 +513,11 @@
             {names(docs)} out of Foundry without meaning to. Nobody removed {them(
               docs,
             )} there.
-            {back === 'yes'
+            {back === 'can'
               ? `Go Back, put the cursor in ${entry} and open Update there: Undo last update gets ${them(docs)} back.`
               : noBackText(docs, back)}
           </p>
-          {#if back === 'no' && isOwn(docs)}{@render goToSend()}{/if}
+          {#if isNo(back) && isOwn(docs)}{@render goToSend()}{/if}
         </div>
       {/each}
       {#if unsure.length}

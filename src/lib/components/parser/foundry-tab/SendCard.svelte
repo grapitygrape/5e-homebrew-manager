@@ -16,7 +16,11 @@
   import type { FoundryInstall } from '#lib/data/config.ts';
   import { MANUAL_STEPS } from '#lib/foundry-export.ts';
   import { tooOldToSend } from '#lib/foundry-send.ts';
-  import { lostBy, type LostOne } from '#lib/state/foundry-work.svelte.ts';
+  import {
+    lostBy,
+    unreadBack,
+    type LostOne,
+  } from '#lib/state/foundry-work.svelte.ts';
   import type {
     FoundryCard,
     FoundryTab,
@@ -123,7 +127,7 @@
   );
   /** Its own that are missing there, though nobody removed them. */
   const lost = $derived(comparison?.lost.filter((l) => own.has(l.key)) ?? []);
-  /** Those with edits only the app still has, which go with a replacement. */
+  /** Those with edits that count as lost with a replacement: no Undo can bring them back as things stand. */
   const dropped = $derived(lost.filter((l) => l.drops));
   const differences = $derived(
     comparison?.differences.filter((d) => own.has(d.doc)) ?? [],
@@ -142,50 +146,25 @@
     differences.filter((d) => d.under === 'unknown').length,
   );
   const allOf = (docs: readonly LostOne[]) => listNames(docs, docs.length);
-  /** Whether an Undo can put it back after a replacement; null for one that goes with it, or that no undo has. */
-  const after = (l: LostOne) => (l.drops ? null : updating.backAfterReplace(l));
-  /** What an update's undo has, which a replacement leaves in the app. The entry's next update doesn't. */
-  const keptTexts = $derived.by(() => {
+  /** Those with edits that an entry's Undo can bring back as things stand, by that entry. */
+  const kept = $derived.by(() => {
     const by = new Map<string, LostOne[]>();
-    for (const l of lost) {
-      const id = `${after(l) ?? ''}\n${l.row ?? ''}`;
-      by.set(id, [...(by.get(id) ?? []), l]);
-    }
-    return [...by.values()].flatMap((docs) => {
-      const it = plural(docs.length, 'it', 'them');
-      const entry = page?.rows.find((r) => r.id === docs[0].row);
-      const undo = `Undo last update${entry ? ` for ${entry.name}` : ''}`;
-      const until = `until the next update of ${(entry ?? row!).name}`;
-      const cant = `${undo} can't put back ${allOf(docs)}`;
-      const deleted = 'as a compendium was deleted in Foundry since';
-      switch (after(docs[0])) {
-        case 'yes':
-          return `${undo} can still put back ${allOf(docs)} after this, as Foundry had ${it}, ${until}.`;
-        case 'again':
-          return `${cant} now, ${deleted}. This makes it again: then Undo can, ${until}.`;
-        case 'no':
-          return `${cant} now, ${deleted}, and this doesn't make it again. Once it's there, Undo can, ${until}.`;
-        case 'unlisted':
-          return `${cant}, as the entry that update was of isn't in this file any more. The app keeps what Foundry had of ${it}.`;
-        default:
-          return [];
-      }
+    for (const l of lost)
+      if (l.keptBy) by.set(l.keptBy, [...(by.get(l.keptBy) ?? []), l]);
+    return [...by].flatMap(([id, docs]) => {
+      const entry = page?.rows.find((r) => r.id === id);
+      return entry ? [{ entry, docs }] : [];
     });
   });
-  const areAt = (is: 'reading' | 'unread') =>
-    lost.filter((l) => updating.backOf(l) === is || after(l) === is);
-  const reading = $derived(areAt('reading'));
-  const unreadUndo = $derived(areAt('unread'));
-  /** Nothing to say of what a replacement loses or leaves. */
+  /** Those nobody can tell that of. */
+  const unreadUndo = $derived(lost.filter((l) => l.unread));
+  /** Nothing to say of what a replacement loses. */
   const hasNone = $derived(
-    [edits, added, dropped, keptTexts, reading, unreadUndo].every(
-      (of) => !of.length,
-    ) && !untold,
+    [edits, added, dropped, kept, unreadUndo].every((of) => !of.length) &&
+      !untold,
   );
   /** What a replacement loses isn't known yet. */
-  const isLooking = $derived(
-    canCompare && (!!reading.length || (!comparison && !updating.problem)),
-  );
+  const isLooking = $derived(canCompare && !comparison && !updating.problem);
 
   /** Why the last send wrote nothing. */
   const asksText = $derived.by(() => {
@@ -419,23 +398,24 @@
                     dropped.length,
                     'it',
                     'them',
-                  )} out, and this loses that. Update says whether Undo can put {plural(
+                  )} out, and this loses that. Update says what can put {plural(
                     dropped.length,
                     'it',
                     'them',
                   )} back first.
                 </p>
               {/if}
-              {#each keptTexts as text (text)}<p>{text}</p>{/each}
-              {#if reading.length}
-                <p>Checking whether Undo can put back {allOf(reading)}…</p>
-              {/if}
-              {#if unreadUndo.length}
+              {#each kept as { entry, docs } (entry.id)}
                 <p>
-                  The app couldn't read whether Undo can put back {allOf(
-                    unreadUndo,
-                  )}: {updating.undoProblem(unreadUndo)}
+                  Undo last update{entry.id === row.id
+                    ? ''
+                    : ` for ${entry.name}`} can put back {allOf(docs)} as Foundry
+                  had {plural(docs.length, 'it', 'them')}, until the next update
+                  of {entry.name}.
                 </p>
+              {/each}
+              {#if unreadUndo.length}
+                <p>{unreadBack(allOf(unreadUndo), unreadUndo)}</p>
               {/if}
               {#if untold}
                 <p>

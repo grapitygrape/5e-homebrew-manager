@@ -511,7 +511,7 @@ export async function sendTicked(req: TickedSend, io: ExportIo = apiIo): Promise
   const checkRecords = async (): Promise<void> => {
     const now = (await getSendLog(file, world)).worlds[world.key];
     if ((logged && !now) || (await holder.isStale()))
-      throw new Error(`What the app keeps about ${world.name} changed in another window while this was starting, so nothing was sent. Send again.`);
+      throw new Error(`What the app keeps about ${world.name} changed in another window while this was starting, so nothing was written to Foundry. Try again.`);
   };
   /** The type of each compendium that was opened. */
   const typeIn = new Map<string, string>();
@@ -657,10 +657,16 @@ export async function sendTicked(req: TickedSend, io: ExportIo = apiIo): Promise
       ...(w.emptied && { emptied: w.pack }),
     });
   };
+  /** The compendia whose first documents were kept. */
+  const made = new Set<string>();
   const onWritten = async (w: WrittenPack): Promise<void> => {
     const type = w.key === STEPS_KEY ? 'JournalEntry' : FOUNDRY_TYPES.find((t) => t.key === w.key)?.documentName;
     const uuidOf = (id: string) => `Compendium.${w.pack}.${type}.${id}`;
     const { merged: how } = w;
+    // A compendium this send made: the copies from before are of what went with the old one, and would hold that back.
+    const isMade = !!present && !present.packs.has(w.pack) && !made.has(w.pack);
+    made.add(w.pack);
+    const asKept = isMade ? { ...w, emptied: true } : w;
     if (how) {
       const took = settleMerge(how, w.refused);
       const { notRemoved = [] } = w;
@@ -683,7 +689,7 @@ export async function sendTicked(req: TickedSend, io: ExportIo = apiIo): Promise
       ];
       for (const [id, now] of took) if (!isSame(id, now)) changed.add(uuidOf(id));
       for (const id of how.remove) if (!notRemoved.includes(id)) changed.add(uuidOf(id));
-      await keepCopies(req.file, world.key, w, copies, copySlice).catch(() => {
+      await keepCopies(req.file, world.key, asKept, copies, copySlice).catch(() => {
         uncopied = req.merge ? UNCOPIED_UPDATE : UNCOPIED_KEPT;
         for (const [id] of copies) unkept.add(docKey(w.key, id));
       });
@@ -709,7 +715,7 @@ export async function sendTicked(req: TickedSend, io: ExportIo = apiIo): Promise
       const stored = read?.stored.get(d.id);
       return [d.id, { at, sent: d.data, ...(stored && { stored }) }];
     });
-    await keepCopies(req.file, world.key, w, copies, copySlice).catch(() => (uncopied = UNCOPIED));
+    await keepCopies(req.file, world.key, asKept, copies, copySlice).catch(() => (uncopied = UNCOPIED));
     // A line that couldn't be saved is still the export's to report.
     await logging;
   };

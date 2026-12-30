@@ -464,16 +464,14 @@ describe('a plain Send from the editor', () => {
       await send(['Bloom', 'Spark']);
       reachTo('Bloom', 60);
       await closing(() => send(['Bloom']));
-      const isStuck = async () =>
-        (await comparing('spell', 'Bloom')).comparison!.lost.map(
-          (l) => !!l.noPack,
-        );
-      expect(await isStuck()).toEqual([false]);
+      const undo = async () =>
+        (await comparing('spell', 'Bloom')).comparison!.lost.map((l) => l.undo);
+      expect(await undo()).toEqual(['can']);
       w.drop('world.spell');
-      expect(await isStuck()).toEqual([true]);
+      expect(await undo()).toEqual(['stuck']);
       const { left } = await send(['Bloom']);
       expect(left?.[0].why).toMatch(
-        /A send that stopped .* Undo can't put it back any more, .* Replace everything sends/,
+        /A send that stopped .* Undo can't put it back while a compendium is missing in Foundry\. Replace everything sends/,
       );
     });
   });
@@ -1581,6 +1579,7 @@ describe('what an Undo can still put back, once a compendium was deleted', () =>
     tab.follow({ prop, entity: inFile(prop, name), dirty: false });
     tab.open = card;
     await tab.updating.compareOnce();
+    await tab.updating.readUndo();
     return tab;
   };
   const shown = (tab: InstanceType<typeof FoundryTab>): string =>
@@ -1631,7 +1630,7 @@ describe('what an Undo can still put back, once a compendium was deleted', () =>
         /A send took [^.]*Wick[^.]* out .* Undo puts them back/,
       );
       expect(body).toMatch(
-        /Spell Lists[^.]* out .* Undo can't put it back any more, as a compendium was deleted .* Replace everything/,
+        /Spell Lists[^.]* out .* Undo can't put it back while a compendium is missing in Foundry\. Replace everything/,
       );
       expect(actionTags(body, 'undo-update')).toHaveLength(1);
       await tab.undo();
@@ -1655,11 +1654,13 @@ describe('what an Undo can still put back, once a compendium was deleted', () =>
     expect(body).not.toMatch(/Undo puts/);
     expect(hasAction(body, 'undo-update')).toBe(false);
     expect(body).toMatch(
-      /Undo can't put it back any more, as a compendium was deleted .* Replace with a new copy, on the Send card/,
+      /Undo can't put it back while a compendium is missing in Foundry\. Replace with a new copy, on the Send card/,
     );
     expect(hasAction(body, 'go-to-send')).toBe(true);
     tab.open = 'send';
-    expect(shown(tab)).toMatch(/Undo can't put it back\. Replacing it sends/);
+    expect(shown(tab)).toMatch(
+      /Undo can't put it back while a compendium is missing in Foundry\. Replacing it sends/,
+    );
     await tab.send([], { replace: true });
     const now = [inPack('world.deck'), inPack('world.card')];
     expect(now.map((docs) => docs.length)).toEqual([1, 1]);
@@ -1695,7 +1696,9 @@ describe('what a Replace takes with it, on the card and by the count of the page
     tab.open = 'send';
     await tab.updating.compareOnce();
     tab.replacing = true;
-    await vi.waitFor(() => expect(tab.updating.isCurrent).toBe(true));
+    await vi.waitFor(() =>
+      expect(tab.updating.isCurrent || !!tab.updating.problem).toBe(true),
+    );
     const { body } = render(SendCard, { props: { tab, onopen: () => {} } });
     const list = /<ul>.*?<\/ul>/s.exec(body)?.[0] ?? '';
     return {
@@ -1728,18 +1731,178 @@ describe('what a Replace takes with it, on the card and by the count of the page
     inFile('classFeature', 'Wick').page = 12;
   });
 
-  it('what a send took out goes for good: each edit in it is listed once, and counted once', async () => {
-    await closing(() => send(['Chandler'], { existing: 'replace' }));
-    const { tab, body, listed } = await asking();
-    const count = await countOf(['Chandler']);
-    expect([listed, count.edits, count.held?.sort()]).toEqual([
-      2,
-      2,
-      ['Glow', 'Wick'],
-    ]);
-    expect(body).toMatch(/Only the app still has (Wick, Glow|Glow, Wick), as/);
-    await replaceIt(tab);
-    await expect(undo()).rejects.toThrow('There is no update to undo.');
+  /**
+   * THE RULE: a Replace counts an edit in a lost document as lost, unless an Undo
+   * can bring back that very version as things stand. Each state, for each way
+   * to replace: what is counted, and whether an edit that wasn't is really back
+   * once every Undo the creator can reach was pressed.
+   */
+  describe('counts every edit that no Undo brings back, however it was taken out', () => {
+    const LATER = '<p>As the GM wrote it later.</p>';
+    const bySend = () =>
+      closing(() => send(['Chandler'], { existing: 'replace' }));
+    /** A send took the class out, and an update since has it in its undo. */
+    const takenAlong = async () => {
+      await bySend();
+      (w.file.brew.spell as Obj[]).push(spell('Flare', 'It is hot.'));
+      await update();
+    };
+    const lock = () => `${WORLD.key} ${idOf('Chandler')}`;
+    interface State {
+      set: () => Promise<unknown>;
+      /** How many edits count as lost; on the card, when that differs or it can't tell (null). */
+      counted: number;
+      card?: number | null;
+      /** What the page names as only the app's. */
+      held?: string[];
+      said: RegExp;
+      edits?: [name: string, text: string][];
+    }
+    const kept =
+      /Undo last update can put back [^.]*Wick[^.]*, until the next update of Chandler\./;
+    const onlyApp = /Only the app still has [^.]*Wick[^.]*, and this loses that\./;
+    const STATES: [string, State][] = [
+      [
+        'a send, and no update since: there is nothing to undo',
+        { set: bySend, counted: 2, held: ['Glow', 'Wick'], said: onlyApp },
+      ],
+      [
+        'an update, whose Undo works',
+        {
+          set: async () => {
+            reword('You glow anew.');
+            inFile('classFeature', 'Wick').page = 14;
+            w.edit(
+              'Wick',
+              (d) => void ((d.system as Obj).identifier = 'my-wick'),
+            );
+            await closing(() => update());
+            expect(w.named('Wick')).toEqual([]);
+          },
+          counted: 1,
+          said: kept,
+        },
+      ],
+      [
+        'a send, and an update since took it along: that Undo works',
+        { set: takenAlong, counted: 0, said: kept },
+      ],
+      [
+        'an update whose answer was lost, then an edit, then a send: the Undo is older than the loss',
+        {
+          set: async () => {
+            reword('You glow anew.');
+            w.hooks.written = () => void (w.state.closed = true);
+            const c = await compareEntry(target(), w.io);
+            await updateEntry(c, {}, w.io).catch(() => undefined);
+            w.hooks.written = () => undefined;
+            w.state.closed = false;
+            edit('Wick', LATER);
+            inFile('classFeature', 'Wick').page = 13;
+            await closing(
+              () => send(['Chandler'], { existing: 'replace' }),
+              (pack) => pack === 'world.class',
+            );
+          },
+          // Wick's text and its page, and Glow's text.
+          counted: 3,
+          held: ['Glow', 'Wick'],
+          said: onlyApp,
+          edits: [
+            ['Wick', LATER],
+            ['Glow', EDIT],
+          ],
+        },
+      ],
+      [
+        'taken along by an update whose Undo is stuck: a compendium it writes to is gone',
+        {
+          set: async () => {
+            await takenAlong();
+            w.drop('world.spellList');
+            // Nor does a send make it again.
+            for (const s of w.file.brew.spell as Obj[]) delete s.classes;
+          },
+          counted: 2,
+          held: ['Glow', 'Wick'],
+          said: onlyApp,
+        },
+      ],
+      [
+        'the same, where the send happens to make that compendium again',
+        {
+          set: async () => {
+            await takenAlong();
+            w.drop('world.spellList');
+          },
+          // The whole book also brings back the journal that went with its compendium.
+          counted: 3,
+          card: 2,
+          held: ['Glow', 'Wick'],
+          said: onlyApp,
+        },
+      ],
+      [
+        "taken along by an update whose undo file can't be read",
+        {
+          set: async () => {
+            await takenAlong();
+            disk.locked.add(lock());
+          },
+          counted: 2,
+          card: null,
+          held: ['Glow', 'Wick'],
+          said: /changes you made to it in Foundry will be lost\..*Couldn't look for them: /,
+        },
+      ],
+    ];
+    const page = async (emptied: boolean) => {
+      const lost = await editsLost(
+        { file: 'f', clientId: 'c', world: WORLD, rows: 'all', emptied },
+        {},
+        w.io,
+      );
+      expect(lost.untold).toEqual([]);
+      const how = emptied ? { clear: true } : { existing: 'replace' as const };
+      const out = await send('all', { ...how, asked: lost.stamps });
+      expect([out.asks, out.failed]).toEqual([undefined, []]);
+      return { counted: lost.edits, held: lost.held?.sort() };
+    };
+
+    describe.each(STATES)('%s', (_, state) => {
+      const { set, counted, held, said } = state;
+      const edits = state.edits ?? [
+        ['Wick', EDIT],
+        ['Glow', EDIT],
+      ];
+      /** Every Undo there is, pressed until nothing is left of it. */
+      const undoAll = async () => {
+        disk.locked.delete(lock());
+        for (let i = 0; i < 3; i++) await undo().catch(() => undefined);
+        return edits.filter(([name, text]) => !texts(name).includes(text));
+      };
+
+      it('Replace on the card', async () => {
+        await set();
+        const { tab, body, listed } = await asking();
+        const onCard = state.card === undefined ? counted : state.card;
+        expect(body).toMatch(said);
+        if (onCard !== null) expect(listed).toBe(onCard);
+        expect(body).not.toContain('No changes made');
+        await tab.send([], { replace: true });
+        expect(tab.lastWritten?.error).toBe('');
+        expect((await undoAll()).length).toBeLessThanOrEqual(onCard ?? 2);
+      });
+
+      it.each([
+        ['Replace everything', false],
+        ['Empty first', true],
+      ])('%s', async (__, emptied) => {
+        await set();
+        expect(await page(emptied)).toEqual({ counted, held });
+        expect((await undoAll()).length).toBeLessThanOrEqual(counted);
+      });
+    });
   });
 
   it("one whose edits can't be told is named by both, and not as something Update lists", async () => {
@@ -1762,56 +1925,6 @@ describe('what a Replace takes with it, on the card and by the count of the page
     expect(body).not.toMatch(/Only the app|Undo/);
   });
 
-  it("what an update took out isn't lost: its Undo still puts the edit back", async () => {
-    reword('You glow anew.');
-    inFile('classFeature', 'Wick').page = 14;
-    w.edit('Wick', (d) => void ((d.system as Obj).identifier = 'my-wick'));
-    await closing(() => update());
-    expect(w.named('Wick')).toEqual([]);
-    const { tab, body } = await asking();
-    expect(body).toMatch(
-      /Undo last update can still put back [^.]*Wick[^.]*, until the next update of Chandler\./,
-    );
-    expect(body).not.toMatch(/Wick: |No changes made/);
-    expect((await countOf(['Chandler'])).held).toBeUndefined();
-    await replaceIt(tab);
-    await undo();
-    expect(texts('Wick')).toEqual([EDIT]);
-  });
-
-  describe('an edit an update took along, whose Undo is stuck as a compendium was deleted', () => {
-    beforeEach(async () => {
-      await closing(() => send(['Chandler'], { existing: 'replace' }));
-      (w.file.brew.spell as Obj[]).push(spell('Flare', 'It is hot.'));
-      await update();
-      w.drop('world.spellList');
-      await expect(undo()).rejects.toThrow('world.spellList');
-    });
-
-    it('comes back after a Replace that makes the compendium again, and the card says so', async () => {
-      const { tab, body } = await asking();
-      expect(body).toMatch(
-        /Undo last update can't put back [^.]*Wick[^.]* now, as a compendium was deleted in Foundry since\. This makes it again: then Undo can, until the next update of Chandler\./,
-      );
-      expect(body).not.toMatch(/No changes made|can still put back/);
-      await replaceIt(tab);
-      await undo();
-      expect(texts('Wick')).toEqual([EDIT]);
-    });
-
-    it("doesn't when the entry has nothing for that compendium now", async () => {
-      for (const s of w.file.brew.spell as Obj[]) delete s.classes;
-      const { tab, body } = await asking();
-      expect(body).toMatch(
-        /Undo last update can't put back [^.]*Wick[^.]* now, as a compendium was deleted in Foundry since, and this doesn't make it again\. Once it's there, Undo can, until the next update of Chandler\./,
-      );
-      await replaceIt(tab);
-      await expect(undo()).rejects.toThrow('world.spellList');
-    });
-
-    it('is gone from the app with the next update of the entry', nextUpdate);
-  });
-
   it('nor does the app keep what an Undo can still put back after a Replace, once the entry is updated again', async () => {
     reword('You glow more.');
     await closing(() => update());
@@ -1830,26 +1943,9 @@ describe('what a Replace takes with it, on the card and by the count of the page
     const { tab, body } = await asking();
     const lost = tab.comparison!.lost.map((l) => l.name);
     expect(lost).toEqual(expect.arrayContaining(['Wick', 'Spell Lists']));
+    await tab.updating.readUndo();
     expect(tab.updating.undoesSend).toBe(true);
-    expect(body).toMatch(/Undo last update can still put back [^.]*Wick/);
-  });
-
-  it('nor is what a send took out, once an update has taken it along in its undo', async () => {
-    await closing(() => send(['Chandler'], { existing: 'replace' }));
-    // Something else of it goes with an update since.
-    const c = await compareEntry(target(), w.io);
-    expect(c.lost.map((l) => l.name)).toContain('Wick');
-    (w.file.brew.spell as Obj[]).push(spell('Flare', 'It is hot.'));
-    await update();
-    expect(pages().length).toBeGreaterThan(0);
-    const { tab, body, listed } = await asking();
-    const count = await countOf(['Chandler']);
-    await replaceIt(tab);
-    await undo();
-    expect(texts('Wick')).toEqual([EDIT]);
-    // So neither says it's lost.
-    expect([listed, count.edits, count.held]).toEqual([0, 0, undefined]);
-    expect(body).toMatch(/Undo last update can still put back [^.]*Wick/);
+    expect(body).toMatch(/Undo last update can put back [^.]*Wick/);
   });
 });
 
@@ -1865,7 +1961,7 @@ describe('an entry lost whole, then exported as a module', () => {
     const c = await compareEntry(target(), w.io);
     return updateEntry(c, {}, w.io);
   };
-  const exported = async () => {
+  const exported = async (name = 'Bloom') => {
     const m = fakeWorld(w.file.brew, 'test-book');
     // The world that's open has its own documents.
     w.open();
@@ -1880,7 +1976,7 @@ describe('an entry lost whole, then exported as a module', () => {
       },
       m.io,
     );
-    return disk.log.worlds[WORLD.key].rows[idOf('Bloom')].docs[0];
+    return disk.log.worlds[WORLD.key].rows[idOf(name)].docs[0];
   };
   /** Bloom's Update card, compared. */
   const tabOf = async () => {
@@ -1891,6 +1987,7 @@ describe('an entry lost whole, then exported as a module', () => {
     tab.follow({ prop: 'spell', entity, dirty: false });
     tab.open = 'update';
     await tab.updating.compareOnce();
+    await tab.updating.readUndo();
     return tab;
   };
   const OWN = /^Compendium\.world\./;
@@ -1961,6 +2058,19 @@ describe('an entry lost whole, then exported as a module', () => {
     expect(await exported()).toMatch(MODULE);
   });
 
+  it('the line stays for one whose Spell Lists journal a send took out, which no line names', async () => {
+    await send('all');
+    await closing(
+      () => send('all', { existing: 'replace' }),
+      (pack) => pack === 'world.spellList',
+    );
+    w.remove('Waxy');
+    expect(await exported('Waxy')).toMatch(OWN);
+    // One that has no page in it has moved.
+    w.remove('Spark');
+    expect(await exported('Spark')).toMatch(MODULE);
+  });
+
   it("the line stays when an undo file can't be read", async () => {
     await update();
     w.remove('Bloom');
@@ -2017,9 +2127,7 @@ it('a loss that comes to light while a version is noted leaves Replace to press'
   tab.replacing = true;
   await vi.waitFor(() => expect(tab.comparison?.lost).toHaveLength(1));
   await vi.waitFor(() => expect(tab.updating.isCurrent).toBe(true));
-  await vi.waitFor(() =>
-    expect(tab.updating.backOf(tab.comparison!.lost[0])).toBe('yes'),
-  );
+  expect(tab.comparison!.lost[0].undo).toBe('can');
   expect(tab.replacing).toBe(true);
 });
 
@@ -2468,6 +2576,17 @@ describe('Send to Foundry, the page', () => {
       returns('You glow again.');
       await send('all');
       expect(w.named('Glow')).toEqual([]);
+    });
+
+    it('gone with its compendium, it is new too when it is back in the file', async () => {
+      leaves();
+      await send('all');
+      w.drop('world.class');
+      await send('all');
+      expect(w.named('Chandler')).toHaveLength(1);
+      returns();
+      await send('all');
+      expect(w.named('Glow')).toHaveLength(1);
     });
 
     it('picked for removal, its copy goes too, and back in the file it is new', async () => {

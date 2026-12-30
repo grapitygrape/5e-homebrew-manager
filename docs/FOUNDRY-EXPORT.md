@@ -139,16 +139,20 @@ on a sheet, and refuses an entry that only went to a module.
   shares the document finds it in the other's undo file: its `lost` names it with
   the `row` whose Undo has it. Undo never puts an older one there: told to go on,
   it leaves the document to that other Undo, and names it. `bySend` says that a
-  send lost it, and `noPack` that its compendium was deleted since, so no Undo can
-  put it back: replacing the entry sends the file's version. An Undo puts back all
-  it holds or nothing, so another compendium it writes to being gone stops it too:
-  `undoOf` says that (`stuck`), and the cards read it before they say what Undo can do.
-  Replacing the entry leaves an update's undo file as it is, so that Undo still has the
-  lost one; what a send took out goes with it. `drops` has the edits that no Undo of an
-  entry in the file has then.
+  send lost it. An Undo puts back all it holds or nothing, so it's stuck while any
+  compendium it writes to is missing in Foundry, and works again once that's there.
+- One rule says what replacing loses of a lost document, for the cards and the
+  Send to Foundry page alike (`lost` and `drops` in `foundry-compare.ts`): its
+  edits count as lost, unless an Undo can bring back that very version as things
+  stand now. That's the Undo of an entry in the file, at least as new as the loss,
+  with every compendium it writes to in Foundry. Nothing looks ahead to what the
+  send will make. An undo file that may have it and can't be read counts as lost
+  too, and is named. What a send took out, and no update has taken along since,
+  goes with a replacement.
 - A document that left the file and stays in Foundry keeps its copy, though its entry's
   line drops it: only that tells whether "Empty first" loses an edit there. Without
-  one it's named, and not counted.
+  one it's named, and not counted. A send that makes a compendium anew drops the
+  copies from before: what they were of went with the old one.
 - What Undo leaves because it can't tell whether another entry needs it, as the
   book or an undo file couldn't be read, comes with what that was (`unread`).
 - An undo file can hold the only copy of a document. When the entry's own can't
@@ -188,8 +192,8 @@ What it can't do:
 - Mend a damaged undo file. The message has its path; moved away, the entry can
   be updated again, without what the file held.
 - Undo leaves the compendia and folders an update made, empty.
-- Undo can't put anything back into a compendium that was deleted since. Sending
-  the entry again makes the compendium anew, with the file's version.
+- Undo can't put anything back into a compendium that's missing in Foundry. Sending
+  something of that type makes the compendium anew, and Undo works after that.
 - A picture from Foundry's compendium art reads as the document's own, on both
   sides, so the list can't say that's where it's from.
 - A link into a part of another document, such as a deck's table to a card's
