@@ -1187,6 +1187,35 @@ describe('What nothing can say for sure', () => {
       );
     });
 
+    it('one lost whole keeps its question while it is compared again, with Replace off', async () => {
+      there = { is: 'removed', at: '2026-12-20T10:00:00Z' };
+      extra = {
+        ownDocsOf: () => new Set([HOT.key]),
+        lineOf: () => ({ at: '', hash: 'v1', docs: GONE }),
+        present: { uuids: new Set() },
+      };
+      const tab = await lostCard([EDITED]);
+      tab.open = 'send';
+      await tab.compare();
+      expect(hasAction(sendCard(tab), 'replace')).toBe(true);
+      let answer!: (c: EntryComparison) => void;
+      lib.compareEntry.mockReturnValue(new Promise((r) => (answer = r)));
+      tab.replacing = true;
+      await settle();
+      expect(tab.stand).toBe('reading');
+      const reading = sendCard(tab);
+      expect(hasAction(reading, 'cancel-replace')).toBe(true);
+      expect(hasAction(reading, 'send')).toBe(false);
+      expect(isDisabled(actionTag(reading, 'confirm-replace'))).toBe(true);
+      expect(reading).not.toMatch(/will be lost|No changes made/);
+      answer(compared([], { lost: [EDITED] }));
+      await settle();
+      expect(sendCard(tab)).toContain('Hot Wax: ');
+      expect(isDisabled(actionTag(sendCard(tab), 'confirm-replace'))).toBe(
+        false,
+      );
+    });
+
     it("one whose undo can't be read is named as lost, with the reason", async () => {
       there = { is: 'removed', at: '2026-12-20T10:00:00Z' };
       extra = {
@@ -1700,16 +1729,6 @@ describe('Send, for one that is there', () => {
         'the entry alone',
         { why: 'no-copy', documents: named('Guild of Fury'), stamps: {} },
         /Foundry has this already, and the app has no copy/,
-      ],
-      [
-        'after an answer',
-        {
-          why: 'no-copy',
-          documents: named('Guild of Fury'),
-          stamps: {},
-          again: true,
-        },
-        /Foundry changed meanwhile, so nothing was sent\. Foundry has this already, and the app has no copy to tell what was edited there\./,
       ],
       [
         'since the comparison',

@@ -46,6 +46,8 @@
   const stand = $derived(tab.stand);
   const there = $derived(stand === 'there');
   const unread = $derived(stand === 'unknown');
+  /** The question was asked, and what the world has is looked at again. It stays meanwhile, with the focus in it. */
+  const asksStill = $derived(stand === 'reading' && tab.replacing);
   const where = $derived(
     page && row
       ? [
@@ -112,7 +114,7 @@
   );
   /** It's there, and what differs can be told. */
   const canCompare = $derived(
-    there && !unread && !updating.tooOld && !updating.inModule,
+    (there || asksStill) && !updating.tooOld && !updating.inModule,
   );
   const comparison = $derived(updating.isCurrent ? updating.comparison : null);
   /** The documents replacing it writes over: edits to what only goes along with it stay. */
@@ -186,19 +188,16 @@
     if (!asks) return '';
     if (asks.why === 'changed')
       return 'Foundry has another version of it now, so nothing was sent.';
-    const { documents, why, again } = asks;
+    const { documents, why } = asks;
     // A class's features are named, as the card doesn't show them otherwise.
     const what = documents.some((d) => d.name !== row?.name)
       ? listNames(documents)
       : 'this';
-    const said = `Foundry has ${what} already, and ${
+    return `Foundry has ${what} already, and ${
       why === 'no-copy'
         ? 'the app has no copy to tell what was edited there'
         : "this world's module can't tell what was changed there"
-    }`;
-    return again
-      ? `Foundry changed meanwhile, so nothing was sent. ${said}.`
-      : `${said}, so nothing was sent.`;
+    }, so nothing was sent.`;
   });
 
   // A result on screen has been seen, so it goes when the card is left.
@@ -334,7 +333,7 @@
         <strong>{where}</strong>
         in {world.world}{unread || there ? '' : tab.withParts}.
       </p>
-      {#if stand === 'reading'}
+      {#if stand === 'reading' && !(asksStill && canCompare)}
         <p class="send-card-muted" role="status">
           {tab.presence === 'reading'
             ? 'Reading what the world has…'
@@ -357,7 +356,7 @@
           Send {plural(linked.length, 'it', 'them')} first, or update this one after.
         </p>
       {/if}
-      {#if there || unread}
+      {#if there || unread || asksStill}
         {#if !canCompare}
           <StatusText as="p" variant="warning">
             {unread ? 'If it is, changes' : 'Changes'} you made to it in Foundry will
@@ -461,7 +460,10 @@
           yes={unread ? 'Send it' : 'Replace it'}
           action="replace"
           yesAction="confirm-replace"
-          disabled={tab.blocked || tooOld || (tab.replacing && isLooking)}
+          disabled={tab.blocked ||
+            tooOld ||
+            asksStill ||
+            (tab.replacing && isLooking)}
           onyes={() => send(true)}
         />
       {:else}
