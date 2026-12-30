@@ -394,7 +394,7 @@ export async function readApp(
   };
 }
 
-/** An entry's line, if it says what went to the world's own compendia; after a module export it says nothing of them. */
+/** An entry's line, if it says what went to the world's own compendia; one of a module export says nothing of them. */
 export function worldLine(
   log: WorldLog | undefined,
   row: string,

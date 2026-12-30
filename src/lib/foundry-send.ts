@@ -41,6 +41,11 @@
  *   has now, not what the page read earlier. An entry sent before what it links
  *   to is logged with that, and says so once it's there.
  *
+ * AS A MODULE
+ *   An entry has one line for a world. The one that says what went to the world's
+ *   own compendia stays as it is when the book is exported as a module there: Send
+ *   and Update go by it. Only an entry that never went there is logged as the module's.
+ *
  * WITH `merge` (lib/foundry-merge.ts: an update, or a send that keeps edits)
  *   What was refused is told by what the compendium has afterwards, not by name
  *   alone, so it's read back first. The copies are kept before the line: stopped
@@ -76,7 +81,7 @@ import { countedCopy, Holder } from '#lib/foundry-hold.ts';
 import { canRead, editsLost, keepAlong, keepEdits, thereIn, type Kept } from '#lib/foundry-keep.ts';
 import { NOT_ASKED, NOT_HELD, SINCE_ASKED } from '#lib/foundry-merge.ts';
 import { planSteps } from '#lib/foundry-steps.ts';
-import type { Present, SentLine, WorldLog, WorldRef } from '#lib/engine/foundry/send-log.ts';
+import { inModule, type Present, type SentLine, type WorldLog, type WorldRef } from '#lib/engine/foundry/send-log.ts';
 import { wentAt, type PackCopies, type SentCopy } from '#lib/engine/foundry/sent-copies.ts';
 import { stampOf } from '#lib/engine/foundry/entry-undo.ts';
 import { applyEdits } from '#lib/engine/foundry/apply-edits.ts';
@@ -493,6 +498,8 @@ export async function sendTicked(req: TickedSend, io: ExportIo = apiIo): Promise
   /** Those that can have a page in the Spell Lists journal, and whether that went. */
   const listing = new Set(book.rows.filter(listsSpells).map((r) => r.id));
   let listsWent = false;
+  /** A line of what went to the world itself, which an export as a module is not about. */
+  const isWorlds = (line: SentLine | undefined): boolean => module && !!line && !inModule(line);
   /**
    * Note on the lines of what goes that something prepared may be there from now on: Foundry can take
    * only part of it, or its answer can be lost. When that can't be saved, nothing is written.
@@ -504,7 +511,7 @@ export async function sendTicked(req: TickedSend, io: ExportIo = apiIo): Promise
     const rows = Object.fromEntries(
       ids.flatMap((id) => {
         const line = now?.rows[id];
-        return line && !line.prepared && withPrepared.has(id) ? [[id, { ...line, prepared: true }]] : [];
+        return line && !isWorlds(line) && !line.prepared && withPrepared.has(id) ? [[id, { ...line, prepared: true }]] : [];
       }),
     );
     if (Object.keys(rows).length) await recordSent(file, { world: world.key, name: now.name, at: now.at, packs: {}, rows });
@@ -602,6 +609,7 @@ export async function sendTicked(req: TickedSend, io: ExportIo = apiIo): Promise
       if (hash === undefined || done.has(id) || !docs.every((d) => taken.has(d))) continue;
       // Newer than a copy, a line would make what a GM deleted read as new.
       if (docs.some((d) => unkept.has(d))) continue;
+      if (isWorlds(before)) continue;
       const source = sourceOf.get(id);
       const unlinked = [...(all?.get(id)?.links ?? [])].filter((l) => !links.has(l));
       const uuids = [...docs.flatMap((d) => taken.get(d) ?? []), ...(before?.docs ?? []).filter((d) => stuck.includes(d))];

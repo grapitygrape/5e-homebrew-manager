@@ -81,7 +81,8 @@ export with a `choose` that says which of the built documents go:
   with it, is noted in `foundry-send.json` (`engine/foundry/send-log.ts`) with
   the hash of its text, the creator's own Foundry data, its translation and the
   values it keeps from Foundry (below). Another hash later reads as "Changed since sent"; one
-  whose documents the world no longer has, as "Removed in Foundry". The book and
+  whose documents the world no longer has, as "Removed in Foundry". An export as
+  a module leaves that of an entry that went to the world itself. The book and
   the rules its documents name as their source are noted beside the hash
   (`source`). They come from the file's first source and its edition, so when
   one of those changes, every entry whose documents then name another reads
@@ -97,7 +98,7 @@ export with a `choose` that says which of the built documents go:
 `lib/foundry-update.ts` brings one entry in a world's compendia up to the file,
 as `lib/foundry-compare.ts` finds it and `lib/foundry-undo.ts` takes it back,
 without losing what was edited there. It never touches a world item or an actor
-on a sheet, and refuses an entry that was last sent to a module.
+on a sheet, and refuses an entry that only went to a module.
 
 - `compareEntry` builds the entry for this world and compares it with the last
   copy sent and with what Foundry has, all in the form Foundry stores
