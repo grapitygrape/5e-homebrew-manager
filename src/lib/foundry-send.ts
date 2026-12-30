@@ -44,9 +44,9 @@
  * AS A MODULE
  *   An entry has one line for a world. The one that says what went to the world's
  *   own compendia stays as it is when the book is exported as a module there: Send
- *   and Update go by it. Once nothing it names is in the world any more, and no Undo
- *   could bring any of it back, the entry has moved, and is logged as the module's, as
- *   one that never went there is. When that can't be told, its line stays.
+ *   and Update go by it. Once nothing it names is in the world any more, and no undo
+ *   file holds any of it as lost, the entry has moved, and is logged as the module's,
+ *   as one that never went there is. When that can't be told, its line stays.
  *
  * WITH `merge` (lib/foundry-merge.ts: an update, or a send that keeps edits)
  *   What was refused is told by what the compendium has afterwards, not by name
@@ -83,7 +83,7 @@ import { countedCopy, Holder } from '#lib/foundry-hold.ts';
 import { canRead, editsLost, keepAlong, keepEdits, thereIn, type Kept } from '#lib/foundry-keep.ts';
 import { NOT_ASKED, NOT_HELD, SINCE_ASKED } from '#lib/foundry-merge.ts';
 import { planSteps } from '#lib/foundry-steps.ts';
-import { stillInUndo } from '#lib/foundry-undo.ts';
+import { lostIn } from '#lib/foundry-undo.ts';
 import { inModule, isGone, type Present, type SentLine, type WorldLog, type WorldRef } from '#lib/engine/foundry/send-log.ts';
 import { wentAt, type PackCopies, type SentCopy } from '#lib/engine/foundry/sent-copies.ts';
 import { stampOf } from '#lib/engine/foundry/entry-undo.ts';
@@ -409,14 +409,14 @@ const sameStamps = (a: Readonly<Record<string, string>>, b: Readonly<Record<stri
 const stampsIn = ({ docs }: EntryComparison): Record<string, string> =>
   Object.fromEntries(Object.entries(docs).flatMap(([key, { foundry }]) => (foundry ? [[key, stampOf(foundry)!]] : [])));
 
-/** The entries that went to the world itself, and of which nothing is there any more, nor can an Undo bring it back. */
-async function movedFrom(t: Omit<EntryTarget, 'row'>, logged: WorldLog | undefined, io: ExportIo): Promise<Set<string>> {
+/** The entries that went to the world itself, and of which nothing is there any more, nor held as lost. */
+async function movedFrom(t: Omit<EntryTarget, 'row'>, logged: WorldLog | undefined): Promise<Set<string>> {
   const own = Object.entries(logged?.rows ?? {}).filter(([, l]) => !inModule(l));
   if (!own.length) return new Set();
   const present = await readPresent(t.clientId, logged);
   const gone = own.filter(([, l]) => isGone(l, present));
-  const back = await stillInUndo(t, Object.fromEntries(gone), io);
-  return new Set(gone.flatMap(([id]) => (back.has(id) ? [] : [id])));
+  const lost = await lostIn(t, Object.fromEntries(gone));
+  return new Set(gone.flatMap(([id]) => (lost.has(id) ? [] : [id])));
 }
 
 /** Send the ticked entries, log each one Foundry took whole, and keep what went. */
@@ -511,8 +511,8 @@ export async function sendTicked(req: TickedSend, io: ExportIo = apiIo): Promise
   /** Those that can have a page in the Spell Lists journal, and whether that went. */
   const listing = new Set(book.rows.filter(listsSpells).map((r) => r.id));
   let listsWent = false;
-  /** With an export as a module: the entries that went to the world itself, and of which nothing is there or can come back. */
-  const moved = module ? await movedFrom({ file, clientId, world }, logged, io).catch(() => new Set<string>()) : new Set<string>();
+  /** With an export as a module: the entries that went to the world itself, and of which nothing is there or held as lost. */
+  const moved = module ? await movedFrom({ file, clientId, world }, logged).catch(() => new Set<string>()) : new Set<string>();
   /** A line of what went to the world itself: an export as a module is not about that. */
   const isWorlds = (id: string, line: SentLine | undefined): boolean => module && !!line && !inModule(line) && !moved.has(id);
   /**

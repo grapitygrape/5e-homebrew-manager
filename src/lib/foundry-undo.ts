@@ -54,7 +54,6 @@ import {
   type EntryUndo,
   type WorldLosses,
 } from '#lib/engine/foundry/entry-undo.ts';
-import { SENDS } from '#lib/engine/foundry/held-docs.ts';
 import type { RefusedDocument } from '#lib/engine/foundry/types.ts';
 import type { SentLine, WorldLog } from '#lib/engine/foundry/send-log.ts';
 import {
@@ -153,12 +152,14 @@ export interface UndoStep {
   saved: string[];
   /** It's of what a send took out since the last update, which goes back first. */
   bySend?: true;
-  /** It writes to a compendium Foundry hasn't got any more, so nothing of it can go back. */
+  /** It writes to a compendium Foundry hasn't got any more, so nothing of it can go back until it's there again. */
   stuck?: true;
   /** With `bySend`: the same of the update, which the next press undoes. */
   nextStuck?: true;
   /** What the update's own undo has, by `docKey`. A send that replaces the entry leaves that as it is. */
   has?: string[];
+  /** The types of the compendia that are gone, of both steps with `bySend`. A send of such a type makes it again; when the type has another one now, it's the id. */
+  needs?: string[];
 }
 
 /** What goes back with a step, unless another entry's Undo has it. */
@@ -192,65 +193,70 @@ export async function undoOf(
     (await getFoundryCatalogPacks(clientId)).map((p) => p.collection),
   );
   const isTheirs = othersIn(t, io, log);
+  const copiesIn = new Map<string, PackCopies>();
+  const needs = new Set<string>();
   /** As `undoUpdate` finds it. */
   const isStuck = async (of: EntryUndo): Promise<boolean> => {
+    let stuck = false;
     for (const { key, pack, at } of putsBack(of)) {
       if (there.has(pack)) continue;
-      const copies = await getSentCopies(file, world.key, pack);
-      if (!(await isTheirs(pack, key, at, copies[split(key)[1]]))) return true;
+      if (!copiesIn.has(pack))
+        copiesIn.set(pack, await getSentCopies(file, world.key, pack));
+      const [type, id] = split(key);
+      if (await isTheirs(pack, key, at, copiesIn.get(pack)![id])) continue;
+      stuck = true;
+      const now = log?.packs[type];
+      needs.add(now && now !== pack && there.has(now) ? pack : type);
     }
-    return false;
+    return stuck;
   };
   const own = bySend ? step.was : step;
   got.has = own ? putsBack(own).map((d) => d.key) : [];
   if (await isStuck(step)) got.stuck = true;
-  // What a send took out stays the first there is, until it's back.
-  if (bySend && (got.stuck || !step.was || (await isStuck(step.was))))
-    got.nextStuck = true;
+  if (bySend) {
+    const isNextStuck = !step.was || (await isStuck(step.was));
+    // What a send took out stays the first there is, until it's back.
+    if (got.stuck || isNextStuck) got.nextStuck = true;
+  }
+  if (needs.size) got.needs = [...needs];
   return got;
 }
 
 /**
- * Of entries that have nothing left in the world, by their `lines`: those an Undo
- * could bring something back of, their own or that of another entry that shares
- * it. All of them when an undo file can't be read, as that may be the one.
+ * Of a world's log lines (`lines`, by row id), those an undo file still holds a
+ * lost document of, whether or not that can go back now: its own, that of an
+ * entry that shares it, or the sends'. What an update only changed doesn't count:
+ * gone since, someone deleted it. All of them when an undo file can't be read, as
+ * that may be the one. Each record is read once, however many lines there are.
  */
-export async function stillInUndo(
-  t: Omit<EntryTarget, 'row'>,
+export async function lostIn(
+  { file, world }: Pick<EntryTarget, 'file' | 'world'>,
   lines: Readonly<Record<string, SentLine>>,
-  io: ExportIo = apiIo,
 ): Promise<Set<string>> {
   const ids = Object.keys(lines);
   if (!ids.length) return new Set();
-  const { lost, unread } = await getLostDocs(t.file, t.world.key);
+  const { lost, unread } = await getLostDocs(file, world.key);
   if (Object.keys(unread).length) return new Set(ids);
-  const steps = new Map<string, UndoStep | null>();
-  const stepOf = async (row: string): Promise<UndoStep | null> => {
-    if (!steps.has(row))
-      steps.set(row, await undoOf({ ...t, row }, io, { deep: true }));
-    return steps.get(row)!;
-  };
-  /** The other entries whose update lost one of these. */
-  const sharing = (id: string): string[] =>
-    Object.entries(lost).flatMap(([row, docs]) =>
-      row !== id &&
-      row !== SENDS &&
-      Object.entries(docs).some(([key, { pack }]) =>
-        lines[id].docs.some((d) => isUuidOf(d, pack, key)),
-      )
-        ? [row]
-        : [],
-    );
-  const found = new Set<string>();
-  for (const id of ids) {
-    const own = await stepOf(id);
-    if (own && !own.stuck && (own.bySend || own.has!.length)) found.add(id);
-    for (const row of sharing(id)) {
-      const step = await stepOf(row);
-      if (step && !(step.bySend ? step.nextStuck : step.stuck)) found.add(id);
+  const copiesIn = new Map<string, PackCopies>();
+  /** Rows whose own undo holds one, and each one as `<compendium>.<id>`. */
+  const [rows, docs] = [new Set<string>(), new Set<string>()];
+  for (const [row, its] of Object.entries(lost))
+    for (const [key, one] of Object.entries(its)) {
+      const { pack } = one;
+      if (!copiesIn.has(pack))
+        copiesIn.set(pack, await getSentCopies(file, world.key, pack));
+      const id = split(key)[1];
+      if (!isLost(one, copiesIn.get(pack)![id])) continue;
+      rows.add(row);
+      docs.add(`${pack}.${id}`);
     }
-  }
-  return found;
+  const isHeld = (uuid: string): boolean => {
+    const [, scope, name, , id] = uuid.split('.');
+    return docs.has(`${scope}.${name}.${id}`);
+  };
+  return new Set(
+    ids.filter((id) => rows.has(id) || lines[id].docs.some(isHeld)),
+  );
 }
 
 /** What's to do in one compendium. */

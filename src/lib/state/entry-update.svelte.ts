@@ -1214,16 +1214,22 @@ export class EntryUpdate {
     return undo.step ? 'yes' : 'no';
   }
 
-  /** The same once the entry was replaced: only what an update's undo has can come back then. null: none has it. */
-  backAfterReplace(l: LostOne): Back | null {
-    const isListed = !l.row || this.#tab.page!.rows.some((r) => r.id === l.row);
-    if (!isListed) return 'no';
+  /**
+   * The same once the entry was replaced: only what an update's undo has can come
+   * back then. 'again': replacing it makes the compendium that Undo needs again.
+   * 'unlisted': the entry of that update left the file. null: no undo has it.
+   */
+  backAfterReplace(l: LostOne): Back | 'again' | 'unlisted' | null {
+    const page = this.#tab.page!;
+    if (l.row && !page.rows.some((r) => r.id === l.row)) return 'unlisted';
     const undo = this.#undoWith(l);
     if (!undo) return 'reading';
     if (undo.problem) return 'unread';
     const { step } = undo;
     if (!step?.has?.includes(l.key)) return null;
-    return (step.bySend ? step.nextStuck : step.stuck) ? 'no' : 'yes';
+    if (!(step.bySend ? step.nextStuck : step.stuck)) return 'yes';
+    const made = page.compendiaOf(this.#tab.row!).map((c) => c.key);
+    return step.needs?.every((n) => made.includes(n)) ? 'again' : 'no';
   }
 
   /** Why it couldn't be read whether an Undo can put these back; '' when it was. */

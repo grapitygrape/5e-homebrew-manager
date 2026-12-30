@@ -1245,6 +1245,13 @@ describe('What nothing can say for sure', () => {
       await settle();
       expect(sendCard(tab)).toMatch(/put back Long Wick: locked: fury\.json/);
       expect(sendCard(tab)).not.toContain('No changes made');
+      // Its compendium is gone too, so the Undo couldn't go through now.
+      lib.compareEntry.mockResolvedValue(
+        compared([], { lost: [{ ...WICK, noPack: true }] }),
+      );
+      await tab.updating.compareAnew();
+      expect(sendCard(tab)).toMatch(/put back Long Wick: locked: fury\.json/);
+      expect(sendCard(tab)).not.toContain('No changes made');
     });
 
     it("before a Replace, one that another entry's Undo has is said with that entry", async () => {
@@ -1264,7 +1271,7 @@ describe('What nothing can say for sure', () => {
         return sendCard(tab);
       };
       expect(await said('ember')).toMatch(
-        /Undo last update for [^.]*Ember[^.]* can still put back Long Wick after this/,
+        /Undo last update for ([^.]*Ember[^.]*) can still put back Long Wick after this[^.]*, until the next update of \1\./,
       );
       const gone = await said('gone');
       expect(gone).toMatch(

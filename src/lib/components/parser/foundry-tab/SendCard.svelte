@@ -142,35 +142,40 @@
     differences.filter((d) => d.under === 'unknown').length,
   );
   const allOf = (docs: readonly LostOne[]) => listNames(docs, docs.length);
-  /** What an update's undo has, which a replacement leaves in the app: whether that Undo can put it back. */
+  /** Whether an Undo can put it back after a replacement; null for one that goes with it, or that no undo has. */
+  const after = (l: LostOne) => (l.drops ? null : updating.backAfterReplace(l));
+  /** What an update's undo has, which a replacement leaves in the app. The entry's next update doesn't. */
   const keptTexts = $derived.by(() => {
     const by = new Map<string, LostOne[]>();
     for (const l of lost) {
-      const back = l.drops ? null : updating.backAfterReplace(l);
-      if (back !== 'yes' && back !== 'no') continue;
-      const id = `${back}\n${l.row ?? ''}`;
+      const id = `${after(l) ?? ''}\n${l.row ?? ''}`;
       by.set(id, [...(by.get(id) ?? []), l]);
     }
-    return [...by].map(([id, docs]) => {
+    return [...by.values()].flatMap((docs) => {
       const it = plural(docs.length, 'it', 'them');
-      const { row: of } = docs[0];
-      const entry = page?.rows.find((r) => r.id === of);
+      const entry = page?.rows.find((r) => r.id === docs[0].row);
       const undo = `Undo last update${entry ? ` for ${entry.name}` : ''}`;
-      if (id.startsWith('yes'))
-        return `${undo} can still put back ${allOf(docs)} after this, as Foundry had ${it}.`;
-      const why =
-        of && !entry
-          ? "the entry that update was of isn't in this file any more"
-          : 'a compendium was deleted in Foundry since';
-      return `${undo} can't put back ${allOf(docs)}, as ${why}. The app keeps what Foundry had of ${it}.`;
+      const until = `until the next update of ${(entry ?? row!).name}`;
+      const cant = `${undo} can't put back ${allOf(docs)}`;
+      const deleted = 'as a compendium was deleted in Foundry since';
+      switch (after(docs[0])) {
+        case 'yes':
+          return `${undo} can still put back ${allOf(docs)} after this, as Foundry had ${it}, ${until}.`;
+        case 'again':
+          return `${cant} now, ${deleted}. This makes it again: then Undo can, ${until}.`;
+        case 'no':
+          return `${cant} now, ${deleted}, and this doesn't make it again. Once it's there, Undo can, ${until}.`;
+        case 'unlisted':
+          return `${cant}, as the entry that update was of isn't in this file any more. The app keeps what Foundry had of ${it}.`;
+        default:
+          return [];
+      }
     });
   });
-  const reading = $derived(
-    lost.filter((l) => updating.backOf(l) === 'reading'),
-  );
-  const unreadUndo = $derived(
-    lost.filter((l) => updating.backOf(l) === 'unread'),
-  );
+  const areAt = (is: 'reading' | 'unread') =>
+    lost.filter((l) => updating.backOf(l) === is || after(l) === is);
+  const reading = $derived(areAt('reading'));
+  const unreadUndo = $derived(areAt('unread'));
   /** Nothing to say of what a replacement loses or leaves. */
   const hasNone = $derived(
     [edits, added, dropped, keptTexts, reading, unreadUndo].every(
