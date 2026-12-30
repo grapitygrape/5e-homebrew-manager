@@ -51,6 +51,8 @@ export interface Written {
   saved?: number;
   /** How many saved edits it took out of the app, as Foundry has the file's own value again. */
   taken?: number;
+  /** How many it left there for part of their values, as Foundry has the file's own for the rest. */
+  cut?: number;
   /** What an undo left as it was, by name. */
   kept?: string[];
   /** What it couldn't read, so it can't be sure of those. */

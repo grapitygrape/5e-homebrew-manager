@@ -738,13 +738,21 @@ describe('the list of them', () => {
       savedOf(add, before, changedEdits(before, { add }));
     const ninety = { ...range('90'), at: 'later' };
     // What it cuts down of the earlier one is in it now.
-    expect(came([wide], [ninety])).toEqual({ saved: [ninety.id], taken: 0 });
+    expect(came([wide], [ninety])).toEqual({
+      saved: [ninety.id],
+      taken: 0,
+      cut: 0,
+    });
     const back = structuredClone(ninety);
     back.changes[0].now = back.changes[0].was;
-    expect(came([range('60')], [back])).toEqual({ saved: [], taken: 1 });
+    expect(came([range('60')], [back])).toEqual({
+      saved: [],
+      taken: 1,
+      cut: 0,
+    });
     // The same id as the one it took out.
     expect(back.id).toBe(range('60').id);
-    expect(came([wide], [back])).toEqual({ saved: [], taken: 1 });
+    expect(came([wide], [back])).toEqual({ saved: [], taken: 0, cut: 1 });
   });
 
   it('one set aside has the same reason alone and in the note of several', () => {
