@@ -84,6 +84,8 @@ export interface SendRow {
   docs: string[];
   /** Of its text as the file has it, without the translation. */
   hash: string;
+  /** The book its documents name as their source: the file's first one, whichever the entry says. Unset: they name none, as a table's. */
+  book?: string;
 }
 
 /** A document in an export: its compendium's type key and its id. */
@@ -143,6 +145,12 @@ const linksOf = (d: { data: Obj }, live = false): Set<string> => {
 const bookRow = (made: string, id: unknown): string => `${made}:${low(id)}`;
 const ruleRow = (kind: string): string => `rule:${kind}`;
 const deckRow = (name: unknown, source: unknown): string => `deck:${low(name)}|${low(source)}`;
+
+/** The book a document names as its source. */
+function bookOf({ system }: Obj): string | undefined {
+  const source = isObj(system) ? system.source : undefined;
+  return isObj(source) && typeof source.book === 'string' ? source.book : undefined;
+}
 
 /** Where a document belongs, before the rows are made: the row's id and what a new one is made from. */
 interface Place {
@@ -296,6 +304,7 @@ export function sendRows(brew: Obj, families: IntakeFamily[], packs: BuiltPack[]
   return [...rows.values()]
     .map(({ at, docs }): SendRow => {
       const sorted = [...docs.filter((d) => d.own), ...docs.filter((d) => !d.own)];
+      const book = sorted.map((d) => bookOf(d.data)).find((b) => b !== undefined);
       return {
         id: at.id,
         group: at.group,
@@ -305,6 +314,7 @@ export function sendRows(brew: Obj, families: IntakeFamily[], packs: BuiltPack[]
         records: at.records ?? [],
         docs: [...new Set(sorted.map((d) => d.key))],
         hash: valueHash(at.text ?? sorted.map((d) => d.data)),
+        ...(book !== undefined && { book }),
       };
     })
     .sort((a, b) => order.indexOf(a.group) - order.indexOf(b.group));

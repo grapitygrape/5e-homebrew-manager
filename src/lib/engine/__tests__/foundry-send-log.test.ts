@@ -37,6 +37,15 @@ describe('where an entry stands in a world', () => {
     expect(inWorld(row, 'v2', line, all)).toEqual({ is: 'changed', at: line.at });
   });
 
+  it('is changed when its documents say another book, if the log knows which they said', () => {
+    const [now, then] = [{ ...row, book: 'NEW' }, { ...line, book: 'TTR' }];
+    expect(inWorld(now, 'v1', then, all)).toEqual({ is: 'changed', at: line.at });
+    expect(inWorld(now, 'v1', { ...line, book: 'NEW' }, all).is).toBe('sent');
+    expect(inWorld(now, 'v1', line, all).is).toBe('sent');
+    const log = withSent(emptySendLog(), { world: 'a', name: 'Ashveil', at: line.at, packs: {}, rows: { [row.id]: then } });
+    expect(parseSendLog(sendLogText(log)).worlds.a.rows[row.id]).toStrictEqual(then);
+  });
+
   it('is gone when any of it is, whatever changed', () => {
     expect(inWorld(row, 'v1', line, present(uuid(ID))).is).toBe('removed');
     expect(inWorld(row, 'v2', line, present()).is).toBe('removed');

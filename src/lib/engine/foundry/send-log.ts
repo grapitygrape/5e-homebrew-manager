@@ -21,6 +21,8 @@ export interface SentLine {
   written?: string;
   /** `versionHash` of what went. */
   hash: string;
+  /** `SendRow.book` of what went. Beside the hash, so lines from before this was noted still stand. */
+  book?: string;
   /** The uuids of its documents, and of those that went along with them. */
   docs: string[];
   /** The ids of entries it links to that weren't in the world: those links are dead until it goes again. */
@@ -92,7 +94,7 @@ const stringsBy = (v: unknown): Record<string, string> =>
 function readWorld(v: Obj): WorldLog {
   const rows: Record<string, SentLine> = {};
   for (const [id, r] of Object.entries(isObj(v.rows) ? v.rows : {}))
-    if (isObj(r) && typeof r.at === 'string' && typeof r.hash === 'string') rows[id] = { at: r.at, ...(typeof r.written === 'string' && { written: r.written }), hash: r.hash, docs: strings(r.docs), ...(strings(r.unlinked).length && { unlinked: strings(r.unlinked) }), ...(typeof r.prepared === 'boolean' && { prepared: r.prepared }) };
+    if (isObj(r) && typeof r.at === 'string' && typeof r.hash === 'string') rows[id] = { at: r.at, ...(typeof r.written === 'string' && { written: r.written }), hash: r.hash, ...(typeof r.book === 'string' && { book: r.book }), docs: strings(r.docs), ...(strings(r.unlinked).length && { unlinked: strings(r.unlinked) }), ...(typeof r.prepared === 'boolean' && { prepared: r.prepared }) };
   return { name: String(v.name ?? ''), at: String(v.at ?? ''), packs: stringsBy(v.packs), rows };
 }
 
@@ -141,7 +143,7 @@ export interface InWorld {
   is:
     | 'not-sent'
     | 'sent'
-    /** Its text or its translation is another now. */
+    /** Its text, its translation or the book it names is another now. */
     | 'changed'
     /** As it was sent, but something it links to has come after it. */
     | 'links'
@@ -152,12 +154,16 @@ export interface InWorld {
   at?: string;
 }
 
+/** Whether another version went with that send than a send now would take. */
+export const isOtherVersion = (row: SendRow, version: string, line: SentLine): boolean =>
+  line.hash !== version || (line.book !== undefined && row.book !== undefined && line.book !== row.book);
+
 /** Where an entry stands in a world. `version`: its `versionHash` now. `present`: null while the world isn't open. */
 export function inWorld(row: SendRow, version: string, line: SentLine | undefined, present: Present | null): InWorld {
   if (!line) return { is: row.docs.some((key) => present?.ids.has(key.slice(key.indexOf('|') + 1))) ? 'unknown-version' : 'not-sent' };
   const at = wentAt(line);
   if (present && line.docs.some((d) => !present.uuids.has(d))) return { is: 'removed', at };
-  if (line.hash !== version) return { is: 'changed', at };
+  if (isOtherVersion(row, version, line)) return { is: 'changed', at };
   return { is: present && line.unlinked?.some((id) => present.ids.has(id)) ? 'links' : 'sent', at };
 }
 

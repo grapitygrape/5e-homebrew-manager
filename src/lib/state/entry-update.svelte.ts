@@ -66,7 +66,11 @@ import {
   savedOf,
   type SavedEdit,
 } from '#lib/engine/foundry/saved-edits.ts';
-import { inModule, type Present } from '#lib/engine/foundry/send-log.ts';
+import {
+  inModule,
+  isOtherVersion,
+  type Present,
+} from '#lib/engine/foundry/send-log.ts';
 import type { SendRow } from '#lib/engine/foundry/send-rows.ts';
 import {
   BRIDGE_FEATURES,
@@ -351,10 +355,13 @@ export class EntryUpdate {
     const { page, row } = this.#tab;
     if (!page || !row) return false;
     const { is } = page.inWorld(row);
+    const line = page.lineOf(row);
     // Some of it being removed is said before this.
     return (
       is === 'changed' ||
-      (is === 'removed' && page.lineOf(row)?.hash !== page.versionOf(row))
+      (is === 'removed' &&
+        !!line &&
+        isOtherVersion(row, page.versionOf(row), line))
     );
   }
 

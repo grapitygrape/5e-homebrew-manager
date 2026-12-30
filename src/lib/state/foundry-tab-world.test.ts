@@ -738,6 +738,62 @@ describe('an entry resting under the cursor', () => {
   });
 });
 
+describe('a book whose first source is another now', () => {
+  const sources = (...all: string[]) =>
+    void (w.file.brew._meta = {
+      sources: all.map((json) => ({ json, abbreviation: json, full: json })),
+    });
+  /** How each entry stands, once the file is read again. */
+  async function stand() {
+    const tab = await resting();
+    return Object.fromEntries(
+      tab.page!.rows.map((r) => [r.name, tab.page!.inWorld(r).is]),
+    );
+  }
+  beforeEach(async () => {
+    sources('TTR', 'NEW');
+    writeClass('Wax drips.');
+    w.file.brew.table = [
+      {
+        name: 'Drips',
+        source: 'TTR',
+        colLabels: ['d2', 'Drip'],
+        rows: [
+          ['1', 'Hot'],
+          ['2', 'Cold'],
+        ],
+      },
+    ];
+    write(SPARK, spark('Wax drips.'));
+    const { page } = await resting();
+    page!.tickAll(true);
+    await page!.send(GREYHOLLOW);
+    await settle();
+  });
+
+  it('has the entries whose documents name it changed since sent, until they went again', async () => {
+    const all = { [SPARK.name]: 'sent', Chandler: 'sent', Drips: 'sent' };
+    expect(await stand()).toEqual(all);
+    sources('NEW', 'TTR');
+    expect(await stand()).toEqual({
+      ...all,
+      [SPARK.name]: 'changed',
+      Chandler: 'changed',
+    });
+    expect(updateLine(await opened())).toBe('1 change to send');
+    await update();
+    expect((system().source as Obj).book).toBe('NEW');
+    expect(await stand()).toEqual({ ...all, Chandler: 'changed' });
+  });
+
+  it('changes nothing for one that was sent before the log knew it', async () => {
+    for (const l of Object.values(Object.values(disk.log.worlds)[0].rows))
+      delete l.book;
+    sources('NEW', 'TTR');
+    expect(new Set(Object.values(await stand()))).toEqual(new Set(['sent']));
+  });
+});
+
 describe('an edit made in Foundry', () => {
   beforeEach(() => write(SPARK, spark('Wax drips on a creature.')));
   const doc = () => w.named(SPARK.name)[0];
