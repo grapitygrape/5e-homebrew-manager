@@ -15,7 +15,13 @@ import { inWorldText } from '../engine/foundry/send-log.ts';
 import type { ExportIo, ExportOutcome } from '../foundry-export.ts';
 import type { TickedSend } from '../foundry-send.ts';
 import type { Obj } from '../util.ts';
-import { catalog, disk, readableWorld, resetDisk } from './fake-world.ts';
+import {
+  catalog,
+  disk,
+  readableWorld,
+  resetDisk,
+  world as fakeWorld,
+} from './fake-world.ts';
 
 const open = vi.hoisted(() => ({
   io: null as unknown as ExportIo,
@@ -1774,6 +1780,95 @@ describe('what a Replace takes with it, on the card and by the count of the page
     // So neither says it's lost.
     expect([listed, count.edits, count.held]).toEqual([0, 0, undefined]);
     expect(body).toMatch(/Undo last update can still put back [^.]*Wick/);
+  });
+});
+
+describe('an entry lost whole, then exported as a module', () => {
+  const target = () => ({
+    file: 'f',
+    clientId: 'c',
+    world: WORLD,
+    row: idOf('Bloom'),
+  });
+  const replaceIt = () => send(['Bloom'], { existing: 'replace' });
+  const update = async () => {
+    const c = await compareEntry(target(), w.io);
+    return updateEntry(c, {}, w.io);
+  };
+  const exported = async () => {
+    const m = fakeWorld(w.file.brew, 'test-book');
+    // The world that's open has its own documents.
+    w.open();
+    await sendTicked(
+      {
+        file: 'f',
+        clientId: 'c',
+        clear: false,
+        world: WORLD,
+        ticked: 'all',
+        module: true,
+      },
+      m.io,
+    );
+    return disk.log.worlds[WORLD.key].rows[idOf('Bloom')].docs[0];
+  };
+  const OWN = /^Compendium\.world\./;
+  const MODULE = /^Compendium\.test-book\./;
+
+  beforeEach(async () => {
+    await send(['Bloom']);
+    edit('Bloom');
+    reachTo('Bloom', 60);
+  });
+
+  it.each([
+    ['a send', replaceIt],
+    ['an update', update],
+  ])(
+    'by %s: the line stays, so the cards still lead to its Undo, and to Update after that',
+    async (_, losing) => {
+      await closing(losing);
+      expect(await exported()).toMatch(OWN);
+      const tab = new FoundryTab({
+        page: newPage(),
+        saveFirst: async () => '',
+      });
+      await tab.page!.checkWorld(client);
+      await tab.read(1);
+      const bloom = inFile('spell', 'Bloom');
+      tab.follow({ prop: 'spell', entity: bloom, dirty: false });
+      tab.open = 'update';
+      await tab.updating.compareOnce();
+      expect([tab.isLost, tab.updating.inModule]).toEqual([true, false]);
+      await tab.undo();
+      if (tab.updating.asksUndo)
+        await tab.updating.undo({ evenIfChanged: true });
+      expect(texts('Bloom')).toEqual([EDIT]);
+      await tab.page!.checkWorld(client);
+      await tab.updating.compareOnce();
+      expect(tab.updating.comparison?.differences.map((d) => d.under)).toEqual(
+        expect.arrayContaining(['file', 'foundry']),
+      );
+    },
+  );
+
+  it("a GM's removal that an earlier update's Undo could take back leaves it too", async () => {
+    await update();
+    w.remove('Bloom');
+    expect(await exported()).toMatch(OWN);
+  });
+
+  it("the line stays when an undo file can't be read", async () => {
+    await update();
+    w.remove('Bloom');
+    disk.locked.add(`${WORLD.key} ${idOf('Bloom')}`);
+    expect(await exported()).toMatch(OWN);
+  });
+
+  it("is the module's when no Undo can bring any of it back", async () => {
+    await closing(replaceIt);
+    w.drop('world.spell');
+    expect(await exported()).toMatch(MODULE);
   });
 });
 

@@ -54,6 +54,7 @@ import {
   type EntryUndo,
   type WorldLosses,
 } from '#lib/engine/foundry/entry-undo.ts';
+import { SENDS } from '#lib/engine/foundry/held-docs.ts';
 import type { RefusedDocument } from '#lib/engine/foundry/types.ts';
 import type { SentLine, WorldLog } from '#lib/engine/foundry/send-log.ts';
 import {
@@ -156,7 +157,19 @@ export interface UndoStep {
   stuck?: true;
   /** With `bySend`: the same of the update, which the next press undoes. */
   nextStuck?: true;
+  /** What the update's own undo has, by `docKey`. A send that replaces the entry leaves that as it is. */
+  has?: string[];
 }
+
+/** What goes back with a step, unless another entry's Undo has it. */
+const putsBack = (
+  of: EntryUndo,
+): { key: string; pack: string; at: string }[] => [
+  ...Object.keys(of.wrote).flatMap((key) =>
+    of.before[key] ? [{ key, pack: of.packs[split(key)[0]], at: of.at }] : [],
+  ),
+  ...Object.entries(of.lost).map(([key, { pack, at }]) => ({ key, pack, at })),
+];
 
 /** The entry's last update there, or what a send took out since; null when there's nothing to undo. `deep`: also whether that can go through, which asks the world. */
 export async function undoOf(
@@ -179,32 +192,65 @@ export async function undoOf(
     (await getFoundryCatalogPacks(clientId)).map((p) => p.collection),
   );
   const isTheirs = othersIn(t, io, log);
-  /** As `undoUpdate` finds it: what was there goes back, unless another entry's Undo has it. */
+  /** As `undoUpdate` finds it. */
   const isStuck = async (of: EntryUndo): Promise<boolean> => {
-    const docs = [
-      ...Object.keys(of.wrote).flatMap((key) =>
-        of.before[key]
-          ? [{ key, pack: of.packs[split(key)[0]], at: of.at }]
-          : [],
-      ),
-      ...Object.entries(of.lost).map(([key, { pack, at }]) => ({
-        key,
-        pack,
-        at,
-      })),
-    ];
-    for (const { key, pack, at } of docs) {
+    for (const { key, pack, at } of putsBack(of)) {
       if (there.has(pack)) continue;
       const copies = await getSentCopies(file, world.key, pack);
       if (!(await isTheirs(pack, key, at, copies[split(key)[1]]))) return true;
     }
     return false;
   };
+  const own = bySend ? step.was : step;
+  got.has = own ? putsBack(own).map((d) => d.key) : [];
   if (await isStuck(step)) got.stuck = true;
   // What a send took out stays the first there is, until it's back.
   if (bySend && (got.stuck || !step.was || (await isStuck(step.was))))
     got.nextStuck = true;
   return got;
+}
+
+/**
+ * Of entries that have nothing left in the world, by their `lines`: those an Undo
+ * could bring something back of, their own or that of another entry that shares
+ * it. All of them when an undo file can't be read, as that may be the one.
+ */
+export async function stillInUndo(
+  t: Omit<EntryTarget, 'row'>,
+  lines: Readonly<Record<string, SentLine>>,
+  io: ExportIo = apiIo,
+): Promise<Set<string>> {
+  const ids = Object.keys(lines);
+  if (!ids.length) return new Set();
+  const { lost, unread } = await getLostDocs(t.file, t.world.key);
+  if (Object.keys(unread).length) return new Set(ids);
+  const steps = new Map<string, UndoStep | null>();
+  const stepOf = async (row: string): Promise<UndoStep | null> => {
+    if (!steps.has(row))
+      steps.set(row, await undoOf({ ...t, row }, io, { deep: true }));
+    return steps.get(row)!;
+  };
+  /** The other entries whose update lost one of these. */
+  const sharing = (id: string): string[] =>
+    Object.entries(lost).flatMap(([row, docs]) =>
+      row !== id &&
+      row !== SENDS &&
+      Object.entries(docs).some(([key, { pack }]) =>
+        lines[id].docs.some((d) => isUuidOf(d, pack, key)),
+      )
+        ? [row]
+        : [],
+    );
+  const found = new Set<string>();
+  for (const id of ids) {
+    const own = await stepOf(id);
+    if (own && !own.stuck && (own.bySend || own.has!.length)) found.add(id);
+    for (const row of sharing(id)) {
+      const step = await stepOf(row);
+      if (step && !(step.bySend ? step.nextStuck : step.stuck)) found.add(id);
+    }
+  }
+  return found;
 }
 
 /** What's to do in one compendium. */

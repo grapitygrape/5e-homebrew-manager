@@ -83,7 +83,8 @@ export with a `choose` that says which of the built documents go:
   values it keeps from Foundry (below). Another hash later reads as "Changed since sent"; one
   whose documents the world no longer has, as "Removed in Foundry". An export as
   a module leaves that of an entry that went to the world itself, until nothing
-  it names is there any more: then it becomes the module's. The book and
+  it names is there any more and no Undo could bring any of it back: then it
+  becomes the module's. The book and
   the rules its documents name as their source are noted beside the hash
   (`source`). They come from the file's first source and its edition, so when
   one of those changes, every entry whose documents then name another reads
