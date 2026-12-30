@@ -56,7 +56,7 @@ import { fs, isMissing, path, type DirEntry } from '#lib/fs/index.ts';
 import { emptySendLog, parseSendLog, sendLogText, withSent, type SendLog, type SentUpdate, type WorldRef } from '#lib/engine/foundry/send-log.ts';
 import { parseCopies, withCopies, type CopiesUpdate, type PackCopies } from '#lib/engine/foundry/sent-copies.ts';
 import { lostByRow, parseUndo, withUndo, type EntryUndo, type UndoUpdate, type WorldLosses } from '#lib/engine/foundry/entry-undo.ts';
-import { mergeNewest, mergeUndo, withMoved } from '#lib/engine/foundry/world-merge.ts';
+import { mergeNewest, mergeUndo, withEditsMoved, withMoved } from '#lib/engine/foundry/world-merge.ts';
 import { changedEdits, editsText, parseEdits, type SavedEdit } from '#lib/engine/foundry/saved-edits.ts';
 import { isBuildKind, lossWaiting, type BuildListing, type BuildResult, type BuildSourceStored } from '#lib/engine/build/index.ts';
 import {
@@ -254,9 +254,18 @@ async function moving<T>(file: string, move: () => Promise<T>): Promise<T> {
   }
 }
 
+/** The same for the note each saved edit has of the world. When they can't be read, no book is built or sent, so it waits for the next time. */
+const moveEdits = (brewFile: string, key: string, was: string): Promise<void> =>
+  inTurn(editsPath(brewFile), async () => {
+    const edits = await getSavedEdits(brewFile).catch(() => []);
+    const moved = withEditsMoved(edits, { key, was });
+    if (moved !== edits) await moving(editsPath(brewFile), () => writeAtomic(editsPath(brewFile), editsText(moved)));
+  });
+
 /**
  * What's under a world's address (`was`), merged into what's under its id: the
- * copies and undo files, then the log, and only then the address's folder goes.
+ * copies and undo files, what the saved edits note of it, then the log, and only
+ * then the address's folder goes.
  * Merging twice is the same as once, so stopped at any step, the next time
  * finishes it. That throws, and so does a file of both that can't be read:
  * nothing may change under the id while newer records wait under the address.
@@ -287,6 +296,7 @@ const moveWorld = (brewFile: string, key: string, was: string): Promise<void> =>
       for (const name of copies ?? []) await merge(name, parseCopies, mergeNewest);
       for (const name of (await moving(from, () => jsonIn(path.join(from, 'undo')))) ?? []) await merge(path.join('undo', name), parseUndo, mergeUndo);
     }
+    await moveEdits(brewFile, key, was);
     const moved = withMoved(log, { key, was });
     if (moved !== log) await moving(sendLogPath(brewFile), () => writeAtomic(sendLogPath(brewFile), sendLogText(moved)));
     if (left) await moving(from, () => fs().rename(from, path.join(path.dirname(from), `merged-${textHash(was)}-${Date.now().toString(36)}`)));

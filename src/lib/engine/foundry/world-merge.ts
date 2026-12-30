@@ -18,6 +18,9 @@
  *   its documents was read back it stays in place, and the other goes into the
  *   one before it (`was`), which counts if nothing is written.
  *
+ * The edits saved from Foundry are the book's, not a world's, so only their note
+ * of the world follows (`withEditsMoved`).
+ *
  * Pure.
  */
 import {
@@ -26,6 +29,7 @@ import {
   withLosses,
   type EntryUndo,
 } from './entry-undo.ts';
+import type { SavedEdit } from './saved-edits.ts';
 import type { SendLog, WorldLog, WorldRef } from './send-log.ts';
 import { wentAt } from './sent-copies.ts';
 
@@ -71,6 +75,27 @@ export function withMoved(
     ...log,
     worlds: { ...worlds, [key]: mine ? mergeWorlds(mine, other) : other },
   };
+}
+
+/**
+ * The saved edits, with Foundry's ids noted under a world's address under its own
+ * key; the same list when there are none. Without them a part kept from Foundry
+ * isn't known again there, and would be saved a second time. Of two, the ids of
+ * the later send: that's the copy that stays.
+ */
+export function withEditsMoved(
+  edits: SavedEdit[],
+  { key, was }: Pick<WorldRef, 'key' | 'was'>,
+): SavedEdit[] {
+  if (was === undefined || was === key) return edits;
+  if (!edits.some((e) => e.worlds[was])) return edits;
+  return edits.map((e) => {
+    const { [was]: other, ...worlds } = e.worlds;
+    if (!other) return e;
+    const mine = worlds[key];
+    const stays = mine && mine.since >= other.since ? mine : other;
+    return { ...e, worlds: { ...worlds, [key]: stays } };
+  });
 }
 
 /** An entry's undo file. `mine` null: emptied, as its last update was undone. */

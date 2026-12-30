@@ -531,6 +531,19 @@ describe('a world whose bridge says its own id', () => {
     await expectMerged(book);
   });
 
+  it('has the edits saved from Foundry follow it too: of two addresses, the ids from the later send', async () => {
+    const book = 'Saved edits.json';
+    const from = (since: string) => ({ since, ids: [`id of ${since}`] });
+    const edit = (id: string, worlds: SavedEdit['worlds']): SavedEdit => ({
+      id, at: DEC, doc: 'spell|x', part: [{ kind: 'activities', id: 'a', type: 'save', name: '' }], worlds, heading: 'Spark', what: 'Range', value: null,
+      changes: [{ path: `range.${id}`, was: '30', now: '60' }], marks: [[], []],
+    });
+    const other = { 'elsewhere|http://localhost:30000': from(JAN) };
+    await changeSavedEdits(book, { add: [edit('one', { [HERE]: from(JAN), ...other }), edit('two', { [HERE]: from(JAN), [THERE]: from(DEC) })] });
+    await visit(book, [THERE, HERE]);
+    expect((await getSavedEdits(book)).map((e) => e.worlds)).toEqual([{ ...other, [KEY]: from(JAN) }, { [KEY]: from(DEC) }]);
+  });
+
   it("moves the copies and undo with the log when the world's folder is there without a log line", async () => {
     const book = 'No line.json';
     await keep(book, HERE);
