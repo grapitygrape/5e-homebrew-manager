@@ -16,7 +16,11 @@
   import SendProgress from '#lib/components/foundry-send/SendProgress.svelte';
   import type { Difference } from '#lib/engine/foundry/doc-merge.ts';
   import { shortDay } from '#lib/engine/foundry/send-log.ts';
-  import { sectionOf, type Section } from '#lib/state/entry-update.svelte.ts';
+  import {
+    sectionOf,
+    type Back,
+    type Section,
+  } from '#lib/state/entry-update.svelte.ts';
   import type { LostOne } from '#lib/state/foundry-work.svelte.ts';
   import type {
     FoundryCard,
@@ -135,25 +139,31 @@
     of.map((n) => n.name).join(', ');
   const lost = $derived(comparison?.lost ?? []);
   const ownLost = $derived(lost.filter((l) => !l.row));
+  /** Whether Undo can put back all of these, which go back together. */
+  function backOf(docs: readonly LostOne[]): Back {
+    const all = docs.map((l) => updating.backOf(l));
+    const [first] = (['no', 'reading', 'unread'] as const).filter((is) =>
+      all.includes(is),
+    );
+    return first ?? 'yes';
+  }
   /** What a send took out goes back first, by itself, unless an update carries it. */
   const ownGroups = $derived(
     [true, false].flatMap((bySend) => {
       const docs = ownLost.filter((l) => !!l.bySend === bySend);
-      const noUndo = updating.isUndoRead && !undoable;
-      return docs.length
-        ? [{ bySend, docs, can: !noUndo && updating.canPutBack(docs[0]) }]
-        : [];
+      return docs.length ? [{ bySend, docs, back: backOf(docs) }] : [];
     }),
   );
   /** The group Undo is shown with: what it puts back now. */
   const undoGroup = $derived(
-    ownGroups.find((g) => g.can && g.bySend && updating.undoesSend) ??
-      ownGroups.findLast((g) => g.can),
+    ownGroups.find(
+      (g) => g.back === 'yes' && g.bySend && updating.undoesSend,
+    ) ?? ownGroups.findLast((g) => g.back === 'yes'),
   );
   const them = (docs: readonly unknown[]) => plural(docs.length, 'it', 'them');
-  function howBack({ bySend, docs, can }: (typeof ownGroups)[number]): string {
+  function howBack({ bySend, docs, back }: (typeof ownGroups)[number]): string {
     const it = them(docs);
-    if (!can) return stuckText(docs, ownLost);
+    if (back !== 'yes') return noBackText(docs, back);
     if (updating.undoesSend)
       return bySend
         ? `Undo puts ${it} back.`
@@ -163,12 +173,13 @@
   /** Sending the entry itself again is enough, not all that goes with it. */
   const isOwn = (docs: readonly LostOne[]): boolean =>
     !!page && !!row && docs.every((l) => page.ownDocsOf(row).has(l.key));
-  /** What there is for those no Undo puts back any more. `beside`: whose compendium may be the reason. */
-  function stuckText(
-    docs: readonly LostOne[],
-    beside: readonly LostOne[] = docs,
-  ): string {
-    const why = beside.some((l) => l.noPack)
+  /** What there is for those no Undo puts back any more, or nobody knows of. */
+  function noBackText(docs: readonly LostOne[], back: Back): string {
+    if (back === 'reading')
+      return `Checking whether Undo can put ${them(docs)} back…`;
+    if (back === 'unread')
+      return `The app couldn't read whether Undo can put ${them(docs)} back: ${updating.undoProblem(docs)}`;
+    const why = docs.some((l) => updating.isStuck(l))
       ? ', as a compendium was deleted in Foundry since'
       : '';
     return `Undo can't put ${them(docs)} back any more${why}. ${
@@ -186,7 +197,7 @@
       id,
       entry: page?.rows.find((r) => r.id === id)?.name,
       docs,
-      can: docs.every((l) => updating.canPutBack(l)),
+      back: backOf(docs),
     }));
   });
   /** Those the list has with no pick. */
@@ -500,21 +511,21 @@
             {howBack(g)}
           </p>
           {#if g === undoGroup}{@render undoControl()}{/if}
-          {#if !g.can && isOwn(g.docs)}{@render goToSend()}{/if}
+          {#if g.back === 'no' && isOwn(g.docs)}{@render goToSend()}{/if}
         </div>
       {/each}
-      {#each lostElsewhere as { id, entry, docs, can } (id)}
+      {#each lostElsewhere as { id, entry, docs, back } (id)}
         <div class="foundry-tab-notice">
           <p>
             An update of {entry ?? "an entry that isn't in this file any more"} took
             {names(docs)} out of Foundry without meaning to. Nobody removed {them(
               docs,
             )} there.
-            {can
+            {back === 'yes'
               ? `Go Back, put the cursor in ${entry} and open Update there: Undo last update gets ${them(docs)} back.`
-              : stuckText(docs)}
+              : noBackText(docs, back)}
           </p>
-          {#if !can && isOwn(docs)}{@render goToSend()}{/if}
+          {#if back === 'no' && isOwn(docs)}{@render goToSend()}{/if}
         </div>
       {/each}
       {#if unsure.length}

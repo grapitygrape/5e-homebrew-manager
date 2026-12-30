@@ -100,7 +100,7 @@ import type {
   SendAsks,
 } from '#lib/foundry-export.ts';
 import { tooOldToSend } from '#lib/foundry-send.ts';
-import { EntryUpdate } from '#lib/state/entry-update.svelte.ts';
+import { EntryUpdate, type Back } from '#lib/state/entry-update.svelte.ts';
 import { foundry } from '#lib/state/foundry.svelte.ts';
 import {
   BUSY,
@@ -805,29 +805,59 @@ export class FoundryTab {
     );
   }
 
-  /** Of one that `isLost`, what an Undo can still put back. */
-  get #undoableLost(): LostOne[] {
-    if (!this.isLost) return [];
+  /** Of one that `isLost`: those an Undo can put back, those it can't, and those it isn't known of. */
+  get #lostBy(): Record<Back, LostOne[]> {
     const { updating } = this;
-    return updating.comparison!.lost.filter((l) => updating.canPutBack(l));
+    const lost = this.isLost ? updating.comparison!.lost : [];
+    const of = (is: Back) => lost.filter((l) => updating.backOf(l) === is);
+    return {
+      yes: of('yes'),
+      no: of('no'),
+      reading: of('reading'),
+      unread: of('unread'),
+    };
   }
 
-  /** An Undo can still put back some of one that `isLost`. */
-  get canPutBack(): boolean {
-    return this.#undoableLost.length > 0;
+  /** Those that only go along with it, which replacing it leaves missing. */
+  #along(lost: readonly LostOne[]): LostOne[] {
+    const own = this.page!.ownDocsOf(this.row!);
+    return lost.filter((l) => !own.has(l.key));
+  }
+
+  /** Update has more to say of one that `isLost` than that replacing it is what's left. */
+  get updateHelps(): boolean {
+    const { no, ...rest } = this.#lostBy;
+    return (
+      Object.values(rest).some((l) => l.length > 0) ||
+      this.#along(no).length > 0
+    );
   }
 
   /** What can bring back one that `isLost`: the Undo of each entry whose update took some of it, or else replacing it. */
   get howBack(): string {
     if (!this.isLost) return '';
-    const { lost } = this.updating.comparison!;
-    const back = this.#undoableLost;
-    if (!back.length)
-      return `${
-        lost.some((l) => l.noPack)
-          ? 'Its compendium was deleted in Foundry since'
-          : "The entry whose update that was isn't in this file any more"
-      }, so Undo can't put it back. Replacing it sends this file's version.`;
+    const { updating } = this;
+    const { yes: back, no, reading, unread } = this.#lostBy;
+    if (reading.length) return 'Checking whether Undo can put it back…';
+    const untold = unread.length
+      ? `The app couldn't read whether Undo can put ${back.length ? listNames(unread) : 'it'} back: ${updating.undoProblem(unread)}`
+      : '';
+    if (!back.length && untold) return untold;
+    const along = this.#along(no);
+    if (!back.length) {
+      const why = no.some((l) => l.noPack)
+        ? 'Its compendium was deleted in Foundry since, so '
+        : no.some((l) => updating.isStuck(l))
+          ? 'A compendium that Undo writes to was deleted in Foundry since, so '
+          : no.some((l) => l.row)
+            ? "The entry whose update that was isn't in this file any more, so "
+            : '';
+      return `${why}Undo can't put it back. Replacing it sends this file's version${
+        along.length
+          ? `, but not of ${listNames(along)}. Update says what does`
+          : ''
+      }.`;
+    }
     const others = this.page!.rows.filter((r) =>
       back.some((l) => l.row === r.id),
     );
@@ -837,9 +867,11 @@ export class FoundryTab {
       ? `Update can put back part of it, and ${undo} the rest.`
       : 'Update can put it back as it was.';
     const how = back.some((l) => !l.row) ? ofOwn : ofOthers;
-    return back.length < lost.length
-      ? `${how} Not all of it: replacing it sends this file's version of the rest.`
-      : how;
+    // Not by replacing it: that writes over what the Undo has.
+    const rest = no.length
+      ? `That doesn't bring back ${listNames(no)}. Update says what does.`
+      : '';
+    return [how, rest, untold].filter(Boolean).join(' ');
   }
 
   /** The open Send card needs to know what the world has: for a question, or to tell whether an update or a send lost the entry. */

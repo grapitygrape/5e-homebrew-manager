@@ -117,8 +117,6 @@
   const differences = $derived(
     updating.isCurrent ? updating.comparison!.differences : null,
   );
-  /** What a replacement loses isn't listed yet. */
-  const isLooking = $derived(canCompare && !differences && !updating.problem);
   /** The documents replacing it writes over: edits to what only goes along with it stay. */
   const own = $derived(
     page && row && tab.replacing ? page.ownDocsOf(row) : new Set<string>(),
@@ -139,13 +137,21 @@
       .length ?? 0,
   );
 
-  /** Of its own, what an Undo could put back until then. */
+  /** Of its own, what an Undo could put back until then, or may. */
   const lost = $derived(
     updating.isCurrent
       ? updating.comparison!.lost.filter(
-          (l) => own.has(l.key) && updating.canPutBack(l),
+          (l) => own.has(l.key) && updating.backOf(l) !== 'no',
         )
       : [],
+  );
+  const isReading = $derived(
+    lost.some((l) => updating.backOf(l) === 'reading'),
+  );
+  const undoProblem = $derived(updating.undoProblem(lost));
+  /** What a replacement loses isn't known yet. */
+  const isLooking = $derived(
+    canCompare && (isReading || (!differences && !updating.problem)),
   );
 
   /** Why the last send wrote nothing. */
@@ -353,7 +359,7 @@
               Update changes only what's different and keeps edits made there.
             {/if}
           </p>
-          {#if !tab.isLost || tab.canPutBack}
+          {#if !tab.isLost || tab.updateHelps}
             <div>{@render goToUpdate()}</div>
           {/if}
         {:else}
@@ -376,6 +382,13 @@
                     <li>{a.heading}: Added, {a.foundry}</li>
                   {/each}
                 </ul>
+              {/if}
+              {#if isReading}
+                <p>Checking whether Undo can put that back…</p>
+              {:else if undoProblem}
+                <p>
+                  The app couldn't read whether Undo can put that back: {undoProblem}
+                </p>
               {/if}
               {#if untold}
                 <p>

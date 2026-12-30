@@ -431,6 +431,7 @@ describe("Update's line", () => {
       lineOf: () => ({ at: '', hash: 'v1', docs }),
       present: { uuids: new Set() },
     };
+    lib.undoOf.mockResolvedValue({ at: '2026-12-27T10:00:00Z' });
     const key = 'class|fury';
     const said = async (more: Partial<EntryComparison>) => {
       const is = { docs: docsOf(['fury', false]), ...more };
@@ -1089,6 +1090,7 @@ describe('What nothing can say for sure', () => {
   describe('what a send took out', () => {
     const HOT = { key: 'class|hot', name: 'Hot Wax', bySend: true } as const;
     const WICK = { key: 'class|wick', name: 'Long Wick' };
+    const GONE = ['Compendium.world.classes.Item.hot'];
     const lostCard = async (
       lost: EntryComparison['lost'],
       step: object | null = { bySend: true },
@@ -1155,6 +1157,70 @@ describe('What nothing can say for sure', () => {
       // Only that of its own goes with a new copy.
       expect(sendCard(own)).toContain('Hot Wax: ');
       expect(sendCard(own)).not.toContain('Long Wick: ');
+    });
+
+    it("before a Replace, nothing says what Undo can't do until that was read", async () => {
+      extra = { ownDocsOf: () => new Set([HOT.key]) };
+      const tab = await lostCard([HOT]);
+      tab.open = 'send';
+      let answer = (_: unknown) => {};
+      lib.undoOf.mockReturnValue(new Promise((done) => (answer = done)));
+      tab.replacing = true;
+      await settle();
+      const reading = sendCard(tab);
+      expect(lib.undoOf).toHaveBeenCalled();
+      expect(isDisabled(actionTag(reading, 'confirm-replace'))).toBe(true);
+      expect(reading).not.toMatch(/Undo can't|No changes made/);
+      answer({ at: '2026-12-27T10:00:00Z', saved: [], bySend: true });
+      await settle();
+      expect(sendCard(tab)).toContain('Hot Wax: ');
+      expect(isDisabled(actionTag(sendCard(tab), 'confirm-replace'))).toBe(
+        false,
+      );
+    });
+
+    it("one whose undo can't be read is named as lost, with the reason", async () => {
+      there = { is: 'removed', at: '2026-12-20T10:00:00Z' };
+      extra = {
+        ownDocsOf: () => new Set([HOT.key]),
+        lineOf: () => ({ at: '', hash: 'v1', docs: GONE }),
+        present: { uuids: new Set() },
+      };
+      lib.undoOf.mockRejectedValue(new Error('locked: fury.json'));
+      lib.compareEntry.mockResolvedValue(compared([], { lost: [HOT] }));
+      const tab = await tabOf('send');
+      await tab.compare();
+      expect(sendCard(tab)).toContain('locked: fury.json');
+      expect(sendCard(tab)).not.toMatch(/Undo can't/);
+      expect(hasAction(sendCard(tab), 'go-to-update')).toBe(true);
+      tab.replacing = true;
+      await settle();
+      expect(sendCard(tab)).toContain('Hot Wax: ');
+      expect(sendCard(tab)).toContain('locked: fury.json');
+    });
+
+    it("another entry's Undo that can't be read, or go through, isn't promised either", async () => {
+      lib.compareEntry.mockResolvedValue(
+        compared([], { lost: [{ ...WICK, row: 'ember' }] }),
+      );
+      const said = async () => card(await tabOf('update'));
+      const undos = (ember: () => unknown) =>
+        lib.undoOf.mockImplementation(async (t: EntryTarget) =>
+          t.row === 'ember' ? ember() : null,
+        );
+      undos(() => {
+        throw new Error('locked: ember.json');
+      });
+      const tab = await tabOf('update');
+      await tab.compare();
+      expect(card(tab)).toContain('locked: ember.json');
+      expect(card(tab)).not.toMatch(/Undo can't|Undo last update gets/);
+      undos(() => ({ at: '2026-12-27T10:00:00Z', saved: [], stuck: true }));
+      await tab.compare();
+      expect(card(tab)).toMatch(
+        /Undo can't put it back any more, as a compendium was deleted/,
+      );
+      expect(await said()).not.toContain('Undo last update gets');
     });
 
     it('right after the send that lost it, before anything was compared', async () => {

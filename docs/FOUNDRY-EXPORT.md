@@ -139,7 +139,9 @@ on a sheet, and refuses an entry that only went to a module.
   the `row` whose Undo has it. Undo never puts an older one there: told to go on,
   it leaves the document to that other Undo, and names it. `bySend` says that a
   send lost it, and `noPack` that its compendium was deleted since, so no Undo can
-  put it back: replacing the entry sends the file's version.
+  put it back: replacing the entry sends the file's version. An Undo puts back all
+  it holds or nothing, so another compendium it writes to being gone stops it too:
+  `undoOf` says that (`stuck`), and the cards read it before they say what Undo can do.
 - What Undo leaves because it can't tell whether another entry needs it, as the
   book or an undo file couldn't be read, comes with what that was (`unread`).
 - An undo file can hold the only copy of a document. When the entry's own can't

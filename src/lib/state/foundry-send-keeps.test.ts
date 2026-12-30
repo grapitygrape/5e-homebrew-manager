@@ -6,7 +6,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'svelte/server';
-import { actionTags } from '../__tests__/actions.ts';
+import { actionTags, hasAction } from '../__tests__/actions.ts';
 import {
   BRIDGE_FEATURES,
   type BridgeClientInfo,
@@ -74,6 +74,10 @@ const { SendPage } = await import('./send-page.svelte.ts');
 const { BookSend } = await import('./book-send.svelte.ts');
 const { default: SendProblems } =
   await import('../components/foundry-send/SendProblems.svelte');
+const { default: SendCard } =
+  await import('../components/parser/foundry-tab/SendCard.svelte');
+const { default: UpdateCard } =
+  await import('../components/parser/foundry-tab/UpdateCard.svelte');
 const { AgentPick } = await import('./agent-pick.svelte.ts');
 const { FoundryTab } = await import('./foundry-tab.svelte.ts');
 const { sendBook, sendTicked } = await import('../foundry-send.ts');
@@ -1540,6 +1544,116 @@ describe('a send of the ticked entries', () => {
     catalog.packs.mockRejectedValueOnce(new Error('It took too long.'));
     await expect(send(['Bloom'])).rejects.toThrow('It took too long.');
     expect(texts('Bloom')).toEqual([EDIT]);
+  });
+});
+
+describe('what an Undo can still put back, once a compendium was deleted', () => {
+  const update = async (name: string) => {
+    const target = {
+      file: 'f',
+      clientId: 'c',
+      world: WORLD,
+      row: idOf(name),
+    };
+    const c = await compareEntry(target, w.io);
+    const picks = c.differences.map((d) => [d.id, 'file'] as const);
+    return updateEntry(c, Object.fromEntries(picks), w.io);
+  };
+  /** The entry with a card open, compared; nothing else was read for it. */
+  const cardOf = async (
+    prop: string,
+    name: string,
+    card: 'send' | 'update',
+  ) => {
+    const page = newPage();
+    const tab = new FoundryTab({ page, saveFirst: async () => '' });
+    await page.checkWorld(client);
+    await tab.read(1);
+    tab.follow({ prop, entity: inFile(prop, name), dirty: false });
+    tab.open = card;
+    await tab.updating.compareOnce();
+    return tab;
+  };
+  const shown = (tab: InstanceType<typeof FoundryTab>): string =>
+    render(tab.open === 'send' ? SendCard : UpdateCard, {
+      props: { tab, onopen: () => {} },
+    })
+      .body.replace(/<!--[\s\S]*?-->/g, '')
+      .replace(/\s+/g, ' ');
+
+  describe("an update lost the journal, a send the class with a GM's edit, and the journal's compendium is gone", () => {
+    beforeEach(async () => {
+      await send('all');
+      inFile('classFeature', 'Wick').entries = ['You glow anew.'];
+      (w.file.brew.spell as Obj[]).push(spell('Flare', 'It is hot.'));
+      await closing(
+        () => update('Chandler'),
+        (pack) => pack === 'world.spellList',
+      );
+      edit('Wick');
+      await closing(
+        () => send(['Chandler'], { existing: 'replace' }),
+        (pack) => pack === 'world.class',
+      );
+      expect(w.named('Wick')).toEqual([]);
+      w.drop('world.spellList');
+    });
+
+    it('the Send card, opened first, points to Undo, and names the edit before Replace', async () => {
+      const tab = await cardOf('class', 'Chandler', 'send');
+      const body = shown(tab);
+      expect(body).not.toMatch(/Undo can't/);
+      expect(body).toContain('Update can put it back as it was.');
+      expect(hasAction(body, 'go-to-update')).toBe(true);
+      // Replace leaves the journal away, and would write over what Undo has.
+      expect(body).toMatch(/doesn't bring back Spell Lists/);
+      expect(body).not.toContain('Replacing it sends');
+      tab.replacing = true;
+      await vi.waitFor(() => expect(tab.updating.isCurrent).toBe(true));
+      expect(shown(tab)).toContain('Wick: what Foundry had');
+      expect(shown(tab)).not.toContain('No changes made in Foundry were found');
+    });
+
+    it('and that Undo puts the edit back', async () => {
+      const tab = await cardOf('class', 'Chandler', 'send');
+      tab.open = 'update';
+      const body = shown(tab);
+      expect(body).toMatch(
+        /A send took [^.]*Wick[^.]* out .* Undo puts them back/,
+      );
+      expect(body).toMatch(
+        /Spell Lists[^.]* out .* Undo can't put it back any more, as a compendium was deleted .* Replace everything/,
+      );
+      expect(actionTags(body, 'undo-update')).toHaveLength(1);
+      await tab.undo();
+      expect(tab.lastWritten).toMatchObject({ did: 'undo', error: '' });
+      expect(texts('Wick')).toEqual([EDIT]);
+    });
+  });
+
+  it("isn't what an update lost, when it also wrote to that compendium: Replace brings it", async () => {
+    await send(['Soot Deck']);
+    inFile('card', 'Ash').entries = ['You sneeze twice.'];
+    inFile('deck', 'Soot Deck').entries = ['Draw two.'];
+    // The deck went first.
+    await closing(
+      () => update('Soot Deck'),
+      (pack) => pack === 'world.card',
+    );
+    w.drop('world.deck');
+    const tab = await cardOf('deck', 'Soot Deck', 'update');
+    const body = shown(tab);
+    expect(body).not.toMatch(/Undo puts/);
+    expect(hasAction(body, 'undo-update')).toBe(false);
+    expect(body).toMatch(
+      /Undo can't put it back any more, as a compendium was deleted .* Replace with a new copy, on the Send card/,
+    );
+    expect(hasAction(body, 'go-to-send')).toBe(true);
+    tab.open = 'send';
+    expect(shown(tab)).toMatch(/Undo can't put it back\. Replacing it sends/);
+    await tab.send([], { replace: true });
+    const now = [inPack('world.deck'), inPack('world.card')];
+    expect(now.map((docs) => docs.length)).toEqual([1, 1]);
   });
 });
 

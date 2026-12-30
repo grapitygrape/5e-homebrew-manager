@@ -23,7 +23,9 @@
  *   - The undo is dropped once all it holds is back, or named so. It stays when
  *     the other undo file couldn't be read, as this may have the only copy, or
  *     the book, to tell whether what the update made is another entry's.
- *   - One Foundry has but can't read stops it before anything is written.
+ *   - One Foundry has but can't read stops it before anything is written. So
+ *     does a compendium it writes to that was deleted since, which `undoOf` can
+ *     tell beforehand (`stuck`).
  *   - When another address's records were merged in meanwhile, it says so and can
  *     be tried again: those may hold the only copy of a document.
  *   - Compendia and folders the update made stay. So do the edits saved from
@@ -49,6 +51,7 @@ import {
   mayBeLost,
   stampOf,
   withBack,
+  type EntryUndo,
   type WorldLosses,
 } from '#lib/engine/foundry/entry-undo.ts';
 import type { RefusedDocument } from '#lib/engine/foundry/types.ts';
@@ -106,21 +109,102 @@ async function heldBy(
   }
 }
 
-/** When the entry's last update there was, if it can be undone, and the ids of the edits saved in the app with it. `bySend`: it's of what a send took out since, which goes back first. */
+/**
+ * Whether a missing document is another entry's to put back: its update lost it
+ * after this entry's of `at` had it. `copy`: the document's.
+ */
+function othersIn(
+  t: EntryTarget,
+  io: ExportIo,
+  log: WorldLog | undefined,
+  /** Told why it can't be sure. */
+  noteUnread: (why: string) => void = () => undefined,
+) {
+  const { file, world, row } = t;
+  let losses: WorldLosses | undefined;
+  let isUnread: ReturnType<typeof mayBeUnread> | undefined;
+  return async (
+    pack: string,
+    key: string,
+    at: string,
+    copy: SentCopy | undefined,
+  ): Promise<'yes' | 'maybe' | undefined> => {
+    losses ??= await getLostDocs(file, world.key);
+    const later = Object.entries(losses.lost).some(
+      ([id, { [key]: one }]) =>
+        id !== row && one?.pack === pack && one.at > at && isLost(one, copy),
+    );
+    if (later) return 'yes';
+    const unread = Object.keys(losses.unread);
+    if (!unread.length) return undefined;
+    // Any may be, when the book can't be read either.
+    isUnread ??= (await heldBy(t, io, unread, log, noteUnread)) ?? (() => true);
+    if (!isUnread(pack, key)) return undefined;
+    Object.values(losses.unread).forEach(noteUnread);
+    return 'maybe';
+  };
+}
+
+/** What an entry's Undo would undo. */
+export interface UndoStep {
+  /** When that was, and the ids of the edits saved in the app with it. */
+  at: string;
+  saved: string[];
+  /** It's of what a send took out since the last update, which goes back first. */
+  bySend?: true;
+  /** It writes to a compendium Foundry hasn't got any more, so nothing of it can go back. */
+  stuck?: true;
+  /** With `bySend`: the same of the update, which the next press undoes. */
+  nextStuck?: true;
+}
+
+/** The entry's last update there, or what a send took out since; null when there's nothing to undo. `deep`: also whether that can go through, which asks the world. */
 export async function undoOf(
   t: EntryTarget,
   io: ExportIo = apiIo,
-): Promise<{ at: string; saved: string[]; bySend?: true } | null> {
+  { deep = false }: { deep?: boolean } = {},
+): Promise<UndoStep | null> {
+  const { file, clientId, world } = t;
   // Before the undo files, which it may have to move.
-  const log = (await getSendLog(t.file, t.world)).worlds[t.world.key];
+  const log = (await getSendLog(file, world)).worlds[world.key];
   const { step, bySend } = await lastStep(t, log, io);
-  return (
-    step && {
-      at: step.at,
-      saved: step.saved ?? [],
-      ...(bySend && { bySend }),
-    }
+  if (!step) return null;
+  const got: UndoStep = {
+    at: step.at,
+    saved: step.saved ?? [],
+    ...(bySend && { bySend }),
+  };
+  if (!deep) return got;
+  const there = new Set(
+    (await getFoundryCatalogPacks(clientId)).map((p) => p.collection),
   );
+  const isTheirs = othersIn(t, io, log);
+  /** As `undoUpdate` finds it: what was there goes back, unless another entry's Undo has it. */
+  const isStuck = async (of: EntryUndo): Promise<boolean> => {
+    const docs = [
+      ...Object.keys(of.wrote).flatMap((key) =>
+        of.before[key]
+          ? [{ key, pack: of.packs[split(key)[0]], at: of.at }]
+          : [],
+      ),
+      ...Object.entries(of.lost).map(([key, { pack, at }]) => ({
+        key,
+        pack,
+        at,
+      })),
+    ];
+    for (const { key, pack, at } of docs) {
+      if (there.has(pack)) continue;
+      const copies = await getSentCopies(file, world.key, pack);
+      if (!(await isTheirs(pack, key, at, copies[split(key)[1]]))) return true;
+    }
+    return false;
+  };
+  if (await isStuck(step)) got.stuck = true;
+  // What a send took out stays the first there is, until it's back.
+  if (bySend && (got.stuck || !step.was || (await isStuck(step.was))))
+    got.nextStuck = true;
+  return got;
 }
 
 /** What's to do in one compendium. */
@@ -210,31 +294,9 @@ export async function undoUpdate(
   /** What would tell whose a document is, and couldn't be read. */
   const cantRead = new Set<string>();
   const noteUnread = (why: string): void => void cantRead.add(why);
-  let losses: WorldLosses | undefined;
-  let isUnread: ReturnType<typeof mayBeUnread> | undefined;
-  /** Whether a missing document is another entry's to put back: its update lost it after this entry's of `at` had it. */
-  const isTheirs = async (
-    pack: string,
-    key: string,
-    at: string,
-  ): Promise<'yes' | 'maybe' | undefined> => {
-    losses ??= await getLostDocs(file, world.key);
-    const later = Object.entries(losses.lost).some(
-      ([id, { [key]: one }]) =>
-        id !== row &&
-        one?.pack === pack &&
-        one.at > at &&
-        isLost(one, copyNow(pack, key)),
-    );
-    if (later) return 'yes';
-    const unread = Object.keys(losses.unread);
-    if (!unread.length) return undefined;
-    // Any may be, when the book can't be read either.
-    isUnread ??= (await heldBy(t, io, unread, log, noteUnread)) ?? (() => true);
-    if (!isUnread(pack, key)) return undefined;
-    Object.values(losses.unread).forEach(noteUnread);
-    return 'maybe';
-  };
+  const ofOthers = othersIn(t, io, log, noteUnread);
+  const isTheirs = (pack: string, key: string, at: string) =>
+    ofOthers(pack, key, at, copyNow(pack, key));
 
   let isShared: ReturnType<typeof mayBeUnread> | null | undefined;
   /**
