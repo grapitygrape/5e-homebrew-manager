@@ -107,8 +107,10 @@ import {
   REST_MS,
   targetOf,
   TODO,
+  versionIn,
   WorldQueue,
   writesOf,
+  type Went,
   type Writes,
   type Written,
 } from '#lib/state/foundry-work.svelte.ts';
@@ -902,7 +904,7 @@ export class FoundryTab {
       const { asking } = this;
       const turns = this.#turns;
       let step = '';
-      let version = '';
+      let went: Went | undefined;
       let last: Written;
       this.#found = '';
       this.#foundThere = null;
@@ -919,7 +921,7 @@ export class FoundryTab {
             writes.progress = p;
             step = p.step;
             // The page has settled what goes by now.
-            version ||= page.versionOf(row);
+            went ??= versionIn(page, row);
           },
         });
         if (outcome.asks) {
@@ -938,13 +940,13 @@ export class FoundryTab {
             );
           return;
         }
-        version ||= page.versionOf(row);
-        last = { ...about, version, outcome, error: '' };
+        went ??= versionIn(page, row);
+        last = { ...about, ...went, outcome, error: '' };
         void page.sent(worldLabel(to, installs));
       } catch (e) {
         const error = [step, errorText(e)].filter(Boolean).join(': ');
-        version ||= page.versionOf(row);
-        last = { ...about, version, outcome: null, error };
+        went ??= versionIn(page, row);
+        last = { ...about, ...went, outcome: null, error };
       }
       writes.end(target, last);
     });

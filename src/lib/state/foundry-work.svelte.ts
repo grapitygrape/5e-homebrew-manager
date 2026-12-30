@@ -12,6 +12,10 @@
  *   minutes. What comes meanwhile waits, and then only what is still wanted is
  *   asked.
  */
+import {
+  isOtherVersion,
+  type SentLine,
+} from '#lib/engine/foundry/send-log.ts';
 import type { SendRow } from '#lib/engine/foundry/send-rows.ts';
 import type { BridgeClientInfo } from '#lib/engine/foundry/types.ts';
 import type { ExportOutcome, ExportProgress } from '#lib/foundry-export.ts';
@@ -31,14 +35,24 @@ export const REST_MS = 500;
 export const targetOf = (row: SendRow, world: BridgeClientInfo): string =>
   `${row.id}\n${worldKey(world)}`;
 
+/** What went of an entry, as its line in the log tells it. */
+export type Went = Pick<SentLine, 'hash' | 'source'>;
+
+/** An entry as the page has it now. */
+export const versionIn = (page: SendPage, { id }: SendRow): Went => {
+  const row = page.rows.find((r) => r.id === id);
+  return {
+    hash: row ? page.versionOf(row) : '',
+    ...(row?.source !== undefined && { source: row.source }),
+  };
+};
+
 /** What a write from the tab came to. */
-export interface Written {
+export interface Written extends Went {
   did: 'send' | 'update' | 'undo';
   /** `targetOf` it, and the world's name. */
   target: string;
   world: string;
-  /** `versionOf` as it went. */
-  version: string;
   /** A card has shown it. */
   seen: boolean;
   /** Of a send or an update. */
@@ -93,7 +107,7 @@ export class Writes {
       (world
         ? last.target === targetOf(row, world)
         : last.target.startsWith(`${row.id}\n`)) &&
-      last.version === page.versionOf(row)
+      !isOtherVersion(row, page.versionOf(row), last)
       ? last
       : null;
   }

@@ -157,7 +157,7 @@ export interface InWorld {
 }
 
 /** Whether another version went with that send than a send now would take. */
-export const isOtherVersion = (row: SendRow, version: string, line: SentLine): boolean =>
+export const isOtherVersion = (row: SendRow, version: string, line: Pick<SentLine, 'hash' | 'source'>): boolean =>
   line.hash !== version || (line.source !== undefined && row.source !== undefined && line.source !== row.source);
 
 /** Where an entry stands in a world. `version`: its `versionHash` now. `present`: null while the world isn't open. `lost`: uuids of what went missing there by accident. */

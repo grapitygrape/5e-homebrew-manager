@@ -93,6 +93,7 @@ import {
   REST_MS,
   targetOf,
   TODO,
+  versionIn,
   writesOf,
   type WorldQueue,
   type Written,
@@ -419,7 +420,9 @@ export class EntryUpdate {
     // What a send loses is there to see before the new text is prepared.
     if (this.#waitsForPrepare && !sendCompares) return '';
     // Another text for each answer: a list that came in meanwhile can outdate the new one too.
-    if (this.#isOutdated) return `${q.id}\nagain\n${this.#last!.at}`;
+    // Not while the world is still on this question, its version being noted: asked now, it would be taken for the same one.
+    if (this.#isOutdated)
+      return this.checking ? '' : `${q.id}\nagain\n${this.#last!.at}`;
     return this.#isUnnoted ? `${q.id}\nnote` : q.id;
   }
 
@@ -1062,14 +1065,13 @@ export class EntryUpdate {
       }
       // The list it was pressed on is done with; after a failure its picks are still of use.
       if (last && !last.error) this.#forget(target);
-      const version = page.versionOf(row);
       writes.end(
         target,
         last && {
           did,
           target,
           world: to.world,
-          version,
+          ...versionIn(page, row),
           seen: false,
           outcome: null,
           error: '',
