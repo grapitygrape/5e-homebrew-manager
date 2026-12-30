@@ -121,6 +121,8 @@ let onDisk: () => void;
 let stands: Record<string, Prepared>;
 /** Some of the entry has prepared data. */
 let hasPrepared: boolean;
+/** What went missing there by accident, as the page has it. */
+let missing: Set<string>;
 let extra: Partial<Record<keyof SendPage, unknown>>;
 const sendOnly = vi.fn();
 
@@ -171,7 +173,7 @@ function pageOf(): SendPage {
     lineOf: () => line,
     versionOf: () => version,
     hasPrepared: () => hasPrepared,
-    inWorld: (row: SendRow) => inWorld(row, version, line, present),
+    inWorld: (row: SendRow) => inWorld(row, version, line, present, missing),
     copyNeedsBuild: () => false,
     documentOf: (row: SendRow) => ({
       name: row.name,
@@ -243,6 +245,7 @@ beforeEach(() => {
   bridge.clients = [world('greyhollow')];
   stands = {};
   hasPrepared = false;
+  missing = new Set();
   extra = {};
   findFoundryCopies.mockReset().mockResolvedValue({ copies: [], unread: [] });
   line = {
@@ -463,10 +466,17 @@ describe('What the cards say, and the one that is next', () => {
     version = 'v2';
     lib.compareEntry.mockResolvedValue(compared([diff({})]));
   };
-  const lost = (keys: string[], left: string[]) => {
+  const lost = (keys: string[], left: string[], ...sends: string[]) => {
     sent(left);
+    missing = new Set(keys.map((key) => uuid(key)));
     lib.compareEntry.mockResolvedValue(
-      compared([], left, { lost: keys.map((key) => ({ key, name: key })) }),
+      compared([], left, {
+        lost: keys.map((key) => ({
+          key,
+          name: key,
+          ...(sends.includes(key) && { bySend: true }),
+        })),
+      }),
     );
   };
   const module = (...features: string[]) =>
@@ -676,6 +686,71 @@ describe('What the cards say, and the one that is next', () => {
         send: `${SENT}, lost by an update`,
         view: 'Not in greyhollow',
         update: '3 documents lost',
+      },
+      'update',
+    ],
+    [
+      'a send lost some of it',
+      () => lost(['class|hot'], ['class|fury', 'class|wick'], 'class|hot'),
+      {
+        prepare: READY,
+        send: `${SENT}, some of it lost by a send`,
+        view: COPIES,
+        update: '1 document lost',
+      },
+      'update',
+    ],
+    [
+      'an update and a send each lost some of it',
+      () => lost(['class|hot', 'class|wick'], ['class|fury'], 'class|hot'),
+      {
+        prepare: READY,
+        send: `${SENT}, some of it lost by an update and a send`,
+        view: COPIES,
+        update: '2 documents lost',
+      },
+      'update',
+    ],
+    [
+      'the first send lost it, so the log has no line',
+      () => {
+        lost(OWN, [], ...OWN);
+        line = undefined;
+        missing = new Set(OWN);
+      },
+      {
+        prepare: READY,
+        send: 'Lost by a send',
+        view: 'Not in greyhollow',
+        update: '3 documents lost',
+      },
+      'update',
+    ],
+    [
+      'all of it went missing, in a slow book',
+      () => {
+        lost(OWN, []);
+        extra = { slowToBuild: true };
+      },
+      {
+        prepare: READY,
+        send: 'Missing in Foundry',
+        view: 'Not in greyhollow',
+        update: 'Missing in Foundry. Open to get it back',
+      },
+      'update',
+    ],
+    [
+      'some of it went missing, in a slow book',
+      () => {
+        lost(['class|hot'], ['class|fury', 'class|wick']);
+        extra = { slowToBuild: true };
+      },
+      {
+        prepare: READY,
+        send: `${SENT}, some of it missing there`,
+        view: COPIES,
+        update: 'Missing in Foundry. Open to get it back',
       },
       'update',
     ],

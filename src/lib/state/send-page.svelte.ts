@@ -85,7 +85,7 @@ import { wentAt } from '#lib/engine/foundry/sent-copies.ts';
 import { leftOutOf } from '#lib/engine/foundry/left-out.ts';
 import { applyEdits } from '#lib/engine/foundry/apply-edits.ts';
 import type { SavedEdit } from '#lib/engine/foundry/saved-edits.ts';
-import { isEditOf, SEND_GROUPS, versionHash, type SendGroup, type SendRow } from '#lib/engine/foundry/send-rows.ts';
+import { isEditOf, ownDocuments, SEND_GROUPS, versionHash, type SendGroup, type SendRow } from '#lib/engine/foundry/send-rows.ts';
 import type { BridgeClientInfo, WantedCopy } from '#lib/engine/foundry/types.ts';
 import { manualStepsJournal, type ExportOutcome } from '#lib/foundry-export.ts';
 import { editsLost, type LostEdits } from '#lib/foundry-keep.ts';
@@ -526,6 +526,13 @@ export class SendPage {
     return this.#compendiaFor(new Set([row.id]));
   }
 
+  /** Its own documents, by `docKey`: replacing it is about these. What only goes along with it keeps its edits. */
+  ownDocsOf(row: SendRow): ReadonlySet<string> {
+    if (!this.#book || !this.files) return new Set(row.docs);
+    const { packs, rows } = this.#book.translated(this.files.overlay);
+    return ownDocuments(rows.find((r) => r.id === row.id) ?? row, rows, packs);
+  }
+
   /** What to look for in a world to find copies of it. */
   documentOf(row: SendRow): WantedCopy | undefined {
     return this.#book && this.files ? wantedCopy(this.#book, this.files.overlay, row) : undefined;
@@ -619,7 +626,8 @@ export class SendPage {
     const { is } = this.inWorld(row);
     if (is !== 'removed') return is !== 'not-sent';
     const line = this.lineOf(row);
-    return !line || !this.#present || !isGone(line, this.#present);
+    // With no line it was lost by a send that stopped, and nothing of it is there.
+    return !!line && (!this.#present || !isGone(line, this.#present));
   }
 
   /** The world has this book's Manual Steps journal, and a send writes it again. */
@@ -673,16 +681,21 @@ export class SendPage {
     }
   }
 
+  /** What went missing there by accident: the uuids a line has, and the `docKey`s of what no line has. */
   async #lostIn(client: BridgeClientInfo, logged: WorldLog | undefined, present: Present): Promise<Set<string>> {
     const lines = Object.values(logged?.rows ?? {});
-    const missing = [...new Set(lines.flatMap((l) => l.docs.filter((d) => !present.uuids.has(d))))];
-    if (!missing.length) return new Set();
+    const named = new Set(lines.flatMap((l) => l.docs));
+    const missing = [...named].filter((d) => !present.uuids.has(d));
     // Without it they only read as removed.
     const losses = await this.#io.losses(this.file, worldKey(client)).catch(() => null);
     const lost = Object.values(losses?.lost ?? {}).flatMap((docs) => Object.entries(docs));
     // One that went again since is one somebody removed.
     const wentSince = (uuid: string, since: string) => lines.some((l) => l.docs.includes(uuid) && wentAt(l) > since);
-    return new Set(missing.filter((uuid) => lost.some(([key, { pack, since }]) => isUuidOf(uuid, pack, key) && !wentSince(uuid, since))));
+    const isIn = (uuids: ReadonlySet<string>, pack: string, key: string) => [...uuids].some((uuid) => isUuidOf(uuid, pack, key));
+    return new Set([
+      ...missing.filter((uuid) => lost.some(([key, { pack, since }]) => isUuidOf(uuid, pack, key) && !wentSince(uuid, since))),
+      ...lost.flatMap(([key, { pack }]) => (isIn(named, pack, key) || isIn(present.uuids, pack, key) ? [] : [key])),
+    ]);
   }
 
   // ---- reading ----

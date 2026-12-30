@@ -704,28 +704,18 @@ describe('an entry resting under the cursor', () => {
     expect(updateLine(tab)).toBe('2 changes to send');
   });
 
-  it("isn't left on Checking… when a slow list of the world comes in while it's compared", async () => {
-    const tab = await inTwo();
-    const page = tab.page!;
-    await rested(tab);
-    vi.useFakeTimers();
-    onTestFinished(() => void vi.useRealTimers());
-    const slow = (fn: Mock, ms: number) => {
-      const answer = fn.getMockImplementation()!;
-      fn.mockImplementation(async (...ask) => {
-        await new Promise((r) => setTimeout(r, ms));
-        return answer(...ask);
-      });
-    };
-    slow(catalog.packs, 700);
-    slow(fakeApi.getFoundryWorldInfo, 500);
-    const balm = page.rows.find((r) => r.name === 'Beeswax Balm')!;
-    void page.sendOnly(balm, GREYHOLLOW);
-    // As the pane does: only another text to compare is news.
+  const slow = (fn: Mock, ms: number) => {
+    const answer = fn.getMockImplementation()!;
+    fn.mockImplementation(async (...ask) => {
+      await new Promise((r) => setTimeout(r, ms));
+      return answer(...ask);
+    });
+  };
+  /** The pane is on screen for a while: only another text to compare is news to it. */
+  async function watched(tab: Tab, forMs = 12_000): Promise<void> {
     let asked = '';
     let callOff = () => {};
-    const start = comparisons();
-    for (let ms = 0; ms < 12_000; ms += 20) {
+    for (let ms = 0; ms < forMs; ms += 20) {
       if (asked !== tab.updating.toCompare) {
         callOff();
         asked = tab.updating.toCompare;
@@ -733,11 +723,56 @@ describe('an entry resting under the cursor', () => {
       }
       await vi.advanceTimersByTimeAsync(20);
     }
+  }
+
+  it("isn't left on Checking… when a slow list of the world comes in while it's compared", async () => {
+    const tab = await inTwo();
+    const page = tab.page!;
+    await rested(tab);
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    slow(catalog.packs, 700);
+    slow(fakeApi.getFoundryWorldInfo, 500);
+    const balm = page.rows.find((r) => r.name === 'Beeswax Balm')!;
+    void page.sendOnly(balm, GREYHOLLOW);
+    const start = comparisons();
+    await watched(tab);
     expect(w.named(balm.name)).toHaveLength(1);
     expect(tab.updating.isCurrent).toBe(true);
     expect(updateLine(tab)).toBe('Not in Greyhollow any more');
     // The send's own, and at most three of the entry.
     expect(comparisons() - start).toBeLessThanOrEqual(4);
+  });
+
+  it('nor when one comes in while its version is noted', async () => {
+    write(SPARK, spark('Wax drips.'));
+    await send();
+    line().hash = 'as it was';
+    const tab = await resting();
+    const page = tab.page!;
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    slow(catalog.packs, 700);
+    const noting = vi.spyOn(page, 'noting');
+    const { noting: note } = SendPage.prototype;
+    noting.mockImplementation((to, about, fn) =>
+      note.call(page, to, about, async () => {
+        await fn();
+        // Someone deletes it, and the world is read again.
+        if (w.named(SPARK.name).length) w.remove(SPARK.name);
+        await page.checkWorld(GREYHOLLOW);
+      }),
+    );
+    const start = comparisons();
+    await watched(tab);
+    expect(noting).toHaveBeenCalledTimes(1);
+    expect(tab.updating.isCurrent).toBe(true);
+    expect(updateLine(tab)).toBe('Not in Greyhollow any more');
+    // The first, the one that notes, and once more.
+    const all = comparisons() - start;
+    expect(all).toBeLessThanOrEqual(3);
+    await watched(tab);
+    expect(comparisons() - start).toBe(all);
   });
 });
 
@@ -813,6 +848,31 @@ describe('a book whose first source or edition is another now', () => {
       await update();
       expect(system().source).toMatchObject(has);
       expect(await stand()).toEqual(changed);
+    },
+  );
+
+  it.each([
+    ['first source', undefined, 'NEW'],
+    ['edition', 'one', 'TTR'],
+  ])(
+    'with another %s, what the last send and update came to are of an earlier version',
+    async (_what, edition, first) => {
+      const did = {
+        send: (tab: Tab) => tab.send([], { replace: true }),
+        update: (tab: Tab) => tab.updating.update(),
+      };
+      for (const [card, press] of Object.entries(did)) {
+        isAbout(undefined, 'TTR', 'NEW');
+        w.file.brew.spell = [spark(`Wax drips, before the ${card}.`)];
+        const tab = await opened();
+        tab.open = card as keyof typeof did;
+        await press(tab);
+        await settle();
+        expect(tab.lastWritten?.did).toBe(card);
+        isAbout(edition, first, 'TTR', 'NEW');
+        await tab.read(2);
+        expect(tab.lastWritten).toBeNull();
+      }
     },
   );
 

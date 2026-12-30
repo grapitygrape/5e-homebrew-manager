@@ -81,7 +81,8 @@ export with a `choose` that says which of the built documents go:
   with it, is noted in `foundry-send.json` (`engine/foundry/send-log.ts`) with
   the hash of its text, the creator's own Foundry data, its translation and the
   values it keeps from Foundry (below). Another hash later reads as "Changed since sent"; one
-  whose documents the world no longer has, as "Removed in Foundry". The book and
+  whose documents the world no longer has, as "Removed in Foundry". An export as
+  a module leaves that of an entry that went to the world itself. The book and
   the rules its documents name as their source are noted beside the hash
   (`source`). They come from the file's first source and its edition, so when
   one of those changes, every entry whose documents then name another reads
@@ -97,7 +98,7 @@ export with a `choose` that says which of the built documents go:
 `lib/foundry-update.ts` brings one entry in a world's compendia up to the file,
 as `lib/foundry-compare.ts` finds it and `lib/foundry-undo.ts` takes it back,
 without losing what was edited there. It never touches a world item or an actor
-on a sheet, and refuses an entry that was last sent to a module.
+on a sheet, and refuses an entry that only went to a module.
 
 - `compareEntry` builds the entry for this world and compares it with the last
   copy sent and with what Foundry has, all in the form Foundry stores
@@ -135,7 +136,9 @@ on a sheet, and refuses an entry that was last sent to a module.
   a send Undo asks first, and told to go on puts the lost one back. An entry that
   shares the document finds it in the other's undo file: its `lost` names it with
   the `row` whose Undo has it. Undo never puts an older one there: told to go on,
-  it leaves the document to that other Undo, and names it.
+  it leaves the document to that other Undo, and names it. `bySend` says that a
+  send lost it, and `noPack` that its compendium was deleted since, so no Undo can
+  put it back: replacing the entry sends the file's version.
 - What Undo leaves because it can't tell whether another entry needs it, as the
   book or an undo file couldn't be read, comes with what that was (`unread`).
 - An undo file can hold the only copy of a document. When the entry's own can't
@@ -153,21 +156,22 @@ always compares anew, to name the edits that would be lost. Each comparison
 builds the book a few times, so for a book where that would hold the editor up
 for over a tenth of a second at a time (`SendBook.holdMs`) it waits until the
 card is open. The Send card compares too when the world has none of the entry's
-documents left: an update may have lost one, and a send must not write over that
-without asking. An entry's line in the log says whether anything prepared for it
-may be in Foundry (`prepared`). That is noted before the first write, as one can
-stop halfway; when it can't be saved, nothing is written. With that note, a new
-or changed text is to be prepared before Update compares it, or set to text only
-once an answer to it needs a look. One that went as text is updated as text. For
-a line from before this was noted, only losing an activity or effect, or a value
-of one, asks for Prepare first. The rule for each card's line, and for the one
-that is the next step, is in `FoundryTab.cards`. An update or undo holds the
-book as a send does (`SendPage.writing`), so only one of them goes at a time.
-A comparison that leaves nothing to send, pick or prepare notes the version by
-itself (`EntryUpdate`, NOTING). It doesn't for an entry that is partly removed in
-Foundry: its line would lose that document, and Send would no longer say so. When
-a comparison finds a document gone that the world's list still has, the list is
-read again, and the entry compared again, once: the two can go on differing.
+documents left: an update or a send may have lost one, and a send must not write
+over that without asking. An entry's line in the log says whether anything
+prepared for it may be in Foundry (`prepared`). That is noted before the first
+write, as one can stop halfway; when it can't be saved, nothing is written. With
+that note, a new or changed text is to be prepared before Update compares it, or
+set to text only once an answer to it needs a look. One that went as text is
+updated as text. For a line from before this was noted, only losing an activity
+or effect, or a value of one, asks for Prepare first. The rule for each card's
+line, and for the one that is the next step, is in `FoundryTab.cards`. An update
+or undo holds the book as a send does (`SendPage.writing`), so only one of them
+goes at a time. A comparison that leaves nothing to send, pick or prepare notes
+the version by itself (`EntryUpdate`, NOTING). It doesn't for an entry that is
+partly removed in Foundry: its line would lose that document, and Send would no
+longer say so. When a comparison finds a document gone that the world's list
+still has, the list is read again, and the entry compared again, once: the two
+can go on differing.
 
 What it can't do:
 

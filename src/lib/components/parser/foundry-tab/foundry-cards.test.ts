@@ -141,6 +141,7 @@ function pageOf(): SendPage {
     waitingOf: () => [],
     linksOutOf: () => [],
     compendiaOf: () => [{ key: 'class', label: 'Classes' }],
+    ownDocsOf: (r: SendRow) => new Set(r.docs),
     documentOf: (r: SendRow) => ({
       name: r.name,
       documentName: 'Item',
@@ -589,6 +590,89 @@ describe('Send', () => {
     bridge.clients = [world('saltmarsh')];
     tab.page!.world.choose(bridge.clients[0]);
     expect(sendCard(tab)).not.toContain('documents sent');
+  });
+
+  describe('says what a send came to', () => {
+    const LISTS = 'Spell Lists (Tallow)';
+    const after = async (more: object, written = 0) => {
+      bridge.clients = [world('greyhollow', Object.values(BRIDGE_FEATURES))];
+      sendOnly.mockResolvedValue({
+        packs: [{ written, failed: [], reload: false }],
+        failed: [],
+        warnings: [],
+        ...more,
+      });
+      const tab = await tabOf('send');
+      await tab.send();
+      return { tab, body: sendCard(tab) };
+    };
+    const OWN = { row: 'fury', name: 'Guild of Fury' };
+
+    it.each<[string, object, RegExp]>([
+      [
+        'nothing had changed',
+        {},
+        /Nothing had changed, so nothing was sent\. </,
+      ],
+      [
+        'edits there alone',
+        { kept: [OWN] },
+        /Nothing had changed in the file, so nothing was sent\. The edits made in Foundry were kept\./,
+      ],
+      [
+        'changed in both',
+        { both: [OWN] },
+        /Nothing was sent to greyhollow\..*Changed in the file and in Foundry\. Foundry's version was kept\./,
+      ],
+      [
+        'left alone',
+        { left: [{ ...OWN, why: 'It has no copy.' }] },
+        /Nothing was sent to greyhollow\..*It has no copy\./,
+      ],
+      [
+        'not taken',
+        { failed: [{ key: '', name: 'Hot Wax', error: 'No icon.' }] },
+        /Nothing was sent to greyhollow\..*No icon\./,
+      ],
+    ])('with nothing written: %s', async (_, more, said) => {
+      const { body } = await after(more);
+      expect(body).toMatch(said);
+      expect(body).not.toMatch(/0 documents|documents? sent/);
+    });
+
+    it('names what else kept its edits beside what was written', async () => {
+      const lists = { row: 'fury', name: LISTS };
+      const { body } = await after({ kept: [lists] }, 2);
+      expect(body).toContain('2 documents sent to greyhollow.');
+      expect(body).toContain(
+        `The edits made in Foundry to ${LISTS} were kept.`,
+      );
+      expect(hasAction(body, 'go-to-update')).toBe(true);
+      expect((await after({ kept: [OWN, lists] }, 2)).body).toContain(
+        'The edits made in Foundry were kept.',
+      );
+    });
+
+    it("goes to the Update card of each entry that has something to settle, and to none for what isn't an entry's", async () => {
+      const why = 'Undo there puts it back.';
+      const { tab, body } = await after({
+        both: [OWN, { row: 'fury', name: LISTS }],
+        left: [
+          { row: 'ember', name: 'Drip', why },
+          { row: 'gone', name: 'Soot', why },
+        ],
+      });
+      expect(actionTags(body, 'go-to-update')).toHaveLength(1);
+      expect(actionTags(body, 'go-to-update-of')).toHaveLength(1);
+      expect(body).toContain('Go to Update of Guild of Embers');
+      tab.openUpdateOf('ember');
+      expect([tab.open, tab.row?.id]).toEqual(['update', 'ember']);
+      const journal = await after({
+        left: [{ name: 'Manual Steps (Tallow)', why }],
+      });
+      expect(journal.body).toContain('Manual Steps (Tallow)');
+      expect(journal.body).not.toContain('go-to-update');
+    });
   });
 
   it('asks before sending when the world could not be read', async () => {

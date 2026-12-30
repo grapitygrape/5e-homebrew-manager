@@ -290,20 +290,31 @@ const entryNameIn =
     now.rows.get(row)?.name ?? "an entry that isn't in this file any more";
 
 /** Why one that's lost was left. `row`: whose update lost it. */
-function lostWhy(now: LookedRows, key: string, row: string): string {
-  const { bySend } = now.lost[key];
-  return `${
+function lostWhy(
+  now: LookedRows,
+  key: string,
+  row: string,
+  present: Readings['present'],
+): string {
+  const { bySend, pack } = now.lost[key];
+  const took = `${
     bySend
       ? 'A send that stopped partway'
       : `An update of ${entryNameIn(now)(row)}`
-  } took it out of Foundry without meaning to. Undo last update ${
-    bySend ? "on the entry's Update card" : 'there'
+  } took it out of Foundry without meaning to.`;
+  const isStuck = !present.packs.has(pack);
+  if (isStuck || !now.rows.has(row))
+    return `${took} Undo can't put it back any more${
+      isStuck ? ', as its compendium was deleted' : ''
+    }. Replace everything sends the file's version.`;
+  return `${took} ${
+    bySend ? "Undo on the entry's Update card" : 'Undo last update there'
   } puts it back as it was, and Replace everything sends the file's version.`;
 }
 
 /** Why one was left that may be lost: `files` can't be read. */
 const unsureWhy = (files: string[]): string =>
-  `It isn't in Foundry. Someone removed it there, or an update took it out without meaning to: this app can't tell, as it can't read ${files.join(' and ')}.`;
+  `It isn't in Foundry. Someone removed it there, or an update or a send took it out without meaning to: this app can't tell, as it can't read ${files.join(' and ')}.`;
 
 const namesIn = (packs: ExportedPack[]): Map<string, string> =>
   new Map(
@@ -474,7 +485,7 @@ export async function keepAlong(
           row: theirs,
           name: names.get(key)!,
           why: now.lost[key]
-            ? lostWhy(now, key, theirs)
+            ? lostWhy(now, key, theirs, present)
             : unsureWhy(now.unsure.get(key)!),
         };
       }),
@@ -667,7 +678,7 @@ export async function keepEdits(
       left.push({
         row: theirs,
         name,
-        why: lostWhy(now, key, theirs),
+        why: lostWhy(now, key, theirs, present),
       });
     }
     for (const { key, name, files } of c.unsure) {

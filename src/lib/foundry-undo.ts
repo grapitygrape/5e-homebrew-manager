@@ -106,15 +106,21 @@ async function heldBy(
   }
 }
 
-/** When the entry's last update there was, if it can be undone, and the ids of the edits saved in the app with it. */
+/** When the entry's last update there was, if it can be undone, and the ids of the edits saved in the app with it. `bySend`: it's of what a send took out since, which goes back first. */
 export async function undoOf(
   t: EntryTarget,
   io: ExportIo = apiIo,
-): Promise<{ at: string; saved: string[] } | null> {
+): Promise<{ at: string; saved: string[]; bySend?: true } | null> {
   // Before the undo files, which it may have to move.
   const log = (await getSendLog(t.file, t.world)).worlds[t.world.key];
-  const { step } = await lastStep(t, log, io);
-  return step && { at: step.at, saved: step.saved ?? [] };
+  const { step, bySend } = await lastStep(t, log, io);
+  return (
+    step && {
+      at: step.at,
+      saved: step.saved ?? [],
+      ...(bySend && { bySend }),
+    }
+  );
 }
 
 /** What's to do in one compendium. */

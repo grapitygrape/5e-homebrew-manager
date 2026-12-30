@@ -157,12 +157,16 @@ export interface InWorld {
 }
 
 /** Whether another version went with that send than a send now would take. */
-export const isOtherVersion = (row: SendRow, version: string, line: SentLine): boolean =>
+export const isOtherVersion = (row: SendRow, version: string, line: Pick<SentLine, 'hash' | 'source'>): boolean =>
   line.hash !== version || (line.source !== undefined && row.source !== undefined && line.source !== row.source);
 
-/** Where an entry stands in a world. `version`: its `versionHash` now. `present`: null while the world isn't open. `lost`: uuids of what went missing there by accident. */
+/** Where an entry stands in a world. `version`: its `versionHash` now. `present`: null while the world isn't open. `lost`: uuids and `docKey`s of what went missing there by accident. */
 export function inWorld(row: SendRow, version: string, line: SentLine | undefined, present: Present | null, lost: ReadonlySet<string> = new Set()): InWorld {
-  if (!line) return { is: row.docs.some((key) => present?.ids.has(key.slice(key.indexOf('|') + 1))) ? 'unknown-version' : 'not-sent' };
+  if (!line) {
+    if (row.docs.some((key) => present?.ids.has(key.slice(key.indexOf('|') + 1)))) return { is: 'unknown-version' };
+    // A send that stopped partway logs nothing, and what it took out is only here.
+    return present && row.docs.some((key) => lost.has(key)) ? { is: 'removed', lost: true } : { is: 'not-sent' };
+  }
   const at = wentAt(line);
   const missing = present ? line.docs.filter((d) => !present.uuids.has(d)) : [];
   if (missing.length) return { is: 'removed', at, ...(missing.every((d) => lost.has(d)) && { lost: true }) };

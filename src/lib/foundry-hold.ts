@@ -198,16 +198,18 @@ async function stepOver(
 
 /**
  * What an entry's Undo undoes: its last update, or first what a send since took
- * out. `log`: the world's, which is read before any of this. `of`: what the
- * entry's own file has, which the undo is saved over.
+ * out (`bySend`). `log`: the world's, which is read before any of this. `of`:
+ * what the entry's own file has, which the undo is saved over.
  */
 export async function lastStep(
   t: EntryTarget,
   log: WorldLog | undefined,
   io: ExportIo,
-): Promise<{ step: EntryUndo | null; of: EntryUndo | null }> {
+): Promise<{ step: EntryUndo | null; of: EntryUndo | null; bySend: boolean }> {
   const of = await getEntryUndo(t.file, t.world.key, t.row);
-  return { step: await stepOver(inEffect(of), t, log, io), of };
+  const own = inEffect(of);
+  const step = await stepOver(own, t, log, io);
+  return { step, of, bySend: step !== own };
 }
 
 /** An undo put these back, as `step` had them. */

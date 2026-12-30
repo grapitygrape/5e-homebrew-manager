@@ -160,6 +160,25 @@ describe('sending the ticked entries', () => {
       expect(lines()).toStrictEqual({ ...w.before, [row.id]: { ...since, prepared: true } });
     });
 
+    it("an export as a module leaves the lines of what went to the world's own compendia, and notes the others", async () => {
+      const w = await ready();
+      const { [idOf('Spark')]: _, ...own } = w.before;
+      const packs = { ...disk.log.worlds[WORLD.key].packs };
+      disk.log.worlds[WORLD.key].rows = structuredClone(own);
+      const m = world(brew(), 'test-book');
+      const exported = async () => {
+        await sendTicked(req('all', { module: true }), { ...m.io, intake: async () => overlay } as ExportIo);
+        const { [idOf('Spark')]: spark, ...others } = lines();
+        expect(others).toStrictEqual(own);
+        expect(disk.log.worlds[WORLD.key].packs).toEqual(packs);
+        expect(spark.docs[0]).toMatch(/^Compendium\.test-book\.spell\./);
+        return spark;
+      };
+      const first = await exported();
+      (m.file.brew.spell as Obj[])[0].entries = ['Another text.'];
+      expect((await exported()).hash).not.toBe(first.hash);
+    });
+
     it('never sent before, it gets no line when part of it is refused', async () => {
       const w = await ready();
       disk.log = emptySendLog();

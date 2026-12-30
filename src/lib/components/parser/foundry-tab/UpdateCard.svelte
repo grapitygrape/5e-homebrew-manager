@@ -3,7 +3,8 @@
   chosen world for the entry, a side to pick of each difference
   (DifferenceTable), what was added in Foundry, Update, and Undo of the last one.
   Foundry's side can be ticked to be saved in the app too. Above the list it says
-  what the last update or undo came to, and what an update lost.
+  what the last update or undo came to, and what an update or a send lost: who
+  took it out, and what puts it back.
   What is compared, picked and written is lib/state/entry-update.svelte.ts.
   With no world open it says what the last one came to, whichever it was.
   Where focus goes after a press: press.ts.
@@ -16,6 +17,7 @@
   import type { Difference } from '#lib/engine/foundry/doc-merge.ts';
   import { shortDay } from '#lib/engine/foundry/send-log.ts';
   import { sectionOf, type Section } from '#lib/state/entry-update.svelte.ts';
+  import type { LostOne } from '#lib/state/foundry-work.svelte.ts';
   import type {
     FoundryCard,
     FoundryTab,
@@ -133,15 +135,58 @@
     of.map((n) => n.name).join(', ');
   const lost = $derived(comparison?.lost ?? []);
   const ownLost = $derived(lost.filter((l) => !l.row));
+  /** What a send took out goes back first, by itself, unless an update carries it. */
+  const ownGroups = $derived(
+    [true, false].flatMap((bySend) => {
+      const docs = ownLost.filter((l) => !!l.bySend === bySend);
+      const noUndo = updating.isUndoRead && !undoable;
+      return docs.length
+        ? [{ bySend, docs, can: !noUndo && updating.canPutBack(docs[0]) }]
+        : [];
+    }),
+  );
+  /** The group Undo is shown with: what it puts back now. */
+  const undoGroup = $derived(
+    ownGroups.find((g) => g.can && g.bySend && updating.undoesSend) ??
+      ownGroups.findLast((g) => g.can),
+  );
+  const them = (docs: readonly unknown[]) => plural(docs.length, 'it', 'them');
+  function howBack({ bySend, docs, can }: (typeof ownGroups)[number]): string {
+    const it = them(docs);
+    if (!can) return stuckText(docs, ownLost);
+    if (updating.undoesSend)
+      return bySend
+        ? `Undo puts ${it} back.`
+        : `After that, another Undo puts ${it} back, and takes back the rest of that update too.`;
+    return `Undo puts ${it} back, and takes back the rest of ${bySend ? 'the last' : 'that'} update too.`;
+  }
+  /** Sending the entry itself again is enough, not all that goes with it. */
+  const isOwn = (docs: readonly LostOne[]): boolean =>
+    !!page && !!row && docs.every((l) => page.ownDocsOf(row).has(l.key));
+  /** What there is for those no Undo puts back any more. `beside`: whose compendium may be the reason. */
+  function stuckText(
+    docs: readonly LostOne[],
+    beside: readonly LostOne[] = docs,
+  ): string {
+    const why = beside.some((l) => l.noPack)
+      ? ', as a compendium was deleted in Foundry since'
+      : '';
+    return `Undo can't put ${them(docs)} back any more${why}. ${
+      isOwn(docs)
+        ? 'Replace with a new copy, on the Send card,'
+        : 'Replace everything, under More options on the Send to Foundry page,'
+    } sends this file's version.`;
+  }
   /** By the entry whose Undo has them; no name for one that's gone from the file. */
   const lostElsewhere = $derived.by(() => {
-    const by = new Map<string, { name: string }[]>();
+    const by = new Map<string, LostOne[]>();
     for (const l of lost)
       if (l.row) by.set(l.row, [...(by.get(l.row) ?? []), l]);
     return [...by].map(([id, docs]) => ({
       id,
       entry: page?.rows.find((r) => r.id === id)?.name,
       docs,
+      can: docs.every((l) => updating.canPutBack(l)),
     }));
   });
   /** Those the list has with no pick. */
@@ -182,11 +227,16 @@
   {#if updating.asksUndo}
     <div class="foundry-tab-notice">
       <p>
-        Foundry changed since that update, or the entry was sent again. Undoing
-        it puts back what was there before the update, over any edits made
-        since. Something the update added is removed, even if it was edited in
-        Foundry since, unless another entry goes with it.
-        {#if updating.undoLeavesEdits}{@render staySaved()}{/if}
+        {#if updating.undoesSend}
+          Foundry changed since that send, or the entry was sent again. Undo puts
+          back what the send took out, over any edits made since.
+        {:else}
+          Foundry changed since that update, or the entry was sent again. Undoing
+          it puts back what was there before the update, over any edits made
+          since. Something the update added is removed, even if it was edited in
+          Foundry since, unless another entry goes with it.
+          {#if updating.undoLeavesEdits}{@render staySaved()}{/if}
+        {/if}
       </p>
       <div class="update-actions">
         <Button
@@ -221,10 +271,11 @@
         disabled={tab.blocked}
         onclick={() => void press(() => tab.undo(), UNDONE)}
       >
-        Undo last update
+        {updating.undoesSend ? 'Undo' : 'Undo last update'}
       </Button>
       <span class="update-muted">
-        Made {shortDay(undoable)}, {timeOf(undoable)}.
+        {updating.undoesSend ? 'Sent' : 'Made'}
+        {shortDay(undoable)}, {timeOf(undoable)}.
         {#if updating.undoLeavesEdits}{@render staySaved()}{/if}
       </span>
     </div>
@@ -276,9 +327,11 @@
       <div class="update-result" role="status" tabindex="-1" data-outcome>
         {#if result.error}
           <StatusText as="p" variant="error">
-            {result.did === 'undo'
-              ? "Couldn't undo the last update"
-              : 'The update stopped'}: {result.error}
+            {result.did === 'update'
+              ? 'The update stopped'
+              : result.bySend
+                ? "Couldn't put back what a send took out"
+                : "Couldn't undo the last update"}: {result.error}
           </StatusText>
           {#if result.did === 'update' && result.saved}
             <p>
@@ -292,7 +345,9 @@
           {#if lessText(result)}<p>{lessText(result)}</p>{/if}
         {:else if result.did === 'undo'}
           <p>
-            The last update was undone.
+            {result.bySend
+              ? 'What a send took out of Foundry is back.'
+              : 'The last update was undone.'}
             {#if result.saved}{@render staySaved()}{/if}
           </p>
           {#if result.kept?.length}
@@ -436,44 +491,40 @@
         </p>
       {/if}
 
-      {#if ownLost.length}
+      {#each ownGroups as g (g.bySend)}
         <div class="foundry-tab-notice">
           <p>
-            An update of {row.name} took {names(ownLost)} out of Foundry without meaning
-            to. Nobody removed {plural(ownLost.length, 'it', 'them')} there.
-            {undoable ? 'Undo' : 'Sending the entry again'} puts {plural(
-              ownLost.length,
-              'it',
-              'them',
-            )} back{undoable
-              ? ', and takes back the rest of that update too'
-              : ''}.
+            {g.bySend ? 'A send' : `An update of ${row.name}`} took {names(
+              g.docs,
+            )} out of Foundry without meaning to. Nobody removed {them(g.docs)} there.
+            {howBack(g)}
           </p>
-          {@render undoControl()}
+          {#if g === undoGroup}{@render undoControl()}{/if}
+          {#if !g.can && isOwn(g.docs)}{@render goToSend()}{/if}
         </div>
-      {/if}
-      {#each lostElsewhere as { id, entry, docs } (id)}
-        <p class="foundry-tab-notice">
-          An update of {entry ?? "an entry that isn't in this file any more"} took
-          {names(docs)} out of Foundry without meaning to. Nobody removed {plural(
-            docs.length,
-            'it',
-            'them',
-          )} there.
-          {entry
-            ? `Go Back, put the cursor in ${entry} and open Update there: Undo last update gets`
-            : 'Sending this entry again gets'}
-          {plural(docs.length, 'it', 'them')} back.
-        </p>
+      {/each}
+      {#each lostElsewhere as { id, entry, docs, can } (id)}
+        <div class="foundry-tab-notice">
+          <p>
+            An update of {entry ?? "an entry that isn't in this file any more"} took
+            {names(docs)} out of Foundry without meaning to. Nobody removed {them(
+              docs,
+            )} there.
+            {can
+              ? `Go Back, put the cursor in ${entry} and open Update there: Undo last update gets ${them(docs)} back.`
+              : stuckText(docs)}
+          </p>
+          {#if !can && isOwn(docs)}{@render goToSend()}{/if}
+        </div>
       {/each}
       {#if unsure.length}
         <div class="foundry-tab-notice">
           <p>
             {names(unsure)}
             {plural(unsure.length, "isn't", "aren't")} in Foundry. Someone removed
-            {plural(unsure.length, 'it', 'them')} there, or an update of another entry
-            took {plural(unsure.length, 'it', 'them')} out without meaning to. This
-            app can't tell, as it can't read what that update kept:
+            {plural(unsure.length, 'it', 'them')} there, or an update or a send took
+            {plural(unsure.length, 'it', 'them')} out without meaning to. This app
+            can't tell, as it can't read what that kept:
           </p>
           <ul>
             {#each unsureFiles as file (file)}<li>{file}</li>{/each}
