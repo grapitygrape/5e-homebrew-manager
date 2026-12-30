@@ -336,6 +336,12 @@ export class FoundryTab {
     this.#toOpen = row;
   }
 
+  /** Open another entry's Update card now: something a send left alone is that one's to settle. */
+  openUpdateOf(row: string): void {
+    this.openAt(row);
+    this.#openAsked();
+  }
+
   #openAsked(): void {
     const id = this.#toOpen;
     if (!id || this.page?.loadError) return;
@@ -859,8 +865,8 @@ export class FoundryTab {
    * Send the entry to the chosen world. `installs`: to name the world in the
    * book's notes. `replace`: the creator said yes to writing over what may be
    * there, for what was listed then. Without that, or when Foundry changed since,
-   * the send can find something there it would lose: it writes nothing, and the
-   * card asks.
+   * the send can find something there it would lose: it writes nothing, `asks`
+   * says why, and the card asks.
    */
   async send(
     installs: FoundryInstall[] = [],
@@ -931,13 +937,10 @@ export class FoundryTab {
             target,
             ...(comparison ? { seen: comparison.foundry } : { asked: stamps }),
           };
-          writes.end(target, null);
+          went ??= versionIn(page, row);
+          writes.end(target, { ...about, ...went, outcome, error: '' });
           if (this.asking === asking && this.#turns === turns)
             this.replacing = true;
-          if (outcome.asks.why === 'changed')
-            this.#say(
-              'Foundry has another version of it now, so nothing was sent.',
-            );
           return;
         }
         went ??= versionIn(page, row);
@@ -968,9 +971,15 @@ export class FoundryTab {
     if (last) last.seen = true;
   }
 
-  /** What the last send of this entry did; null for none. */
+  /** What the last send of this entry did; null for none, or one that `asks`. */
   get outcome(): ExportOutcome | null {
-    return this.#lastSend?.outcome ?? null;
+    const outcome = this.#lastSend?.outcome;
+    return outcome && !outcome.asks ? outcome : null;
+  }
+
+  /** Why the last send of this entry wrote nothing: it has to be answered first. */
+  get asks(): SendAsks | null {
+    return this.#lastSend?.outcome?.asks ?? null;
   }
 
   get sendError(): string {

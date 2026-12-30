@@ -187,6 +187,7 @@ function pageOf(): SendPage {
     partsOf: () => parts,
     linksOutOf: () => [],
     compendiaOf: () => [{ key: 'class', label: 'Classes' }],
+    ownDocsOf: (r: SendRow) => new Set(r.docs),
     documentOf: () => undefined,
     copyNeedsBuild: () => false,
     lineOf: () => undefined,
@@ -1416,6 +1417,119 @@ describe('Send, for one that is there', () => {
     expect(isDisabled(actionTag(body, 'confirm-replace'))).toBe(false);
     await tab.send([], { replace: true });
     expect(sendOnly).toHaveBeenCalledTimes(1);
+  });
+
+  it("doesn't name edits that stay, in what only goes along with it", async () => {
+    const along = { doc: 'spellList|lists', heading: 'Spell Lists' };
+    lib.compareEntry.mockResolvedValue(
+      compared([inFoundry('a', along), untold('b', along)], {
+        added: [
+          {
+            ...along,
+            id: 'page',
+            part: [],
+            foundry: 'Tricks of the trade',
+            prose: false,
+          } as unknown as Added,
+        ],
+      }),
+    );
+    const tab = await tabOf('send');
+    tab.replacing = true;
+    await settle();
+    const body = sendCard(tab);
+    expect(body).toContain('No changes made in Foundry were found.');
+    expect(body).not.toContain('Spell Lists');
+    expect(body).not.toMatch(/thing differs/);
+  });
+
+  describe('a send that wrote nothing and asks', () => {
+    const asking = async (asks: object, features?: string[]) => {
+      bridge.clients = [world('greyhollow', features)];
+      there = { is: 'not-sent' };
+      sendOnly.mockResolvedValue({
+        packs: [],
+        failed: [],
+        warnings: [],
+        asks,
+      });
+      lib.compareEntry.mockResolvedValue(
+        compared([untold('a')], { noCopy: true }),
+      );
+      const tab = await tabOf('send');
+      await tab.send();
+      await settle();
+      return tab;
+    };
+    const named = (...names: string[]) =>
+      names.map((name) => ({ name, row: 'fury', entry: 'Guild of Fury' }));
+
+    it('says what there is no copy of, and offers Replace and Update', async () => {
+      const tab = await asking({
+        why: 'no-copy',
+        documents: named('Guild of Fury', 'Hot Wax'),
+        stamps: {},
+      });
+      const body = sendCard(tab);
+      expect(body).toContain(
+        'Foundry has Guild of Fury, Hot Wax already, and the app has no copy to tell what was edited there, so nothing was sent.',
+      );
+      expect(isDisabled(actionTag(body, 'confirm-replace'))).toBe(false);
+      expect(actionTags(body, 'go-to-update')).toHaveLength(1);
+      // The card shows it, so it's gone when the card is left.
+      tab.seen();
+      tab.open = 'update';
+      await settle();
+      expect(card(tab)).toContain('before the app kept copies');
+      tab.open = 'send';
+      expect(sendCard(tab)).not.toContain('has no copy');
+    });
+
+    it.each<[string, object, RegExp]>([
+      [
+        'the entry alone',
+        { why: 'no-copy', documents: named('Guild of Fury'), stamps: {} },
+        /Foundry has this already, and the app has no copy/,
+      ],
+      [
+        'after an answer',
+        {
+          why: 'no-copy',
+          documents: named('Guild of Fury'),
+          stamps: {},
+          again: true,
+        },
+        /Foundry changed meanwhile, so nothing was sent\. Foundry has this already, and the app has no copy to tell what was edited there\./,
+      ],
+      [
+        'since the comparison',
+        { why: 'changed', documents: [], stamps: {} },
+        /Foundry has another version of it now, so nothing was sent\./,
+      ],
+    ])('%s', async (_, asks, said) => {
+      const tab = await asking(asks);
+      expect(sendCard(tab)).toMatch(said);
+      expect(tab.outcome).toBeNull();
+      expect(tab.problem).toBe('');
+    });
+
+    it("an older module can't tell: Replace, with how to update it", async () => {
+      const older = Object.values(BRIDGE_FEATURES).filter(
+        (f) => f !== BRIDGE_FEATURES.packRead,
+      );
+      const body = sendCard(
+        await asking(
+          { why: 'old-module', documents: named('Guild of Fury') },
+          older,
+        ),
+      );
+      expect(body).toContain(
+        "Foundry has this already, and this world's module can't tell what was changed there, so nothing was sent.",
+      );
+      expect(body).toContain('module updated, from Settings');
+      expect(hasAction(body, 'confirm-replace')).toBe(true);
+      expect(hasAction(body, 'go-to-update')).toBe(false);
+    });
   });
 
   it('looks again for what was edited since the last look, with Replace off until then', async () => {

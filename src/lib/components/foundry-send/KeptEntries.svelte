@@ -2,7 +2,8 @@
   KeptEntries - after a send: the entries changed both in the file and in
   Foundry, where Foundry's version was kept, and what it left alone and why.
   With `file` each name opens the entry's Update card in the Homebrew Builder,
-  where the other version can be picked.
+  where the other version can be picked. Without it, it's about one entry, on its
+  own Send card, which has a button to that.
 -->
 <script lang="ts">
   import type { ExportOutcome } from '#lib/foundry-export.ts';
@@ -41,9 +42,10 @@
 {#if both.length}
   <section class="kept-entries">
     <StatusText as="p" variant="warning">
-      {formatNumber(both.length)}
-      {plural(both.length, 'entry', 'entries')} changed in the file and in Foundry.
-      Foundry's version was kept.{file && opens
+      {file
+        ? `${formatNumber(both.length)} ${plural(both.length, 'entry', 'entries')} changed`
+        : 'Changed'} in the file and in Foundry. Foundry's version was kept.{file &&
+      opens
         ? ` Open ${plural(both.length, 'it', 'one')} to pick yours instead.`
         : ''}
     </StatusText>

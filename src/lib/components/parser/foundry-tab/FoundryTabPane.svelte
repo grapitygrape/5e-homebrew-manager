@@ -97,10 +97,11 @@
 
   let installs = $state<FoundryInstall[]>([]);
   let root = $state<HTMLElement>();
-  /** Open a card, or go back with null. The button pressed goes away, so focus moves to the one that undoes it. */
-  async function show(card: FoundryCard | null): Promise<void> {
+  /** Open a card, or go back with null. The button pressed goes away, so focus moves to the one that undoes it. `of`: the row of another entry, to open Update of. */
+  async function show(card: FoundryCard | null, of?: string): Promise<void> {
     const next = card ? 'foundry-back' : `foundry-card-${open}`;
-    tab.open = card;
+    if (of) tab.openUpdateOf(of);
+    else tab.open = card;
     await tick();
     const find = (selector: string) =>
       root?.querySelector<HTMLElement>(selector);
@@ -205,7 +206,7 @@
       {:else if open === 'prepare'}
         <PrepareCard {tab} />
       {:else if open === 'send'}
-        <SendCard {tab} {installs} onopen={(card) => void show(card)} />
+        <SendCard {tab} {installs} onopen={(card, of) => void show(card, of)} />
       {:else if open === 'view'}
         <ViewCard {tab} />
       {:else if open === 'update'}

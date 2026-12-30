@@ -85,7 +85,7 @@ import { wentAt } from '#lib/engine/foundry/sent-copies.ts';
 import { leftOutOf } from '#lib/engine/foundry/left-out.ts';
 import { applyEdits } from '#lib/engine/foundry/apply-edits.ts';
 import type { SavedEdit } from '#lib/engine/foundry/saved-edits.ts';
-import { isEditOf, SEND_GROUPS, versionHash, type SendGroup, type SendRow } from '#lib/engine/foundry/send-rows.ts';
+import { isEditOf, ownDocuments, SEND_GROUPS, versionHash, type SendGroup, type SendRow } from '#lib/engine/foundry/send-rows.ts';
 import type { BridgeClientInfo, WantedCopy } from '#lib/engine/foundry/types.ts';
 import { manualStepsJournal, type ExportOutcome } from '#lib/foundry-export.ts';
 import { editsLost, type LostEdits } from '#lib/foundry-keep.ts';
@@ -524,6 +524,13 @@ export class SendPage {
   /** The compendia it goes to by itself. */
   compendiaOf(row: SendRow): { key: string; label: string }[] {
     return this.#compendiaFor(new Set([row.id]));
+  }
+
+  /** Its own documents, by `docKey`: replacing it is about these. What only goes along with it keeps its edits. */
+  ownDocsOf(row: SendRow): ReadonlySet<string> {
+    if (!this.#book || !this.files) return new Set(row.docs);
+    const { packs, rows } = this.#book.translated(this.files.overlay);
+    return ownDocuments(rows.find((r) => r.id === row.id) ?? row, rows, packs);
   }
 
   /** What to look for in a world to find copies of it. */

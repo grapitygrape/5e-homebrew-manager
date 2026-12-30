@@ -469,6 +469,9 @@ describe('a plain Send from the editor', () => {
       renamePage();
       edit('Glow');
       await page.checkWorld(client);
+      // Nor does the card list them as lost: only the entry's own documents are.
+      expect([...page.ownDocsOf(tab.row!)].map((key) => key.split('|')[0]))
+        .toEqual(['class', 'class', 'class']);
       await unableToCompare(app, 'Chandler');
       await tab.send([], { replace: true });
       expect(texts('Glow')[0]).toContain('You glow more.');

@@ -2,7 +2,9 @@
   SendCard - the Foundry tab's Send: where the entry goes and Send. One that's
   there goes to Update instead, or is replaced, once it has listed the edits
   that would lose. One that may be there, as the world couldn't be read, asks
-  first too. Then what the send did, also once its world is closed.
+  first too. A send that finds something it would lose writes nothing: the card
+  says why, and asks. Then what the send did, also once its world is closed, with
+  what it kept or left alone and the way to that one's Update.
   Which of these it is, is the tab's `stand`. Focus after a press: press.ts.
 -->
 <script lang="ts">
@@ -30,8 +32,8 @@
     installs = [],
   }: {
     tab: FoundryTab;
-    /** Open another card. */
-    onopen: (card: FoundryCard) => void;
+    /** Open another card; Update of another entry, by its row's id. */
+    onopen: (card: FoundryCard, of?: string) => void;
     /** The Foundry installs in Settings, to name the world in the book's notes. */
     installs?: FoundryInstall[];
   } = $props();
@@ -59,9 +61,40 @@
   const linked = $derived(
     page && row ? page.linksOutOf(row).map((l) => l.row) : [],
   );
+  const outcome = $derived(tab.outcome);
   const wrote = $derived(
-    tab.outcome?.packs.reduce((n, p) => n + p.written, 0) ?? 0,
+    outcome?.packs.reduce((n, p) => n + p.written, 0) ?? 0,
   );
+  /** What became of the edits there; '' when it had none. */
+  const keptText = $derived.by(() => {
+    const kept = outcome?.kept ?? [];
+    const others = kept.filter((k) => k.name !== row?.name);
+    if (!kept.length) return '';
+    return others.length < kept.length
+      ? 'The edits made in Foundry were kept.'
+      : `The edits made in Foundry to ${listNames(others)} were kept.`;
+  });
+  const didText = $derived.by(() => {
+    const to = tab.lastWritten?.world;
+    if (wrote)
+      return `${formatNumber(wrote)} ${plural(wrote, 'document')} sent to ${to}.`;
+    const isLeft =
+      !!outcome?.both?.length ||
+      !!outcome?.left?.length ||
+      !!outcome?.failed.length ||
+      !!outcome?.packs.some((p) => p.failed.length);
+    if (isLeft) return `Nothing was sent to ${to}.`;
+    return keptText
+      ? 'Nothing had changed in the file, so nothing was sent.'
+      : 'Nothing had changed, so nothing was sent.';
+  });
+  /** The entries whose Update has what was kept or left alone. */
+  const toSettle = $derived.by(() => {
+    if (!world || !page || !outcome || updating.tooOld) return [];
+    const { both = [], left = [], kept = [] } = outcome;
+    const ids = new Set([...both, ...left, ...kept].map((e) => e.row));
+    return page.rows.filter((r) => ids.has(r.id));
+  });
 
   /** The send left some of this entry for a person. */
   const byHand = $derived(
@@ -81,19 +114,50 @@
   );
   /** What a replacement loses isn't listed yet. */
   const isLooking = $derived(canCompare && !differences && !updating.problem);
+  /** The documents replacing it writes over: edits to what only goes along with it stay. */
+  const own = $derived(
+    page && row && tab.replacing ? page.ownDocsOf(row) : new Set<string>(),
+  );
   /** Replacing it loses these. */
   const edits = $derived(
-    differences?.filter((d) => d.under === 'foundry' || d.under === 'both') ??
-      [],
+    differences?.filter(
+      (d) => own.has(d.doc) && (d.under === 'foundry' || d.under === 'both'),
+    ) ?? [],
   );
-  const added = $derived(updating.isCurrent ? updating.comparison!.added : []);
+  const added = $derived(
+    updating.isCurrent
+      ? updating.comparison!.added.filter((a) => own.has(a.doc))
+      : [],
+  );
   const untold = $derived(
-    differences?.filter((d) => d.under === 'unknown').length ?? 0,
+    differences?.filter((d) => own.has(d.doc) && d.under === 'unknown')
+      .length ?? 0,
   );
+
+  /** Why the last send wrote nothing. */
+  const asksText = $derived.by(() => {
+    const { asks } = tab;
+    if (!asks) return '';
+    if (asks.why === 'changed')
+      return 'Foundry has another version of it now, so nothing was sent.';
+    const { documents, why, again } = asks;
+    // A class's features are named, as the card doesn't show them otherwise.
+    const what = documents.some((d) => d.name !== row?.name)
+      ? listNames(documents)
+      : 'this';
+    const said = `Foundry has ${what} already, and ${
+      why === 'no-copy'
+        ? 'the app has no copy to tell what was edited there'
+        : "this world's module can't tell what was changed there"
+    }`;
+    return again
+      ? `Foundry changed meanwhile, so nothing was sent. ${said}.`
+      : `${said}, so nothing was sent.`;
+  });
 
   // A result on screen has been seen, so it goes when the card is left.
   $effect(() => {
-    if (tab.outcome || tab.sendError) untrack(() => tab.seen());
+    if (tab.outcome || tab.asks || tab.sendError) untrack(() => tab.seen());
   });
 
   let root = $state<HTMLElement>();
@@ -103,6 +167,17 @@
       () => tab.send(installs, { replace }),
     );
 </script>
+
+{#snippet goToUpdate()}
+  <Button
+    variant="primary"
+    size="small"
+    data-action="go-to-update"
+    onclick={() => onopen('update')}
+  >
+    Go to Update
+  </Button>
+{/snippet}
 
 {#if page && row}
   <div
@@ -130,12 +205,12 @@
       <SendProgress progress={tab.progress} />
     {/if}
 
-    {#if tab.outcome}
+    {#if outcome}
       <p role="status" tabindex="-1" data-outcome>
-        {formatNumber(wrote)}
-        {plural(wrote, 'document')} sent to {tab.lastWritten
-          ?.world}.{tab.outcome.packs.some((p) => p.reload)
-          ? ' Reload Foundry (F5) to see all of it.'
+        {didText}
+        {keptText}
+        {outcome.packs.some((p) => p.reload)
+          ? 'Reload Foundry (F5) to see all of it.'
           : ''}
       </p>
       {#if byHand}
@@ -144,8 +219,21 @@
           the book's folder says what.
         </p>
       {/if}
-      <SendProblems outcome={tab.outcome} one="document" many="documents" />
-      <div>
+      <SendProblems {outcome} one="document" many="documents" />
+      <div class="send-card-actions">
+        {#each toSettle as r (r.id)}
+          {#if r.id === row.id}
+            {@render goToUpdate()}
+          {:else}
+            <Button
+              size="small"
+              data-action="go-to-update-of"
+              onclick={() => onopen('update', r.id)}
+            >
+              Go to Update of {r.name}
+            </Button>
+          {/if}
+        {/each}
         <Button
           variant="text"
           size="small"
@@ -162,6 +250,17 @@
       </div>
     {:else if world}
       {#if tooOld}<OldModuleNote />{/if}
+      {#if asksText}
+        <StatusText
+          as="p"
+          variant="warning"
+          role="status"
+          tabindex={-1}
+          data-outcome
+        >
+          {asksText}
+        </StatusText>
+      {/if}
       <p>
         {unread
           ? "Can't tell whether it's already in"
@@ -222,16 +321,7 @@
                 ? "Someone removed it there, or an update of another entry took it out without meaning to. Update says what the app couldn't read."
                 : "Update changes only what's different and keeps edits made there.")}
           </p>
-          <div>
-            <Button
-              variant="primary"
-              size="small"
-              data-action="go-to-update"
-              onclick={() => onopen('update')}
-            >
-              Go to Update
-            </Button>
-          </div>
+          <div>{@render goToUpdate()}</div>
         {:else}
           <div class="foundry-tab-notice" role="status">
             {#if differences}
@@ -269,6 +359,7 @@
             {:else}
               <p>Looking for changes made in Foundry…</p>
             {/if}
+            {#if asksText}<div>{@render goToUpdate()}</div>{/if}
           </div>
         {/if}
         <ConfirmRow
@@ -316,5 +407,12 @@
 
   .send-card-muted {
     color: var(--text-muted);
+  }
+
+  .send-card-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1) var(--space-2);
   }
 </style>
