@@ -114,7 +114,7 @@ export const CREATURE_PARTS = [
 ] as const;
 
 /** The own records whose answers are made from the text of the family's parts too, not only from their own. */
-export const READS_PARTS: ReadonlySet<string> = new Set(['race', 'background', 'subclass']);
+export const READS_PARTS: ReadonlySet<string> = new Set(['race', 'background', 'class', 'subclass']);
 
 /** Keys that are noise in a prompt: page numbers, reprint links, class
  * lists, fluff flags, the record's own Foundry fields (shown apart). */
@@ -502,7 +502,7 @@ function summaryOf(mon: Obj): Obj {
  */
 export function brewFamilies(brew: Obj, resolved?: ResolvedRecords, shown: Obj = brew): IntakeFamily[] {
   const of = shownIn(brew, shown);
-  return [
+  return apart([
     ...speciesFamilies(brew, of),
     ...classFamilies(brew, of),
     ...single(brew, ['feat'], 'feat', 'feat', resolved),
@@ -511,7 +511,31 @@ export function brewFamilies(brew: Obj, resolved?: ResolvedRecords, shown: Obj =
     ...single(brew, ['spell'], 'spell', 'spell', resolved),
     ...single(brew, ['item', 'baseitem', 'magicvariant'], 'item', 'item', resolved),
     ...creatureFamilies(brew, resolved),
-  ];
+  ]);
+}
+
+/**
+ * Families of one id told apart: a book that has a subclass for both editions'
+ * class gives two of one name and source, and only the last was asked about.
+ * A record two of them share stays with the first.
+ */
+function apart(families: IntakeFamily[]): IntakeFamily[] {
+  const seen = new Map<string, Set<string>>();
+  return families.map((f) => {
+    const had = seen.get(f.id);
+    if (!had) {
+      seen.set(f.id, new Set(f.records.map((r) => r.id)));
+      return f;
+    }
+    const records = f.records.filter((r) => !had.has(r.id));
+    if (!records.length) return f;
+    const more = f.meta.classSource && `${f.id}|${lower(f.meta.classSource)}`;
+    let id = more && !seen.has(more) ? more : '';
+    for (let n = 2; !id; n++) if (!seen.has(`${f.id}|${n}`)) id = `${f.id}|${n}`;
+    seen.set(id, new Set(records.map((r) => r.id)));
+    for (const r of records) had.add(r.id);
+    return { ...f, id, records };
+  });
 }
 
 /** Every record of every family, by id. */

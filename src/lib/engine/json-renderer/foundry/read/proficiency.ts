@@ -60,6 +60,7 @@ const ANY_KEYS: Record<string, string> = {
   anyTool: '*any',
   anyStandard: '*standard',
   anyExotic: '*exotic',
+  anyRare: '*exotic',
   anySkill: '*any',
   anyLanguage: '*any',
 };
@@ -78,8 +79,14 @@ function weaponFilter(filter: string): string | null {
       return [k.trim().toLowerCase(), v.trim().toLowerCase()];
     }),
   );
+  // "martial weapon;melee weapon;!ranged weapon" → "martial melee weapon"
+  const kinds = (parts.type ?? '')
+    .split(';')
+    .map((t) => t.trim())
+    .filter((t) => t && !t.startsWith('!'))
+    .map((t) => t.replace(/ weapon$/, ''));
   const [, type, reach] =
-    /^(simple|martial)(?: (ranged|melee))? weapon$/.exec(parts.type ?? '') ?? [];
+    /^(simple|martial)(?: (ranged|melee))?$/.exec(kinds.join(' ')) ?? [];
   if (!type) return null;
   // dnd5e's list for it, unless properties narrow it further.
   if (reach) return parts.property ? null : `*${type}:${reach}`;
@@ -98,7 +105,12 @@ function structured(obj: Raw, kind: ProficiencyKind): ProficiencyGrants {
     if (key === 'choose') {
       const c = (value ?? {}) as Raw;
       const from = Array.isArray(c.from)
-        ? c.from.map((x) => ANY_KEYS[String(x)] ?? itemName(String(x)))
+        ? c.from.map(
+            (x) =>
+              ANY_KEYS[String(x)] ??
+              // "smith's tools|phb" → "smith's tools"
+              itemName(String(x).replace(/^([^{|]+)\|.*$/, '$1')),
+          )
         : [];
       if (typeof c.fromFilter === 'string') {
         const token = weaponFilter(c.fromFilter);
@@ -165,7 +177,8 @@ function printed(
         out.fixed.push(o.proficiency.toLowerCase());
       continue;
     }
-    const text = String(item);
+    // "whip|phb" → "whip"
+    const text = String(item).replace(/^([^{|]+)\|[^|\s]*$/, '$1');
     const filter = /\{@filter [^|}]*\|items\|([^}]*)\}/.exec(text);
     if (filter) {
       const token = weaponFilter(filter[1]);
@@ -175,6 +188,16 @@ function printed(
       }
     }
     const name = itemName(text);
+    // "melee simple", "martial ranged weapons"
+    const reach =
+      kind === 'weapons' &&
+      /^(?=.*\b(simple|martial)\b)(?=.*\b(melee|ranged)\b)\w+ \w+(?: weapons?)?$/.exec(
+        name,
+      );
+    if (reach) {
+      out.fixed.push(`*${reach[1]}:${reach[2]}`);
+      continue;
+    }
     // A sentence ("one type of artisan's tools of your choice") isn't a name.
     if (/\b(of your choice|choose|any|one|two|three)\b/.test(name))
       notes.push(`${kind}: "${untag(text)}" isn't read`);

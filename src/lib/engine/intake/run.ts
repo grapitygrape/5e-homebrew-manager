@@ -122,6 +122,25 @@ function foldParts(families: IntakeFamily[], reading: ExportReading): void {
 }
 
 /**
+ * A species' trait that only says what the species' own fields hold (its size,
+ * its languages, a skill) has no document of its own. Its text goes back into
+ * the species' record, the one that can put a wrong or missing field right.
+ */
+function foldTraits(families: IntakeFamily[], reading: ExportReading): void {
+  for (const f of families) {
+    const species = f.kind === 'species' ? f.records.find((r) => r.parent) : undefined;
+    if (!species || !Array.isArray(species.text.entries)) continue;
+    const folded = new Map(
+      f.records
+        .filter((r) => !r.parent && !reading.byRecord.get(r.id))
+        .map((r) => [`(trait: ${r.key.name}, below)`, { type: 'entries', ...r.text }]),
+    );
+    if (folded.size)
+      species.text = { ...species.text, entries: species.text.entries.map((e) => (typeof e === 'string' && folded.get(e)) || e) };
+  }
+}
+
+/**
  * Read a brew for an intake run: its families, its export by record, its side
  * data. `shown`: the brew with its tables in the text (`showTables`). `compendium`: the items the target world has, the list the exporter
  * was given (so its casts are in the reading); plan and check need the same one.
@@ -133,6 +152,7 @@ export function prepareIntake(
   const families = brewFamilies(brew, opts.resolved, opts.shown);
   const { exp, reading } = markedExport(brew, families, opts.exporter);
   foldParts(families, reading);
+  foldTraits(families, reading);
   for (const x of opts.compendium ?? []) if (x.type === 'spell') reading.names.set(x.uuid, x.name);
   const index = readSideData(brew, opts.dependencies);
   const side = new Map<string, Obj>();
@@ -283,7 +303,7 @@ const partsHeld = (ctx: IntakeContext, id: string): [string, string][] =>
   });
 
 /**
- * What a species' or subclass's own record needs beside it when it's asked
+ * What a species', class's or subclass's own record needs beside it when it's asked
  * about again: the parts of its family the request (`asked`) isn't about. Its
  * answer comes from their text, which isn't in its own as a background's
  * feature is, and a new one replaces one made from all of them. They aren't
@@ -408,7 +428,7 @@ export function replyInputs(ctx: IntakeContext, call: PlannedCall): ReplyInput[]
   return there.map((pr) => {
     const rec = ctx.record.get(pr.id)!;
     const fam = ctx.family.get(ctx.familyOfRecord.get(pr.id) ?? '');
-    // A species', background's or subclass's native fields quote its traits' text.
+    // A species', background's, class's or subclass's native fields quote its traits' text.
     const quoteText =
       fam && READS_PARTS.has(rec.key.prop)
         ? fam.records.map((r) => r.text)
@@ -429,6 +449,7 @@ export function replyInputs(ctx: IntakeContext, call: PlannedCall): ReplyInput[]
       key: rec.key,
       sideKey: rec.sideKey,
       quoteText,
+      ...(fam && rec.key.prop === 'raceFeature' ? { besideText: fam.records.filter((r) => r.id !== rec.id).map((r) => r.text) } : {}),
       ...(raw ? { raw } : {}),
       ...(ctx.reading.byRecord.get(rec.id) ? { doc: ctx.reading.byRecord.get(rec.id) } : {}),
       scales,

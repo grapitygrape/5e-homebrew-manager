@@ -1388,6 +1388,28 @@ const GOES_ALONG = [
     editPart: (r: Obj) => ({ ...r, entries: ['You always have {@spell bless} prepared, whatever you pray for.'] }),
     partOf: 'subclassFeature',
   },
+  {
+    what: 'class',
+    prop: 'class',
+    name: 'Chandler',
+    part: 'Wick Casting',
+    says: '"entries":["You prepare spells as a Cleric does."]',
+    book: {
+      class: [
+        {
+          name: 'Chandler', source: 'TTR', hd: { number: 1, faces: 8 }, proficiency: ['con', 'wis'], startingProficiencies: {},
+          classFeatures: ['Wick Casting|Chandler|TTR|1'],
+        },
+      ],
+      classFeature: [
+        { name: 'Wick Casting', source: 'TTR', className: 'Chandler', classSource: 'TTR', level: 1, entries: ['You prepare spells as a Cleric does.'] },
+      ],
+    },
+    own: { hd: { number: 1, faces: 10 } },
+    native: { field: 'casterProgression', value: 'full', quote: 'You prepare spells as a Cleric does.' },
+    editPart: (r: Obj) => ({ ...r, entries: ['You prepare spells as a Cleric does, by candlelight.'] }),
+    partOf: 'classFeature',
+  },
 ];
 
 const KEEP = { verdict: 'keep', why: 'It has what the text says.' };
@@ -1652,15 +1674,7 @@ describe('the spells a subclass gives', () => {
     expect([own().call, disk.prompts[call]]).toEqual([call, prompt]);
   });
 
-  it('are not asked about while no feature names one', async () => {
-    await twoFeatures(KEEP);
-    edit('subclassFeature', (r) => ({ ...r, entries: ['You can read by candlelight, and by moonlight.'] }));
-    const page = await reopened();
-    await page.prepareOnly(page.rows[0]);
-    expect(requests().join().split(/[+,]/).sort()).toEqual(['Candle Lore', entry.part]);
-  });
-
-  it('are not asked about after a rejected failed answer either, while no feature names one', async () => {
+  it('are asked about with any edited feature, also after a failed answer was rejected', async () => {
     await twoFeatures(KEEP);
     const id = Object.entries((disk.state as IntakeState).records).find(([, r]) => r === own())![0];
     Object.assign(own(), { status: 'invalid', problems: 'no quote', retried: true });
@@ -1668,7 +1682,7 @@ describe('the spells a subclass gives', () => {
     edit('subclassFeature', (r) => ({ ...r, entries: ['You can read by candlelight, and by moonlight.'] }));
     const page = await reopened();
     await page.prepareOnly(page.rows[0]);
-    expect(requests().join().split(/[+,]/).sort()).toEqual(['Candle Lore', entry.part]);
+    expect(requests()).toEqual([`${entry.name}+${entry.part}+Candle Lore`]);
   });
 
   it('need no new answer when a fix of a feature is written into the file', async () => {

@@ -323,7 +323,8 @@ async function plan() {
     next = markSent(
       next,
       { id: call.id, sentAt: now(), transport: 'agent' },
-      call.records.map((r) => gatedRecord(ctx, r)),
+      // With the creature parts that take a copy of a shared answer, or the next plan asks for them again.
+      [...call.records, ...call.records.flatMap((r) => r.twins ?? [])].map((r) => gatedRecord(ctx, r)),
     );
   }
   // Unanswered calls of an earlier split: out of the state, their files set aside.

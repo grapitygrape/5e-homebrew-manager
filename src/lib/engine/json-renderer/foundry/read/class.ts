@@ -726,13 +726,38 @@ export function featureIndex(records: Entity[], kind: Kind) {
 function uidOf(
   item: unknown,
   kind: Kind,
-): { uid: string; gainSubclass: boolean } {
+): { uid: string; gainSubclass: boolean; hasContent?: boolean } {
   if (typeof item === 'string') return { uid: item, gainSubclass: false };
   const o = (item ?? {}) as Record<string, unknown>;
-  return { uid: String(o[kind] ?? ''), gainSubclass: !!o.gainSubclassFeature };
+  return {
+    uid: String(o[kind] ?? ''),
+    gainSubclass: !!o.gainSubclassFeature,
+    hasContent: !!o.gainSubclassFeatureHasContent,
+  };
 }
 
-const ASI_NAMES = new Set(['ability score improvement', 'epic boon']);
+const ASI_NAMES = new Set([
+  'ability score improvement',
+  'ability score increase',
+  'epic boon',
+]);
+
+/** The lowest level a subclass of this class has a feature at, or Infinity. */
+const firstSubclassLevel = (cls: Entity, subclasses: Entity[]): number =>
+  Math.min(
+    ...subclasses
+      .filter(
+        (s) =>
+          norm(s.className) === norm(cls.name) &&
+          norm(s.classSource) === norm(cls.source),
+      )
+      .flatMap((s) =>
+        (Array.isArray(s.subclassFeatures) ? s.subclassFeatures : []).map((x) =>
+          Number(uidOf(x, 'subclassFeature').uid.split('|')[5]),
+        ),
+      )
+      .filter((n) => n > 0),
+  );
 
 /** A progression's totals (by level, or a list by level) as how many more
  * each level adds. */
@@ -791,7 +816,8 @@ function readChoices(rec: Entity, notes: string[]): ChoiceReading[] {
       // A column of levels, maximums or dice isn't a count of picks.
       if (
         !m ||
-        /\b(?:level|max(?:imum)?|dc|bonus|damage|dice|die)\b/i.test(m[1])
+        /\b(?:level|max(?:imum)?|dc|bonus|damage|dice|die)\b/i.test(m[1]) ||
+        SLOT_COLUMN.test(m[1].trim())
       )
         return;
       // Feature types are upper case ("EI"); a filter may write them lower.
@@ -901,7 +927,15 @@ export function featureTraits(
   level: number,
   scales: ScaleReading[],
 ): FeatureTrait[] {
-  const plain = untag(JSON.stringify(entries ?? []));
+  // Not from a table (a row of afflictions says "lose proficiency in all saving
+  // throws") nor a list, which mostly holds options or forms to choose from.
+  const plain = untag(
+    JSON.stringify(entries ?? [], (_k, v) =>
+      ['table', 'list', 'options'].includes(String((v as Entity | null)?.type))
+        ? ''
+        : v,
+    ),
+  );
   const out: FeatureTrait[] = [];
   for (const m of plain.matchAll(SAVE_PROFICIENCY)) {
     const list = m[1].toLowerCase();
@@ -963,11 +997,12 @@ export function featureTraits(
   return out;
 }
 
-/** A feature's text as words, numbers aside ("at 7th level, two more"
- * and "at 10th level, two more" say the same), for comparing listings. */
-const wordsOf = (r: Entity): string =>
+/** A feature's text without the level it is listed at ("at 7th level, two
+ * more" and "at 10th level, two more" say the same; "becomes a d8" and
+ * "becomes a d10" don't), for comparing listings. */
+const wordsOf = (r: Entity, level: number): string =>
   untag(JSON.stringify(r.entries ?? []))
-    .replace(/\d+(?:st|nd|rd|th)?/g, '#')
+    .replace(new RegExp(`(?<![\\dd])${level}(?:st|nd|rd|th)?\\b`, 'g'), '#')
     .replace(/\s+/g, ' ')
     .trim()
     .toLowerCase();
@@ -980,8 +1015,8 @@ const wordsOf = (r: Entity): string =>
  * level: a table's row 6 or 14 feet once lost the later text altogether.
  */
 function ownText(first: Entity, later: Entity, level: number): boolean {
-  const a = wordsOf(first);
-  const b = wordsOf(later);
+  const a = wordsOf(first, Number(first.level));
+  const b = wordsOf(later, level);
   if (!b || b === '[]' || a === b) return false;
   return !new RegExp(
     `\\b${level}(?:st|nd|rd|th)\\b|\\blevels? (?:\\d+(?: \\([^)]*\\))?(?:, and |, | and | or ))*${level}\\b`,
@@ -1040,7 +1075,61 @@ function withOptions(
   };
 }
 
-export function readClass(rec: Entity, classFeatures: Entity[]): ClassReading {
+/**
+ * The class's features that its own list leaves out and no other feature
+ * holds: nobody gets them, here or on the site, which is nearly always a slip.
+ */
+function unlisted(rec: Entity, classFeatures: Entity[]): Entity[] {
+  const listed = new Set(
+    ((rec.classFeatures as unknown[]) ?? []).map((x) => {
+      const u = unpackClassFeatureUid(uidOf(x, 'classFeature').uid);
+      return `${norm(u.name)}|${u.level}`;
+    }),
+  );
+  const own = classFeatures.filter(
+    (f) =>
+      norm(f.className) === norm(rec.name) &&
+      norm(f.classSource) === norm(rec.source),
+  );
+  const text = norm(JSON.stringify(own.map((f) => f.entries ?? [])));
+  return own.filter(
+    (f) =>
+      !listed.has(`${norm(f.name)}|${Number(f.level)}`) &&
+      !f.isClassFeatureVariant &&
+      !text.includes(`"${norm(f.name)}|`),
+  );
+}
+
+/**
+ * The abilities a class asks of who multiclasses into it, as its primary
+ * ones: that is what dnd5e's field is for, and most class files give no
+ * other. "Intelligence, and Strength or Dexterity" doesn't fit in it.
+ */
+export function multiclassAbilities(
+  rec: Entity,
+): ClassReading['primaryAbility'] {
+  const req = (rec.multiclassing as Entity | undefined)?.requirements as
+    Record<string, unknown> | undefined;
+  const names = (o: unknown) =>
+    Object.keys((o ?? {}) as object).filter((k) => ABILITIES.has(k));
+  if (!req) return { value: [], all: false };
+  const own = names(req);
+  if (!Array.isArray(req.or)) return { value: own as Ability[], all: true };
+  const any = req.or.map(names);
+  const fits =
+    !own.length && (any.length === 1 || any.every((x) => x.length === 1));
+  return { value: (fits ? any.flat() : []) as Ability[], all: false };
+}
+
+/** `rules`: under the 2014 rules the feature that brings the subclass is granted,
+ * as dnd5e's own 2014 classes do; `subclasses`: the file's, whose first feature says when one is picked if
+ * the class's own list marks a later feature first. */
+export function readClass(
+  rec: Entity,
+  classFeatures: Entity[],
+  subclasses: Entity[] = [],
+  rules: '2014' | '2024' = '2024',
+): ClassReading {
   const name = String(rec.name);
   const source = String(rec.source ?? '');
   const notes: string[] = [];
@@ -1058,22 +1147,39 @@ export function readClass(rec: Entity, classFeatures: Entity[]): ClassReading {
       if (!tableScales.some((x) => x.identifier === s.identifier))
         tableScales.push(s);
   }
+  for (const f of unlisted(rec, classFeatures))
+    notes.push(
+      `feature "${String(f.name)}" (level ${String(f.level)}) is in the file, but the class's list of features leaves it out, so no level gives it`,
+    );
   const steps: LevelStep[] = [];
   const granted = new Set<string>();
   let subclassTaken = false;
   const byLevel = new Map<number, FeatureRef[]>();
   for (const item of (rec.classFeatures as unknown[]) ?? []) {
-    const { uid, gainSubclass } = uidOf(item, 'classFeature');
+    const { uid, gainSubclass, hasContent } = uidOf(item, 'classFeature');
     const u = unpackClassFeatureUid(uid);
     if (gainSubclass) {
       if (!subclassTaken)
         steps.push({
-          level: u.level,
+          level: Math.min(u.level, firstSubclassLevel(rec, subclasses)),
           type: 'subclass',
           title: String(rec.subclassTitle ?? u.name),
         });
+      const first = !subclassTaken;
       subclassTaken = true;
-      continue;
+      // The one that brings the subclass often has rules of its own (a save
+      // DC), and any of them may hold other features or say it has content of
+      // its own. The rest only say that the subclass gives something here.
+      const own = find(uid)?.entries;
+      if (
+        !Array.isArray(own) ||
+        !own.length ||
+        (!hasContent &&
+          !(first && rules === '2014') &&
+          !refsIn(own, 'classFeature').length &&
+          !JSON.stringify(own).includes('"refOptionalfeature"'))
+      )
+        continue;
     }
     if (ASI_NAMES.has(norm(u.name))) {
       steps.push({
@@ -1487,6 +1593,9 @@ export interface FeatureGrants {
   saves: { fixed: Ability[]; choose: { count: number; from: Ability[] }[] };
   /** Skill and tool names; `*skill` and `*tool` are any proficient one. */
   expertise: { fixed: string[]; choose: { count: number; from: string[] }[] };
+  /** Skills it gives proficiency in, or Expertise to who has that already:
+   * a proficiency whose Expertise has an empty alternative ("[{ stealth }, {}]"). */
+  upgrade: string[];
   /** Trait keys: "dr:fire", "ci:poisoned". */
   defenses: { grants: string[]; choices: { count: number; pool: string[] }[] };
   notes: string[];
@@ -1537,6 +1646,44 @@ export function readFeatureGrants(rec: Entity): FeatureGrants {
     }
   }
 
+  // Several alternatives are one choice, when it comes to a number from all
+  // of their names: "any two of your skills or tools", "Arcana or Religion".
+  const ways = list('expertise').map((o) =>
+    Object.entries((o ?? {}) as Record<string, unknown>)
+      .filter(([, v]) => v === true || Number(v) > 0)
+      .map(([k, v]) => ({
+        name:
+          { anyProficientSkill: '*skill', anyProficientTool: '*tool' }[k] ??
+          k.toLowerCase(),
+        count: Number(v),
+      })),
+  );
+  const total = (w: (typeof ways)[number]) =>
+    w.reduce((n, x) => n + x.count, 0);
+  const count = ways.length > 1 ? total(ways[0]) : 0;
+  if (
+    count &&
+    ways.every(
+      (w) =>
+        total(w) === count &&
+        (count === 1 || w.every((x) => x.name.startsWith('*'))),
+    )
+  ) {
+    expertise.fixed = [];
+    expertise.choose = [
+      { count, from: [...new Set(ways.flat().map((x) => x.name))] },
+    ];
+  }
+
+  const upgrade = list('expertise').some(
+    (o) => !!o && typeof o === 'object' && !Object.keys(o).length,
+  )
+    ? proficiencies.skills.fixed.filter((s) => expertise.fixed.includes(s))
+    : [];
+  const rest = (names: string[]) => names.filter((n) => !upgrade.includes(n));
+  proficiencies.skills.fixed = rest(proficiencies.skills.fixed);
+  expertise.fixed = rest(expertise.fixed);
+
   const defenses: FeatureGrants['defenses'] = { grants: [], choices: [] };
   for (const [field, prefix] of [
     ['resist', 'dr'],
@@ -1567,5 +1714,5 @@ export function readFeatureGrants(rec: Entity): FeatureGrants {
         notes.push(`${field}: a conditional or special entry isn't granted`);
     }
   }
-  return { proficiencies, saves, expertise, defenses, notes };
+  return { proficiencies, saves, expertise, upgrade, defenses, notes };
 }
