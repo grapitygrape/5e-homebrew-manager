@@ -33,7 +33,8 @@
  *   the list says otherwise, the entry is compared once more. They can go on
  *   differing, as a line can name another compendium than the log does. So what
  *   they still differ on after that (`Kept.apart`) starts neither again, until
- *   the list itself is another.
+ *   the list itself is another. A comparison goes by the list as it was when it
+ *   was asked, so one that comes in meanwhile has the entry compared once more.
  *
  * PICKS
  *   Only what the creator picked is kept; the rest is as the comparison picks
@@ -406,7 +407,8 @@ export class EntryUpdate {
       return '';
     // What a send loses is there to see before the new text is prepared.
     if (this.#waitsForPrepare && !sendCompares) return '';
-    if (this.#isOutdated) return `${q.id}\nagain`;
+    // Another text for each answer: a list that came in meanwhile can outdate the new one too.
+    if (this.#isOutdated) return `${q.id}\nagain\n${this.#last!.at}`;
     return this.#isUnnoted ? `${q.id}\nnote` : q.id;
   }
 
