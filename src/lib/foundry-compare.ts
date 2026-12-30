@@ -130,6 +130,12 @@ export interface RowsTarget extends Omit<EntryTarget, 'row'> {
   rows: ReadonlySet<string> | 'all';
 }
 
+/** The edits in a document that only the app still has. One it can't tell the edits of has differences `under` 'unknown'. */
+export interface Drops {
+  differences: Difference[];
+  added: Added[];
+}
+
 export interface EntryComparison {
   target: EntryTarget;
   differences: Difference[];
@@ -140,13 +146,14 @@ export interface EntryComparison {
   aside: SavedEdit[];
   /** Foundry has a document of it that no copy was kept of, so nothing says who changed what. */
   noCopy: boolean;
-  /** Documents an update or a send (`bySend`) took out without meaning to, by `docKey`. Undo puts them back, unless their compendium was deleted since (`noPack`), and so does replacing the entry, as the file has them. `row`: the other entry whose Undo it is. */
+  /** Documents an update or a send (`bySend`) took out without meaning to, by `docKey`. Undo puts them back, unless their compendium was deleted since (`noPack`), and so does replacing the entry, as the file has them. `row`: the other entry whose Undo it is. `drops`: the edits in it that replacing the entry loses for good, as a send took it out and what's kept of it goes then. */
   lost: {
     key: string;
     name: string;
     row?: string;
     bySend?: true;
     noPack?: true;
+    drops?: Drops;
   }[];
   /** Missing in Foundry, and an update of another entry may have lost them: its undo file can't be read now. Their removal has no pick. `files`: the paths of those that may have it. */
   unsure: { key: string; name: string; files: string[] }[];
@@ -187,6 +194,10 @@ export interface LookedRows {
   unsure: ReadonlyMap<string, string[]>;
   /** The documents an update or a send lost; `row`: whose undo has it, when that's another entry's. */
   lost: Record<string, LostDoc & { row?: string; bySend?: true }>;
+  /** Of those a send lost, with edits: what writing the file's version loses, as the kept copy goes with it. */
+  drops: ReadonlyMap<string, Drops>;
+  /** With `behind`: what's there that isn't the file's, and that no line or copy tells of. */
+  strangers: ReadonlySet<string>;
   docs: Record<string, EntryDoc>;
   files: Record<string, Obj | null>;
   /** Where each type's documents are, or would be (`standIn`). */
@@ -513,7 +524,7 @@ export interface LookOptions extends Pick<
   only?: { row: string; lost: Record<string, LostDoc> };
   /** Only these documents, each by itself, by `docKey`: the others aren't looked at. */
   just?: ReadonlySet<string>;
-  /** With what's left in the compendia of entries that aren't in the file any more. */
+  /** With whatever else is in the compendia: what left the file, and what never was in it. */
   behind?: boolean;
   /** How many documents are compared. */
   onProgress?: (done: number, total: number) => void;
@@ -644,8 +655,9 @@ export async function lookRows(
       }
     }
   }
-  /** Those another entry left there. */
+  /** Those another entry left there, and those nothing tells of. */
   const leftBehind: string[] = [];
+  const strangers = new Set<string>();
   const typesBuilt = new Set([...raw.keys()].map((key) => split(key)[0]));
   const isBehind = (type: string, id: string): boolean => {
     const key = docKey(type, id);
@@ -723,6 +735,16 @@ export async function lookRows(
           leftBehind.push(docKey(type, id));
           ofType.push(docKey(type, id));
         }
+    // Made there, or left there for an edit: nothing is kept of one that left the file.
+    if (behind)
+      for (const uuid of present.uuids) {
+        const key = docKey(type, uuid.slice(uuid.lastIndexOf('.') + 1));
+        if (!isUuidOf(uuid, pack, key) || !isBehind(...split(key))) continue;
+        logged.add(key);
+        strangers.add(key);
+        leftBehind.push(key);
+        ofType.push(key);
+      }
     const slices: string[][] = [];
     for (let from = 0; from < ofType.length; from += SLICE)
       slices.push(ofType.slice(from, from + SLICE));
@@ -917,6 +939,7 @@ export async function lookRows(
   const files: LookedRows['files'] = {};
   const differences = new Map<string, Difference>();
   const added = new Map<string, Added>();
+  const drops = new Map<string, Drops>();
   for (const g of could) {
     await giveWay();
     const got = compareDocs(
@@ -927,6 +950,16 @@ export async function lookRows(
     for (const [key, one] of Object.entries(got.files)) files[key] ??= one;
     for (const d of its) if (!differences.has(d.id)) differences.set(d.id, d);
     for (const a of got.added) if (!lost[a.doc]) added.set(a.id, a);
+    for (const key of g.keys) {
+      if (!lost[key]?.bySend || !docs[key].versions.file) continue;
+      const one = {
+        differences: got.differences.filter(
+          (d) => d.doc === key && d.under !== 'file',
+        ),
+        added: got.added.filter((a) => a.doc === key),
+      };
+      if (one.differences.length + one.added.length) drops.set(key, one);
+    }
   }
 
   const lists = could.filter(
@@ -959,6 +992,7 @@ export async function lookRows(
               ...(one.row && one.row !== g.row && { row: one.row }),
               ...(one.bySend && { bySend: true as const }),
               ...(!present.packs.has(one.pack) && { noPack: true as const }),
+              ...(drops.has(key) && { drops: drops.get(key) }),
             }
           : [];
       }),
@@ -994,6 +1028,8 @@ export async function lookRows(
     rows: byRow,
     unsure,
     lost,
+    drops,
+    strangers,
     docs,
     files,
     packs,

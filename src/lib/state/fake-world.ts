@@ -32,6 +32,7 @@ import {
 import {
   mergeNewest,
   mergeUndo,
+  withEditsMoved,
   withMoved,
 } from '../engine/foundry/world-merge.ts';
 import type { ExportIo } from '../foundry-export.ts';
@@ -113,6 +114,7 @@ export const fakeApi = {
       };
       move(disk.copies, mergeNewest);
       move(disk.undo, mergeUndo);
+      if (!disk.noEdits) disk.edits = withEditsMoved(savedEdits(), world);
       disk.log = withMoved(disk.log, world);
     }
     return parseSendLog(sendLogText(disk.log));

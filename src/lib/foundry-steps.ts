@@ -148,6 +148,8 @@ export async function lookSteps(
       rows: new Map(),
       unsure: new Map(),
       lost: {},
+      drops: new Map(),
+      strangers: new Set(),
       docs: { [key]: doc },
       files: compared.files,
       packs: { [STEPS_KEY]: pack },

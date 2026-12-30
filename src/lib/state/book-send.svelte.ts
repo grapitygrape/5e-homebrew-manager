@@ -18,7 +18,9 @@
  *   for what was named; anything else it finds is asked about.
  *
  * REPLACING EVERYTHING
- *   `look` counts the edits a send would lose that replaces, or empties first.
+ *   `look` counts the edits a send would lose that replaces, or empties first. Those
+ *   in a document only the app still has count too, and so does whatever isn't the
+ *   file's in what's emptied; both are named.
  *   When Foundry changed after that, "Empty first" sends and empties nothing:
  *   `changed` says so, and the count that's made after any send is the new one.
  */
