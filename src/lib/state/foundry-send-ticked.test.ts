@@ -166,6 +166,8 @@ describe('sending the ticked entries', () => {
       const packs = { ...disk.log.worlds[WORLD.key].packs };
       disk.log.worlds[WORLD.key].rows = structuredClone(own);
       const m = world(brew(), 'test-book');
+      // The world that's open has its own documents, as before.
+      w.open();
       const exported = async () => {
         await sendTicked(req('all', { module: true }), { ...m.io, intake: async () => overlay } as ExportIo);
         const { [idOf('Spark')]: spark, ...others } = lines();
@@ -177,6 +179,42 @@ describe('sending the ticked entries', () => {
       const first = await exported();
       (m.file.brew.spell as Obj[])[0].entries = ['Another text.'];
       expect((await exported()).hash).not.toBe(first.hash);
+    });
+
+    describe('an export as a module, of one whose documents were deleted in the world', () => {
+      const exported = async (set: (w: Awaited<ReturnType<typeof ready>>) => void) => {
+        const w = await ready();
+        const m = world(brew(), 'test-book');
+        w.open();
+        set(w);
+        await sendTicked(req('all', { module: true }), { ...m.io, intake: async () => overlay } as ExportIo);
+        return { now: lines()[idOf('Spark')], was: w.before[idOf('Spark')] };
+      };
+      const remove = (w: Awaited<ReturnType<typeof ready>>, name: string) => {
+        for (const [key, d] of w.docs) if (d.name === name) w.docs.delete(key);
+      };
+
+      it("makes the line the module's once nothing of it is left there", async () => {
+        const { now } = await exported((w) => remove(w, 'Spark'));
+        expect(now.docs[0]).toMatch(/^Compendium\.test-book\.spell\./);
+      });
+
+      it("leaves the line when what the world has can't be read", async () => {
+        const { now, was } = await exported((w) => {
+          remove(w, 'Spark');
+          catalog.packs.mockRejectedValue(new Error('It took too long.'));
+        });
+        expect(now).toStrictEqual(was);
+      });
+
+      it('leaves the line while some of it is still there', async () => {
+        const w = await ready();
+        const m = world(brew(), 'test-book');
+        w.open();
+        remove(w, 'Snuff');
+        await sendTicked(req('all', { module: true }), { ...m.io, intake: async () => overlay } as ExportIo);
+        expect(lines()[row.id]).toStrictEqual(w.before[row.id]);
+      });
     });
 
     it('never sent before, it gets no line when part of it is refused', async () => {

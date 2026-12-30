@@ -44,7 +44,8 @@
  * AS A MODULE
  *   An entry has one line for a world. The one that says what went to the world's
  *   own compendia stays as it is when the book is exported as a module there: Send
- *   and Update go by it. Only an entry that never went there is logged as the module's.
+ *   and Update go by it. Once nothing it names is in the world any more, the entry
+ *   has moved, and is logged as the module's, as one that never went there is.
  *
  * WITH `merge` (lib/foundry-merge.ts: an update, or a send that keeps edits)
  *   What was refused is told by what the compendium has afterwards, not by name
@@ -81,7 +82,7 @@ import { countedCopy, Holder } from '#lib/foundry-hold.ts';
 import { canRead, editsLost, keepAlong, keepEdits, thereIn, type Kept } from '#lib/foundry-keep.ts';
 import { NOT_ASKED, NOT_HELD, SINCE_ASKED } from '#lib/foundry-merge.ts';
 import { planSteps } from '#lib/foundry-steps.ts';
-import { inModule, type Present, type SentLine, type WorldLog, type WorldRef } from '#lib/engine/foundry/send-log.ts';
+import { inModule, isGone, type Present, type SentLine, type WorldLog, type WorldRef } from '#lib/engine/foundry/send-log.ts';
 import { wentAt, type PackCopies, type SentCopy } from '#lib/engine/foundry/sent-copies.ts';
 import { stampOf } from '#lib/engine/foundry/entry-undo.ts';
 import { applyEdits } from '#lib/engine/foundry/apply-edits.ts';
@@ -498,8 +499,12 @@ export async function sendTicked(req: TickedSend, io: ExportIo = apiIo): Promise
   /** Those that can have a page in the Spell Lists journal, and whether that went. */
   const listing = new Set(book.rows.filter(listsSpells).map((r) => r.id));
   let listsWent = false;
-  /** A line of what went to the world itself, which an export as a module is not about. */
-  const isWorlds = (line: SentLine | undefined): boolean => module && !!line && !inModule(line);
+  /** With an export as a module: what the world has, when any line is of its own compendia; null when that can't be read. */
+  const inWorldNow =
+    module && Object.values(logged?.rows ?? {}).some((l) => !inModule(l)) ? await readPresent(clientId, logged).catch(() => null) : null;
+  /** A line of what went to the world itself and is there, as far as can be told: an export as a module is not about that. */
+  const isWorlds = (line: SentLine | undefined): boolean =>
+    module && !!line && !inModule(line) && !(inWorldNow && isGone(line, inWorldNow));
   /**
    * Note on the lines of what goes that something prepared may be there from now on: Foundry can take
    * only part of it, or its answer can be lost. When that can't be saved, nothing is written.
