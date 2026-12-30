@@ -1684,6 +1684,156 @@ describe('Send to Foundry, the page', () => {
     expect(sending.lost?.untold).toContain('Spark');
   });
 
+  it('counts and names what stayed for its edit after it left the file, when the compendium is emptied', async () => {
+    await send('all');
+    edit('Glow');
+    w.file.brew.classFeature = (w.file.brew.classFeature as Obj[]).filter(
+      (f) => f.name !== 'Glow',
+    );
+    (inFile('class', 'Chandler').classFeatures as string[]).pop();
+    await send('all');
+    expect(texts('Glow')).toEqual([EDIT]);
+    const { page, sending } = await pageOf([]);
+    page.tickAll(true);
+    await sending.look(client);
+    expect(sending.lost).toMatchObject({ edits: 0, untold: [] });
+    expect(sending.lost?.others).toBeUndefined();
+    await sending.look(client, { emptied: true });
+    expect(sending.lost).toMatchObject({
+      edits: 1,
+      untold: [],
+      others: ['Glow'],
+    });
+    await press(sending, { clear: true, asked: sending.lost!.stamps });
+    expect(texts('Glow')).toEqual([]);
+  });
+
+  it('counts and names what was made there, when the compendium is emptied', async () => {
+    await send('all');
+    const make = (id: string, name: string) =>
+      w.docs.set(`world.spell/${id}`, {
+        _id: id,
+        name,
+        type: 'spell',
+        system: { description: { value: EDIT } },
+      });
+    make('gmowndocument000', 'My own');
+    const { page, sending } = await pageOf([]);
+    page.tickAll(true);
+    await sending.look(client, { emptied: true });
+    expect(sending.lost).toMatchObject({ edits: 1, others: ['My own'] });
+    // One that's made after the count wasn't said to go.
+    make('gmowndocument001', 'My second');
+    const asked = sending.lost!.stamps;
+    expect(await press(sending, { clear: true, asked })).toBe(false);
+    expect(sending.changed).toBe(true);
+    expect(w.named('My own')).toHaveLength(1);
+  });
+
+  describe('the only copy of an edit is what a send that stopped has', () => {
+    beforeEach(async () => {
+      await send('all');
+      edit('Bloom');
+      reachTo('Bloom', 60);
+      edit('Spark');
+    });
+    const look = (emptied: boolean) =>
+      editsLost(
+        { file: 'f', clientId: 'c', world: WORLD, rows: 'all', emptied },
+        {},
+        w.io,
+      );
+    const heldNow = () =>
+      Object.keys(disk.undo[`${WORLD.key} every send`]?.before ?? {}).length;
+
+    it.each([false, true])(
+      'it counts, and is named, as replacing drops it (emptied: %s)',
+      async (emptied) => {
+        const before = await look(emptied);
+        expect([before.edits, before.held]).toEqual([2, undefined]);
+        await closing(() => send(['Bloom']));
+        const lost = await look(emptied);
+        expect(lost).toMatchObject({ edits: 2, untold: [], held: ['Bloom'] });
+        await send('all', {
+          existing: 'replace',
+          asked: lost.stamps,
+          clear: emptied,
+        });
+        expect(heldNow()).toBe(0);
+        expect(await look(emptied)).toMatchObject({ edits: 0, untold: [] });
+        expect((await look(emptied)).held).toBeUndefined();
+      },
+    );
+
+    it("one nobody edited doesn't count", async () => {
+      reachTo('Bloom', 30);
+      await send('all', { existing: 'replace' });
+      reachTo('Bloom', 60);
+      await closing(() => send(['Bloom']));
+      const lost = await look(false);
+      expect([lost.edits, lost.held]).toEqual([0, undefined]);
+    });
+
+    it("one whose edits can't be told is named", async () => {
+      await closing(() => send(['Bloom']));
+      disk.copies = {};
+      for (const one of Object.values(disk.undo)) one!.copies = {};
+      const lost = await look(false);
+      expect([lost.held, lost.untold]).toEqual([['Bloom'], ['Spark']]);
+    });
+
+    it('one that left the file stays kept, so it does not count', async () => {
+      await closing(() => send(['Bloom']));
+      w.file.brew.spell = [inFile('spell', 'Spark')];
+      const lost = await look(true);
+      expect([lost.edits, lost.held]).toEqual([1, undefined]);
+      await send('all', { clear: true, asked: lost.stamps });
+      expect(heldNow()).toBe(1);
+    });
+
+    it('nor does one an update lost: its Undo still puts that back', async () => {
+      const target = {
+        file: 'f',
+        clientId: 'c',
+        world: WORLD,
+        row: idOf('Bloom'),
+      };
+      const c = await compareEntry(target, w.io);
+      await closing(() => updateEntry(c, {}, w.io));
+      for (const how of [
+        { existing: 'replace', one: true },
+        { existing: 'replace' },
+        { clear: true },
+      ] as const) {
+        const lost = await look('clear' in how);
+        expect(lost.held).toBeUndefined();
+        await send('one' in how ? ['Bloom'] : 'all', how);
+        expect(texts('Bloom')[0]).toContain('It grows.');
+      }
+      expect(await undoUpdate(target, { evenIfChanged: true }, w.io)).toBe(
+        'done',
+      );
+      expect(texts('Bloom')).toEqual([EDIT]);
+    });
+
+    it('Replace for that entry: the comparison says what goes with it', async () => {
+      await closing(() => send(['Bloom']));
+      const target = {
+        file: 'f',
+        clientId: 'c',
+        world: WORLD,
+        row: idOf('Bloom'),
+      };
+      const { lost } = await compareEntry(target, w.io);
+      const bloom = lost.find((l) => l.name === 'Bloom')!;
+      expect(bloom.drops?.differences.map((d) => [d.what, d.under])).toEqual([
+        ['Description', 'foundry'],
+      ]);
+      await send(['Bloom'], { existing: 'replace', one: true });
+      expect(heldNow()).toBe(0);
+    });
+  });
+
   it('Empty first says so when Foundry changed after the count, and goes with another', async () => {
     await send('all');
     const { page, sending } = await pageOf([]);

@@ -336,6 +336,9 @@ describe('More options', () => {
     expect(await told(async () => ({ edits: 1, untold: ['Tide Bell'] }))).toContain('1 edit made in Foundry will be lost.');
     expect(await told(async () => ({ edits: 0, untold: ['Tide Bell'] }))).toMatch(/can't tell what was edited[^<]*Tide Bell/);
     expect(await told(async () => ({ edits: 0, untold: [] }))).not.toContain('will be lost');
+    // With a name, also when nothing can be counted.
+    expect(await told(async () => ({ edits: 0, untold: [], held: ['Tide Bell'] }))).toMatch(/only the app has[^<]*Tide Bell/i);
+    expect(await told(async () => ({ edits: 2, untold: [], others: ['Tide Bell', 'My own'] }))).toMatch(/2 edits made in Foundry will be lost\. [^<]*Tide Bell, My own/);
     expect(await told(async () => Promise.reject(new Error('It took too long.')))).toContain('It took too long.');
   });
 

@@ -402,7 +402,7 @@
             Couldn't look for edits made in Foundry: {lookProblem} Any there are will
             be lost.
           </p>
-        {:else if lost?.edits || lost?.untold.length}
+        {:else if lost?.edits || lost?.untold.length || lost?.held?.length}
           <p class="export-warning" role="status">
             {#if lost.edits}
               {formatNumber(lost.edits)}
@@ -412,6 +412,17 @@
               It can't tell what was edited in {listNames(
                 lost.untold.map((name) => ({ name })),
               )}: any edits there will be lost too.
+            {/if}
+            {#if lost.others?.length}
+              This isn't from the file, and goes too: {listNames(
+                lost.others.map((name) => ({ name })),
+              )}.
+            {/if}
+            {#if lost.held?.length}
+              Only the app has your version of {listNames(
+                lost.held.map((name) => ({ name })),
+              )}, as a send stopped partway: it will be lost. Undo last update,
+              in the editor, puts it back in Foundry first.
             {/if}
           </p>
         {/if}

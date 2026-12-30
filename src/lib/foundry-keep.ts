@@ -188,6 +188,10 @@ export interface LostEdits {
   edits: number;
   /** The entries it can't tell that of: they have no copy, or can't be compared. */
   untold: string[];
+  /** What's in the compendia that isn't the file's: made there, or left there for an edit. Each is one of `edits`. */
+  others?: string[];
+  /** What a send that stopped took out of Foundry, with edits: the app has the only copy, and that goes. */
+  held?: string[];
   /** What Foundry has of each, which a yes to losing them is for (`TickedSend.asked`). */
   stamps: Record<string, string>;
 }
@@ -223,6 +227,7 @@ export async function editsLost(
       !!target.emptied &&
       !file &&
       !!foundry &&
+      !now.strangers.has(key) &&
       !now.counts[key] &&
       !now.lost[key]
     );
@@ -255,14 +260,28 @@ export async function editsLost(
   const isEdit = (d: Difference): boolean =>
     d.under === 'foundry' || d.under === 'both';
   if (journal?.isOpen) untold.push(journal.name);
+  const namesOf = (keys: Iterable<string>): string[] => [
+    ...new Set([...keys].map((key) => now.docs[key].name)),
+  ];
+  // One that couldn't be read is among the problems.
+  const strangers = [...now.strangers].filter((key) => now.docs[key]);
+  const others = namesOf(strangers);
+  const held = namesOf(now.drops.keys());
   return {
     edits:
       its.filter(isEdit).length +
+      strangers.length +
+      [...now.drops.values()].reduce(
+        (n, d) => n + d.differences.filter(isEdit).length + d.added.length,
+        0,
+      ) +
       [...now.added.values()].filter(isLost).length +
       (journal
         ? journal.differences.filter(isEdit).length + journal.added.length
         : 0),
     untold: [...new Set([...untold, ...now.problems.map((p) => p.name)])],
+    ...(others.length && { others }),
+    ...(held.length && { held }),
     stamps: {
       ...stampsOf(now, Object.keys(now.docs)),
       ...(journal && { [journal.key]: journal.stamp }),
