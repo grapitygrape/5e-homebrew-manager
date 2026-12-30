@@ -412,11 +412,14 @@
               {/if}
               {#if dropped.length}
                 <p>
-                  Only the app still has {allOf(dropped)}, as a send took {plural(
+                  Only the app still has {allOf(dropped)},
+                  as {dropped.every((l) => l.bySend)
+                    ? 'a send'
+                    : 'a send or an update'} took {plural(
                     dropped.length,
                     'it',
                     'them',
-                  )} out, and this loses that. Update says what can put {plural(
+                  )} out, and this loses that. Update says whether Undo can put {plural(
                     dropped.length,
                     'it',
                     'them',

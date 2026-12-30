@@ -338,6 +338,9 @@ describe('More options', () => {
     expect(await told(async () => ({ edits: 0, untold: [] }))).not.toContain('will be lost');
     // With a name, also when nothing can be counted.
     expect(await told(async () => ({ edits: 0, untold: [], held: ['Tide Bell'] }))).toMatch(/only the app has[^<]*Tide Bell/i);
+    const notes = await told(async () => ({ edits: 1, untold: [], held: ['Manual Steps'], heldNotes: true }));
+    expect(notes).toMatch(/only the app has[^<]*Manual Steps[^<]*A send that replaces nothing puts/i);
+    expect(notes).not.toContain('Update card');
     expect(await told(async () => ({ edits: 2, untold: [], others: ['Tide Bell', 'My own'] }))).toMatch(/2 edits made in Foundry will be lost\. [^<]*Tide Bell, My own/);
     expect(await told(async () => Promise.reject(new Error('It took too long.')))).toContain('It took too long.');
   });

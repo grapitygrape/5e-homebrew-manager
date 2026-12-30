@@ -33,6 +33,7 @@
  */
 import { getLostDocs, getSentCopies } from '#lib/api/index.ts';
 import type { Difference } from '#lib/engine/foundry/doc-merge.ts';
+import { BRIDGE } from '#lib/engine/foundry/doc-values.ts';
 import { stampOf } from '#lib/engine/foundry/entry-undo.ts';
 import {
   inModule,
@@ -54,6 +55,7 @@ import {
   type ExportedPack,
 } from '#lib/engine/json-renderer/foundry/index.ts';
 import {
+  byType,
   lookRows,
   readApp,
   split,
@@ -77,7 +79,7 @@ import type { Holder } from '#lib/foundry-hold.ts';
 import { mergeInto, type Merging } from '#lib/foundry-merge.ts';
 import { packsIn, readPresent } from '#lib/foundry-send.ts';
 import { lookSteps } from '#lib/foundry-steps.ts';
-import { errorText } from '#lib/util.ts';
+import { errorText, isObj, plural, type Obj } from '#lib/util.ts';
 
 /** Why something that only goes along with one entry was left. */
 export const ALONG_NO_COPY =
@@ -186,15 +188,26 @@ const goneOf = (
 export interface LostEdits {
   /** How many edits made in Foundry, what was added or removed there among them. */
   edits: number;
-  /** The entries it can't tell that of: they have no copy, or can't be compared. */
+  /** The entries it can't tell that of: they have no copy, or can't be compared. Of what isn't the file's and can't be read, how many there are. */
   untold: string[];
-  /** What's in the compendia that isn't the file's: made there, or left there for an edit. Each is one of `edits`. */
+  /** Whose work goes though it isn't in the file: what was made there, which is one of `edits` each, and what left the file and was edited. */
   others?: string[];
-  /** What a send that stopped took out of Foundry, with edits: the app has the only copy, and that goes. */
+  /** What a send or an update that stopped took out of Foundry, with edits: only the app has it, and no Undo will after this. */
   held?: string[];
+  /** The Manual Steps journal is one of `held`. It's no entry's, so it has no Undo: a send that merges puts it back. */
+  heldNotes?: true;
   /** What Foundry has of each, which a yes to losing them is for (`TickedSend.asked`). */
   stamps: Record<string, string>;
 }
+
+/** Written by the app: whatever the exporter makes says so. */
+const isOurs = ({ flags }: Obj): boolean => {
+  const ours = isObj(flags) ? flags[BRIDGE] : undefined;
+  return isObj(ours) && !!ours.exporter;
+};
+
+const labelOf = (type: string): string =>
+  FOUNDRY_TYPES.find((t) => t.key === type)?.label ?? type;
 
 /** `LostEdits` as it is now. `emptied`: what isn't in the file any more is lost too. Writes nothing. */
 export async function editsLost(
@@ -220,6 +233,11 @@ export async function editsLost(
   const unknown = new Set(
     its.filter((d) => d.under === 'unknown').map((d) => d.doc),
   );
+  /** Made in Foundry, as nothing says the app did. One that couldn't be read is among the problems. */
+  const made = [...now.strangers].filter((key) => {
+    const has = now.docs[key]?.versions.foundry;
+    return !!has && !isOurs(has);
+  });
   /** Not in the file any more, and nothing says how it went. */
   const isUntold = (key: string): boolean => {
     const { file, foundry } = now.docs[key].versions;
@@ -227,7 +245,7 @@ export async function editsLost(
       !!target.emptied &&
       !file &&
       !!foundry &&
-      !now.strangers.has(key) &&
+      !made.includes(key) &&
       !now.counts[key] &&
       !now.lost[key]
     );
@@ -259,29 +277,50 @@ export async function editsLost(
   const journal = steps === 'gone' || steps === 'unread' ? null : steps;
   const isEdit = (d: Difference): boolean =>
     d.under === 'foundry' || d.under === 'both';
-  if (journal?.isOpen) untold.push(journal.name);
+  const added = [...now.added.values()].filter(isLost);
+  const journalEdits = journal
+    ? journal.differences.filter(isEdit).length + journal.added.length
+    : 0;
+  const isHeld = !!journal?.lost && (journal.isOpen || journalEdits > 0);
+  if (journal?.isOpen && !isHeld) untold.push(journal.name);
+  // What nobody named and can't be read is in the problems without a name.
+  const unnamed = byType(
+    [...now.strangers].filter((key) => !now.docs[key]?.versions.foundry),
+  );
+  for (const [type, { length: n }] of unnamed)
+    untold.push(
+      `${n} ${plural(n, 'document')} in ${labelOf(type)} that can't be opened`,
+    );
   const namesOf = (keys: Iterable<string>): string[] => [
     ...new Set([...keys].map((key) => now.docs[key].name)),
   ];
-  // One that couldn't be read is among the problems.
-  const strangers = [...now.strangers].filter((key) => now.docs[key]);
-  const others = namesOf(strangers);
-  const held = namesOf(now.drops.keys());
+  const edited = [...its.filter(isEdit), ...added].map((d) => d.doc);
+  const others = namesOf([
+    ...edited.filter((key) => !now.docs[key].versions.file),
+    ...made,
+  ]);
+  const held = [
+    ...namesOf(now.drops.keys()),
+    ...(isHeld ? [journal!.name] : []),
+  ];
   return {
     edits:
-      its.filter(isEdit).length +
-      strangers.length +
+      edited.length +
+      made.length +
       [...now.drops.values()].reduce(
         (n, d) => n + d.differences.filter(isEdit).length + d.added.length,
         0,
       ) +
-      [...now.added.values()].filter(isLost).length +
-      (journal
-        ? journal.differences.filter(isEdit).length + journal.added.length
-        : 0),
-    untold: [...new Set([...untold, ...now.problems.map((p) => p.name)])],
+      journalEdits,
+    untold: [
+      ...new Set([
+        ...untold,
+        ...now.problems.flatMap((p) => (p.name ? [p.name] : [])),
+      ]),
+    ],
     ...(others.length && { others }),
     ...(held.length && { held }),
+    ...(isHeld && { heldNotes: true }),
     stamps: {
       ...stampsOf(now, Object.keys(now.docs)),
       ...(journal && { [journal.key]: journal.stamp }),

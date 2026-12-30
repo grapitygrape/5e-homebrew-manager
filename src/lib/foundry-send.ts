@@ -503,6 +503,16 @@ export async function sendTicked(req: TickedSend, io: ExportIo = apiIo): Promise
     }
     return owners.get(key) ?? [];
   });
+  /**
+   * What an earlier send lost, and the copies, were looked for under the world's key. Once another window
+   * has moved them to its new one, this send can't know of them: it would write over what only they tell of,
+   * or ask about it.
+   */
+  const checkRecords = async (): Promise<void> => {
+    const now = (await getSendLog(file, world)).worlds[world.key];
+    if ((logged && !now) || (await holder.isStale()))
+      throw new Error(`What the app keeps about ${world.name} changed in another window while this was starting, so nothing was sent. Send again.`);
+  };
   /** The type of each compendium that was opened. */
   const typeIn = new Map<string, string>();
 
@@ -535,7 +545,7 @@ export async function sendTicked(req: TickedSend, io: ExportIo = apiIo): Promise
   let markingLists: Promise<void> | undefined;
   /** Before a write, into `pack`: once for the send, and once more for that journal. */
   const marked = async (pack = ''): Promise<void> => {
-    await (marking ??= markPrepared([...reach.keys()].filter((id) => !done.has(id))));
+    await (marking ??= checkRecords().then(() => markPrepared([...reach.keys()].filter((id) => !done.has(id)))));
     const type = typeIn.get(pack) ?? Object.entries(known ?? {}).find(([, id]) => id === pack)?.[0];
     if (type !== 'spellList') return;
     listsWent = true;
@@ -573,7 +583,10 @@ export async function sendTicked(req: TickedSend, io: ExportIo = apiIo): Promise
       io,
       comparing,
     );
-    if (found && 'asks' in found) return nothingSent(found.asks);
+    if (found && 'asks' in found) {
+      await checkRecords();
+      return nothingSent(found.asks);
+    }
     kept = found;
   } else if (own && ticked !== 'all') kept = await keepAlong({ file, clientId, world, rows: ticked }, { ...from, present }, { own, holder }, io, comparing);
   const isThere = guarded ? thereIn(present!, known!) : () => false;

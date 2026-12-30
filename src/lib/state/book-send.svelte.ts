@@ -19,8 +19,9 @@
  *
  * REPLACING EVERYTHING
  *   `look` counts the edits a send would lose that replaces, or empties first. Those
- *   in a document only the app still has count too, and so does whatever isn't the
- *   file's in what's emptied; both are named.
+ *   in a document only the app still has count too, unless an Undo has it after.
+ *   In what's emptied, so do what was made there and the edits in what left the
+ *   file. All of these are named; what left the file unedited goes untold.
  *   When Foundry changed after that, "Empty first" sends and empties nothing:
  *   `changed` says so, and the count that's made after any send is the new one.
  */

@@ -1265,11 +1265,12 @@ describe('whole documents', () => {
     expect(w.named('Snuff')).toHaveLength(1);
     expect(said((await compare()).differences)).toEqual([]);
     expect(line()!.docs).toHaveLength(3);
+    // Its copy stays with it, and tells whether it's edited.
     expect(
       Object.values(disk.copies[`${WORLD.key} world.class`]).map(
         (k) => k.sent.name,
       ),
-    ).not.toContain('Snuff');
+    ).toContain('Snuff');
   });
 
   it('one picked for removal goes; one Foundry keeps is named, and asked again', async () => {

@@ -144,7 +144,11 @@ on a sheet, and refuses an entry that only went to a module.
   it holds or nothing, so another compendium it writes to being gone stops it too:
   `undoOf` says that (`stuck`), and the cards read it before they say what Undo can do.
   Replacing the entry leaves an update's undo file as it is, so that Undo still has the
-  lost one; what a send took out goes with it, and `drops` has the edits in that.
+  lost one; what a send took out goes with it. `drops` has the edits that no Undo of an
+  entry in the file has then.
+- A document that left the file and stays in Foundry keeps its copy, though its entry's
+  line drops it: only that tells whether "Empty first" loses an edit there. Without
+  one it's named, and not counted.
 - What Undo leaves because it can't tell whether another entry needs it, as the
   book or an undo file couldn't be read, comes with what that was (`unread`).
 - An undo file can hold the only copy of a document. When the entry's own can't

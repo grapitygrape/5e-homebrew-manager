@@ -19,6 +19,7 @@ const { sendBook, sendTicked } = await import('../foundry-send.ts');
 const { compareEntry, editsFrom } = await import('../foundry-compare.ts');
 const { noteVersion, updateEntry } = await import('../foundry-update.ts');
 const { undoOf, undoUpdate } = await import('../foundry-undo.ts');
+const { editsLost } = await import('../foundry-keep.ts');
 const { isOtherVersion } = await import('../engine/foundry/send-log.ts');
 const { versionHash } = await import('../engine/foundry/send-rows.ts');
 const { SENDS } = await import('../engine/foundry/held-docs.ts');
@@ -206,6 +207,62 @@ describe("a world's two addresses", () => {
     expect(heldIn(BY_ID)).toEqual(['Bloom']);
     await undoUpdate(target('Bloom', HERE), {}, w.io);
     expect(texts('Bloom')).toEqual([EDIT]);
+  });
+
+  describe.each([true, false])(
+    'merged before the first write, once a send has looked for lost ones (logged: %s)',
+    (isLogged) => {
+      it.each([
+        ['a send', ['Bloom'], {}],
+        ['a send that replaces', ['Bloom'], { existing: 'replace' }],
+        ['a send that empties first', 'all', { clear: true }],
+      ] as [string, string[] | 'all', Partial<TickedSend>][])(
+        '%s stops, and the edit stays kept',
+        async (_, names, more) => {
+          await send('all');
+          await losing('Bloom', THERE);
+          if (!isLogged) disk.log = { ...disk.log, worlds: {} };
+          const at = { file: 'f', clientId: 'c', world: THERE };
+          const { stamps } = await editsLost(
+            { ...at, rows: 'all', emptied: true },
+            {},
+            w.io,
+          );
+          const before = contents();
+          w.hooks.before = (action) => {
+            if (action !== 'read') return;
+            w.hooks.before = () => undefined;
+            void fakeApi.getSendLog('f', HERE);
+          };
+          await expect(
+            send(names, { ...more, ...(more.clear && { asked: stamps }) }),
+          ).rejects.toThrow('so nothing was sent. Send again.');
+          expect(contents()).toBe(before);
+          expect(heldIn(HERE)).toEqual(['Bloom']);
+          const out = await send(['Bloom'], { world: HERE });
+          expect(out.left?.map((l) => l.name)).toContain('Bloom');
+          await undoUpdate(target('Bloom', HERE), {}, w.io);
+          expect(texts('Bloom')).toEqual([EDIT]);
+        },
+      );
+    },
+  );
+
+  it('merged once a send has read the log, it stops before it asks what only the records tell', async () => {
+    await send('all');
+    await losing('Bloom', THERE);
+    edit('Spark');
+    const { read } = w.io;
+    w.io.read = async (file) => {
+      await fakeApi.getSendLog('f', HERE);
+      return read(file);
+    };
+    await expect(send(['Bloom', 'Spark'])).rejects.toThrow('Send again.');
+    w.io.read = read;
+    const out = await send(['Bloom', 'Spark'], { world: HERE });
+    expect(out.asks).toBeUndefined();
+    expect(out.left?.map((l) => l.name)).toEqual(['Bloom']);
+    expect(texts('Spark')).toEqual([EDIT]);
   });
 
   it('merged while an Undo of a lost one runs, it stops, and the next press goes on', async () => {

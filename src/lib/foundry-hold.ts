@@ -126,6 +126,13 @@ export class Holder {
     await this.done();
   }
 
+  /** Whether something an earlier send lost isn't kept here any more: the world's records were moved, or an Undo put it back. */
+  async isStale(): Promise<boolean> {
+    if (!this.#held.size) return false;
+    const held = heldIn(await getEntryUndo(this.#file, this.#world, SENDS));
+    return [...this.#held].some(([key, at]) => held.get(key)?.at !== at);
+  }
+
   /** Once all is written: only what's missing stays. */
   async done(): Promise<void> {
     if (Object.keys(this.#settled).length) await this.#save();

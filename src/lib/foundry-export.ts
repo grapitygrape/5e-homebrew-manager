@@ -326,7 +326,7 @@ export interface MergedPack {
   /** Kept out of the world by choice; `declined` are those it never had. */
   absent: string[];
   declined: string[];
-  /** Ids of documents that left the file: their copies go. */
+  /** Ids of documents that left the file and whose copies go. One that stays in Foundry keeps a copy that counts: only that tells later whether it was edited. */
   left: string[];
   /** Not in the file any more, and still in Foundry: the entry's line keeps them. */
   stays: string[];

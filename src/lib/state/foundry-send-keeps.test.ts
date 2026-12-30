@@ -18,6 +18,7 @@ import type { Obj } from '../util.ts';
 import {
   catalog,
   disk,
+  fakeApi,
   readableWorld,
   resetDisk,
   world as fakeWorld,
@@ -529,8 +530,9 @@ describe('a plain Send from the editor', () => {
       edit('Glow');
       await page.checkWorld(client);
       // Nor does the card list them as lost: only the entry's own documents are.
-      expect([...page.ownDocsOf(tab.row!)].map((key) => key.split('|')[0]))
-        .toEqual(['class', 'class', 'class']);
+      expect(
+        [...page.ownDocsOf(tab.row!)].map((key) => key.split('|')[0]),
+      ).toEqual(['class', 'class', 'class']);
       await unableToCompare(app, 'Chandler');
       await tab.send([], { replace: true });
       expect(texts('Glow')[0]).toContain('You glow more.');
@@ -2021,6 +2023,113 @@ it('a loss that comes to light while a version is noted leaves Replace to press'
   expect(tab.replacing).toBe(true);
 });
 
+describe('what an Undo still has after a Replace is that very edit', () => {
+  const LATER = '<p>As the GM wrote it later.</p>';
+  const target = (row = idOf('Chandler')) => ({
+    file: 'f',
+    clientId: 'c',
+    world: WORLD,
+    row,
+  });
+  /** For the whole book, by the page. */
+  const count = async (emptied: boolean) => {
+    const { edits, held } = await editsLost(
+      { file: 'f', clientId: 'c', world: WORLD, rows: 'all', emptied },
+      {},
+      w.io,
+    );
+    return [edits, held];
+  };
+
+  it('an edit since an update whose answer was lost: what the send lost counts, not the older version its undo has', async () => {
+    await send(['Chandler']);
+    inFile('classFeature', 'Wick').entries = ['You glow anew.'];
+    w.hooks.written = () => void (w.state.closed = true);
+    const c = await compareEntry(target(), w.io);
+    await updateEntry(c, {}, w.io).catch(() => undefined);
+    w.hooks.written = () => undefined;
+    w.state.closed = false;
+    expect(texts('Wick')[0]).toContain('You glow anew.');
+    edit('Wick', LATER);
+    inFile('classFeature', 'Wick').page = 13;
+    await closing(
+      () => send(['Chandler'], { existing: 'replace' }),
+      (pack) => pack === 'world.class',
+    );
+    const { lost } = await compareEntry(target(), w.io);
+    const wick = lost.find((l) => l.name === 'Wick')!;
+    // As the card lists them, and as the page counts them.
+    expect([wick.bySend, wick.drops?.differences.length]).toEqual([true, 1]);
+    expect(await count(false)).toEqual([1, ['Wick']]);
+    expect(await count(true)).toEqual([1, ['Wick']]);
+    expect(await undoUpdate(target(), {}, w.io)).toBe('done');
+    expect(texts('Wick')).toEqual([LATER]);
+  });
+
+  describe.each([
+    ['is still in the file', () => undefined, false],
+    [
+      'left the file',
+      () => void (w.file.brew.feat as Obj[]).splice(0, 1),
+      true,
+    ],
+    ['was renamed', () => void (inFile('feat', 'Waxy').name = 'Waxen'), true],
+  ])('the entry whose Undo has a lost journal %s', (_, change, isGone) => {
+    const MINE = 'As the GM named it';
+    const loseIt = (doing: () => Promise<unknown>) =>
+      closing(doing, (pack) => pack === 'world.spellList');
+    const updateWaxy = async () => {
+      inFile('feat', 'Waxy').entries = ['You are waxier.'];
+      const c = await compareEntry(target(idOf('Waxy')), w.io);
+      return updateEntry(c, {}, w.io);
+    };
+    beforeEach(async () => {
+      await send('all');
+      w.edit(
+        String(journal().name),
+        (d) => void ((d.pages as Obj[])[0].name = MINE),
+      );
+      (w.file.brew.spell as Obj[]).push(spell('Flare', 'It is hot.'));
+    });
+
+    it.each([
+      [
+        'a send lost it, and an update took it along',
+        true,
+        async () => {
+          await loseIt(() => send('all', { existing: 'replace' }));
+          await updateWaxy();
+        },
+      ],
+      ['an update lost it', false, () => loseIt(updateWaxy)],
+    ])('%s', async (__, isSends, lose) => {
+      await lose();
+      const waxy = idOf('Waxy');
+      change();
+      // In whatever order the files are found.
+      disk.undo = Object.fromEntries(Object.entries(disk.undo).reverse());
+      const { lost } = await compareEntry(target(), w.io);
+      const { drops, bySend, row } = lost.find((l) =>
+        l.name.startsWith('Spell Lists'),
+      )!;
+      expect([bySend, row]).toEqual(
+        isSends ? [true, undefined] : [undefined, waxy],
+      );
+      const [edits, held] = isGone
+        ? [1, [expect.stringContaining('Spell Lists')]]
+        : [0, undefined];
+      expect(drops?.differences.length ?? 0).toBe(edits);
+      expect(await count(false)).toEqual([edits, held]);
+      expect(await count(true)).toEqual([edits, held]);
+      await send('all', { existing: 'replace' });
+      expect(pages()).not.toContain(MINE);
+      if (isGone) return;
+      await undoUpdate(target(waxy), { evenIfChanged: true }, w.io);
+      expect(pages()).toContain(MINE);
+    });
+  });
+});
+
 describe('the editor opens at the entry an address names', () => {
   const tabAt = (row: string) => {
     const tab = new FoundryTab({ page: newPage(), saveFirst: async () => '' });
@@ -2235,6 +2344,231 @@ describe('Send to Foundry, the page', () => {
     });
     await press(sending, { clear: true, asked: sending.lost!.stamps });
     expect(texts('Glow')).toEqual([]);
+  });
+
+  describe('what stays in Foundry once it has left the file', () => {
+    const target = () => ({
+      file: 'f',
+      clientId: 'c',
+      world: WORLD,
+      row: idOf('Chandler'),
+    });
+    const GLOW = `Glow|Chandler|${S}|2`;
+    const refs = () => inFile('class', 'Chandler').classFeatures as string[];
+    const leaves = () => {
+      w.file.brew.classFeature = (w.file.brew.classFeature as Obj[]).filter(
+        (f) => f.name !== 'Glow',
+      );
+      refs().splice(refs().indexOf(GLOW), 1);
+    };
+    const returns = (more = 'You glow more.') => {
+      (w.file.brew.classFeature as Obj[]).push({
+        ...of,
+        name: 'Glow',
+        level: 2,
+        entries: [more],
+      });
+      refs().push(GLOW);
+    };
+    const idOfGlow = () => String(w.named('Glow')[0]._id);
+    const copies = () => disk.copies[`${WORLD.key} world.class`];
+    /** What "Empty first" says goes: how many edits, and what it names. */
+    const emptying = async () => {
+      const { edits, untold, others } = await editsLost(
+        { file: 'f', clientId: 'c', world: WORLD, rows: 'all', emptied: true },
+        {},
+        w.io,
+      );
+      return { edits, untold, others: others ?? [] };
+    };
+    const NOTHING = { edits: 0, untold: [], others: [] };
+    const GLOWS = { edits: 1, untold: [], others: ['Glow'] };
+    beforeEach(() => send('all'));
+
+    it.each([
+      ['a send', () => send('all')],
+      ['a send that replaces', () => send('all', { existing: 'replace' })],
+      [
+        'an update',
+        async () => updateEntry(await compareEntry(target(), w.io), {}, w.io),
+      ],
+    ])('nobody edited it, so %s leaves nothing to warn of', async (_, go) => {
+      leaves();
+      expect(await emptying()).toEqual(NOTHING);
+      await go();
+      expect(texts('Glow')).toHaveLength(1);
+      expect(await emptying()).toEqual(NOTHING);
+      // An edit since is one.
+      edit('Glow');
+      expect(await emptying()).toEqual(GLOWS);
+    });
+
+    it('nor does another name for it', async () => {
+      inFile('classFeature', 'Glow').name = 'Gleam';
+      refs()[1] = GLOW.replace('Glow', 'Gleam');
+      await send('all');
+      expect([w.named('Glow').length, w.named('Gleam').length]).toEqual([1, 1]);
+      expect(await emptying()).toEqual(NOTHING);
+    });
+
+    it('an edit to it is counted and named, before a send without it and after more', async () => {
+      edit('Glow');
+      leaves();
+      for (let sends = 0; sends < 3; sends++) {
+        expect(await emptying()).toEqual(GLOWS);
+        await send('all');
+      }
+    });
+
+    it("without a copy that tells, it's named and not counted", async () => {
+      leaves();
+      await send('all');
+      delete copies()[idOfGlow()];
+      expect(await emptying()).toEqual({ ...NOTHING, untold: ['Glow'] });
+    });
+
+    it("a copy that didn't count isn't kept, or it would pass for what went last", async () => {
+      copies()[idOfGlow()].at = '2020-01-01T00:00:00.000Z';
+      leaves();
+      await send('all');
+      expect(await emptying()).toEqual({ ...NOTHING, untold: ['Glow'] });
+    });
+
+    it('is listed no more, by a comparison or a send', async () => {
+      edit('Glow');
+      leaves();
+      await send('all');
+      expect((await compareEntry(target(), w.io)).differences).toEqual([]);
+      const out = await send('all');
+      expect([out.both, out.kept, out.left]).toEqual([
+        undefined,
+        undefined,
+        undefined,
+      ]);
+    });
+
+    it("back in the file, it's merged like anything else", async () => {
+      edit('Glow');
+      leaves();
+      await send('all');
+      returns();
+      const out = await send('all');
+      expect([out.asks, out.kept?.map((k) => k.name)]).toEqual([
+        undefined,
+        ['Chandler'],
+      ]);
+      expect(texts('Glow')).toEqual([EDIT]);
+    });
+
+    it('deleted there meanwhile, it stays so when it is back in the file', async () => {
+      leaves();
+      await send('all');
+      w.remove('Glow');
+      expect(await emptying()).toEqual(NOTHING);
+      returns('You glow again.');
+      await send('all');
+      expect(w.named('Glow')).toEqual([]);
+    });
+
+    it('picked for removal, its copy goes too, and back in the file it is new', async () => {
+      leaves();
+      const id = idOfGlow();
+      const c = await compareEntry(target(), w.io);
+      const picks = Object.fromEntries(
+        c.differences.map((d) => [d.id, 'file' as const]),
+      );
+      await updateEntry(c, picks, w.io);
+      expect([w.named('Glow'), copies()[id]]).toEqual([[], undefined]);
+      returns();
+      await send('all');
+      expect(w.named('Glow')).toHaveLength(1);
+    });
+
+    it('Undo of the update that left it lists it again, and still tells an edit', async () => {
+      leaves();
+      inFile('classFeature', 'Wick').entries = ['You glow brightly.'];
+      await updateEntry(await compareEntry(target(), w.io), {}, w.io);
+      edit('Glow');
+      expect(await undoUpdate(target(), {}, w.io)).toBe('done');
+      const { differences } = await compareEntry(target(), w.io);
+      expect(
+        differences.filter((d) => d.heading === 'Glow').map((d) => d.under),
+      ).toEqual(['both']);
+      expect(await emptying()).toEqual(GLOWS);
+    });
+
+    it("lost by a send before it left, it isn't counted: its copy stays in the app", async () => {
+      edit('Glow');
+      await closing(() => send(['Chandler'], { existing: 'replace' }));
+      expect(texts('Glow')).toEqual([]);
+      leaves();
+      expect(await emptying()).toEqual(NOTHING);
+      await send('all', { clear: true });
+      expect(JSON.stringify(disk.undo)).toContain(EDIT);
+    });
+
+    it("is known by the world's own id too", async () => {
+      leaves();
+      await send('all');
+      const HERE = { key: 'g|uid', name: WORLD.name, was: WORLD.key };
+      const at = {
+        file: 'f',
+        clientId: 'c',
+        world: HERE,
+        rows: 'all' as const,
+        emptied: true,
+      };
+      await fakeApi.getSendLog('f', HERE);
+      expect(await editsLost(at, {}, w.io)).toMatchObject({
+        edits: 0,
+        untold: [],
+      });
+      edit('Glow');
+      expect((await editsLost(at, {}, w.io)).others).toEqual(['Glow']);
+    });
+  });
+
+  it("says how many it can't open that aren't the file's, as those have no name", async () => {
+    await send('all');
+    for (const n of [0, 1]) {
+      const _id = `gmowndocument00${n}`;
+      const name = `My ${n}`;
+      w.docs.set(`world.spell/${_id}`, { _id, name, type: 'spell' });
+      w.unreadable.add(name);
+    }
+    const { page, sending } = await pageOf([]);
+    page.tickAll(true);
+    await sending.look(client, { emptied: true });
+    expect(sending.lost).toMatchObject({
+      edits: 0,
+      untold: ["2 documents in Spells that can't be opened"],
+    });
+  });
+
+  it('names a Manual Steps journal only the app still has, and says a plain send puts it back', async () => {
+    await send('all', steps('Do it.'));
+    editSteps();
+    const pack = [...w.docs.keys()]
+      .find((k) => w.docs.get(k) === stepsJournal())!
+      .split('/')[0];
+    const twice = steps('Do it twice.');
+    await closing(
+      () => send('all', { ...twice, existing: 'replace' }),
+      (p) => p === pack,
+    );
+    expect(stepsJournal()).toBeUndefined();
+    const lost = await editsLost(
+      { file: 'f', clientId: 'c', world: WORLD, rows: 'all', ...twice },
+      {},
+      w.io,
+    );
+    expect(lost).toMatchObject({
+      edits: 1,
+      held: [expect.stringContaining('Manual Steps')],
+      heldNotes: true,
+    });
+    await send('all', twice);
+    expect(stepsText()).toBe(EDIT);
   });
 
   it('counts and names what was made there, when the compendium is emptied', async () => {

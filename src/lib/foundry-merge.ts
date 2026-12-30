@@ -350,8 +350,9 @@ export function mergeInto(
       const its = settle(differencesOf.get(key) ?? []);
       const doc = files[key];
       if (!doc) {
-        out.left.push(id);
-        if (foundry && its.take.length) out.remove.push(id);
+        const goes = !!foundry && its.take.length > 0;
+        if (goes) out.remove.push(id);
+        if (goes || !foundry || !now.counts[key]) out.left.push(id);
       } else if (!foundry) {
         out.sent[id] = doc;
         stored.set(id, (_, has) => has ?? doc);
