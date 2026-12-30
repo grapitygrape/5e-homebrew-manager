@@ -156,6 +156,29 @@ describe("a world's two addresses", () => {
     expect(heldIn(HERE)).toEqual([]);
   });
 
+  it("a part saved from the one is that part at the other, and isn't added again", async () => {
+    await send(['Bloom'], { world: THERE });
+    const parts = () =>
+      Object.values(
+        (w.named('Bloom')[0].system as Obj).activities as Obj,
+      ).filter((a) => (a as Obj).name === 'Prune');
+    w.edit('Bloom', (d) => {
+      ((d.system as Obj).activities as Obj).abcdefghijklmnop = {
+        _id: 'abcdefghijklmnop',
+        type: 'utility',
+        name: 'Prune',
+      };
+    });
+    const c = await compareEntry(target('Bloom', THERE), w.io);
+    await fakeApi.changeSavedEdits('f', { add: editsFrom(c, c.added) });
+    const moved = await compareEntry(target('Bloom', HERE), w.io);
+    expect([moved.differences, moved.added]).toEqual([[], []]);
+    await updateEntry(moved, {}, w.io);
+    reachTo('Bloom', 60);
+    await send(['Bloom'], { world: HERE });
+    expect(parts()).toHaveLength(1);
+  });
+
   it('each lost one: both come back', async () => {
     await losing('Bloom', THERE);
     await losing('Spark', BY_ID);
