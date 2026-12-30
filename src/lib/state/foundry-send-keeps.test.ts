@@ -791,6 +791,72 @@ describe('a send of the ticked entries', () => {
     });
   });
 
+  describe('Replace for one entry, without what a GM deleted that only goes along with it', () => {
+    const replace = (name: string) =>
+      send([name], { one: true, existing: 'replace' });
+    /** With no class there's no journal, which would go along too. */
+    const shareTallow = (...feats: string[]) => {
+      w.file.brew.class = [];
+      w.file.brew.classFeature = [];
+      w.file.brew.feat = feats.map((name) => ({
+        name,
+        source: S,
+        entries: ['You eat.'],
+      }));
+      w.file.brew.foundryFeat = feats.map((name) => ({
+        name,
+        source: S,
+        subEntities: { item: [{ name: 'Tallow', source: S, type: 'G' }] },
+      }));
+    };
+
+    it('the Spell Lists journal stays deleted and is named, as with a plain Send', async () => {
+      await send(['Chandler', 'Spark', 'Bloom']);
+      w.remove(String(journal().name));
+      const plain = await send(['Chandler'], { one: true });
+      expect(journal()).toBeUndefined();
+      edit('Wick');
+      const out = await replace('Chandler');
+      expect(journal()).toBeUndefined();
+      expect(texts('Wick')[0]).toContain('You glow.');
+      expect(out.kept?.map((k) => k.name)).toEqual(['Spell Lists']);
+      expect(plain.kept).toEqual(out.kept);
+    });
+
+    it('also when its whole compendium was deleted', async () => {
+      await send(['Chandler', 'Spark', 'Bloom']);
+      w.remove(String(journal().name));
+      w.kinds.delete('world.spellList');
+      const out = await replace('Chandler');
+      expect(journal()).toBeUndefined();
+      expect(out.kept?.map((k) => k.name)).toEqual(['Spell Lists']);
+    });
+
+    it('so does an item another entry has too', async () => {
+      shareTallow('Wick Eater', 'Wax Eater');
+      await send(['Wick Eater', 'Wax Eater']);
+      w.remove('Tallow');
+      const out = await replace('Wick Eater');
+      expect(w.named('Tallow')).toEqual([]);
+      expect(out.kept).toEqual([{ row: idOf('Wick Eater'), name: 'Tallow' }]);
+      // Also when only the log says it went.
+      disk.copies = {};
+      await replace('Wax Eater');
+      expect(w.named('Tallow')).toEqual([]);
+    });
+
+    it('it comes with the entry when that is new there, or was deleted whole', async () => {
+      shareTallow('Wick Eater', 'Wax Eater');
+      await replace('Wick Eater');
+      expect(w.named('Tallow')).toHaveLength(1);
+      w.remove('Tallow');
+      w.remove('Wick Eater');
+      const out = await replace('Wick Eater');
+      expect(w.named('Tallow')).toHaveLength(1);
+      expect([out.kept, out.left]).toEqual([undefined, undefined]);
+    });
+  });
+
   describe('the Manual Steps journal', () => {
     it('is written by a send that merges', async () => {
       await send(['Bloom'], steps('one'));

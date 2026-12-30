@@ -22,7 +22,8 @@
  *   What only goes along with it (the Spell Lists journal, an item another entry
  *   has too) is no reason to ask: the entry goes, and what nothing tells the edits
  *   of is left and named. With a yes (`keepAlong`) the entry's own are written as
- *   the file has them, and those along are still compared and merged.
+ *   the file has them, and those along are still compared and merged. One of those
+ *   that was deleted there stays so, and is named.
  *
  * WHAT IS LEFT ALONE, and named in `left`
  *   An entry that can't be compared; a document an update or a send lost, or may
@@ -30,10 +31,14 @@
  *   something that went with it is still there. One with nothing left is sent
  *   whole: it's ticked, and there is nothing to lose.
  */
-import { getLostDocs } from '#lib/api/index.ts';
+import { getLostDocs, getSentCopies } from '#lib/api/index.ts';
 import type { Difference } from '#lib/engine/foundry/doc-merge.ts';
 import { stampOf } from '#lib/engine/foundry/entry-undo.ts';
-import { isGone } from '#lib/engine/foundry/send-log.ts';
+import {
+  inModule,
+  isGone,
+  type WorldLog,
+} from '#lib/engine/foundry/send-log.ts';
 import {
   docKey,
   goingDocuments,
@@ -324,6 +329,30 @@ async function anyLost(
   );
 }
 
+/** Whether one of these went to the world before, by a line or a copy of it: then what isn't there was removed, also with its compendium. */
+async function anyWent(
+  { file, world }: Pick<RowsTarget, 'file' | 'world'>,
+  log: WorldLog | undefined,
+  packs: Record<string, string>,
+  keys: ReadonlySet<string>,
+): Promise<boolean> {
+  const types = new Map<string, Set<string>>();
+  for (const [type, id] of [...keys].map(split))
+    types.set(type, (types.get(type) ?? new Set()).add(id));
+  const ids = new Set([...types.values()].flatMap((of) => [...of]));
+  const lines = Object.values(log?.rows ?? {}).filter((l) => !inModule(l));
+  if (lines.some((l) => l.docs.some((d) => ids.has(d.split('.').at(-1)!))))
+    return true;
+  for (const [type, its] of types) {
+    const pack = packs[type] ?? log?.packs[type];
+    if (!pack) continue;
+    // Copies that can't be read: the comparison says so.
+    const copies = await getSentCopies(file, world.key, pack).catch(() => null);
+    if (!copies || [...its].some((id) => copies[id])) return true;
+  }
+  return false;
+}
+
 /** One entry goes without these, as they only go along with it and nothing tells what was edited in them. */
 function goWithout(
   target: RowsTarget & { rows: ReadonlySet<string> },
@@ -344,7 +373,7 @@ function goWithout(
   };
 }
 
-/** With a yes to replacing one entry: what becomes of the documents that aren't its `own`. Null: nothing of them is there. */
+/** With a yes to replacing one entry: what becomes of the documents that aren't its `own`. Null: nothing of them is there, or was. */
 export async function keepAlong(
   target: RowsTarget & { rows: ReadonlySet<string> },
   from: Omit<Readings, 'present'> & Partial<Pick<Readings, 'present'>>,
@@ -369,7 +398,14 @@ export async function keepAlong(
   const there = [...along].filter(thereIn(present, known));
   if (!(await canRead(clientId, io)))
     return there.length ? goWithout(target, there, names, ALONG_NO_READ) : null;
-  if (!there.length && !(await anyLost(target, along))) return null;
+  if (!there.length && !(await anyLost(target, along))) {
+    // Of an entry that's gone, any send brings everything back.
+    const line = worldLine(log, row);
+    const isWhole = line
+      ? isGone(line, present)
+      : ![...own].some(thereIn(present, known));
+    if (isWhole || !(await anyWent(target, log, known, along))) return null;
+  }
 
   let now: LookedRows;
   try {
