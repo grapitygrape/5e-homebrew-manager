@@ -16,7 +16,7 @@
   import type { FoundryInstall } from '#lib/data/config.ts';
   import { MANUAL_STEPS } from '#lib/foundry-export.ts';
   import { tooOldToSend } from '#lib/foundry-send.ts';
-  import { lostBy } from '#lib/state/foundry-work.svelte.ts';
+  import { lostBy, type LostOne } from '#lib/state/foundry-work.svelte.ts';
   import type {
     FoundryCard,
     FoundryTab,
@@ -139,29 +139,45 @@
   const untold = $derived(
     differences.filter((d) => d.under === 'unknown').length,
   );
-  /** Those an update's Undo has, also after a replacement. What a send took out goes with one, unless an update took it along. */
-  const inUndo = $derived(
-    lost.filter(
-      (l) =>
-        !l.drops &&
-        !l.row &&
-        !(l.bySend && updating.undoesSend) &&
-        updating.backOf(l) === 'yes',
-    ),
+  const allOf = (docs: readonly LostOne[]) => listNames(docs, docs.length);
+  /** What an update's undo has, which a replacement leaves in the app: whether that Undo can put it back. */
+  const keptTexts = $derived.by(() => {
+    const by = new Map<string, LostOne[]>();
+    for (const l of lost) {
+      const back = l.drops ? null : updating.backAfterReplace(l);
+      if (back !== 'yes' && back !== 'no') continue;
+      const id = `${back}\n${l.row ?? ''}`;
+      by.set(id, [...(by.get(id) ?? []), l]);
+    }
+    return [...by].map(([id, docs]) => {
+      const it = plural(docs.length, 'it', 'them');
+      const { row: of } = docs[0];
+      const entry = page?.rows.find((r) => r.id === of);
+      const undo = `Undo last update${entry ? ` for ${entry.name}` : ''}`;
+      if (id.startsWith('yes'))
+        return `${undo} can still put back ${allOf(docs)} after this, as Foundry had ${it}.`;
+      const why =
+        of && !entry
+          ? "the entry that update was of isn't in this file any more"
+          : 'a compendium was deleted in Foundry since';
+      return `${undo} can't put back ${allOf(docs)}, as ${why}. The app keeps what Foundry had of ${it}.`;
+    });
+  });
+  const reading = $derived(
+    lost.filter((l) => updating.backOf(l) === 'reading'),
   );
-  const isReading = $derived(
-    lost.some((l) => updating.backOf(l) === 'reading'),
+  const unreadUndo = $derived(
+    lost.filter((l) => updating.backOf(l) === 'unread'),
   );
-  const undoProblem = $derived(updating.undoProblem(lost));
   /** Nothing to say of what a replacement loses or leaves. */
   const hasNone = $derived(
-    !(edits.length + added.length + untold + dropped.length + inUndo.length) &&
-      !isReading &&
-      !undoProblem,
+    [edits, added, dropped, keptTexts, reading, unreadUndo].every(
+      (of) => !of.length,
+    ) && !untold,
   );
   /** What a replacement loses isn't known yet. */
   const isLooking = $derived(
-    canCompare && (isReading || (!comparison && !updating.problem)),
+    canCompare && (!!reading.length || (!comparison && !updating.problem)),
   );
 
   /** Why the last send wrote nothing. */
@@ -392,32 +408,26 @@
               {/if}
               {#if dropped.length}
                 <p>
-                  Only the app still has {listNames(dropped, dropped.length)},
-                  as a send took {plural(dropped.length, 'it', 'them')} out, and this
-                  loses that. Update says what can put {plural(
+                  Only the app still has {allOf(dropped)}, as a send took {plural(
+                    dropped.length,
+                    'it',
+                    'them',
+                  )} out, and this loses that. Update says what can put {plural(
                     dropped.length,
                     'it',
                     'them',
                   )} back first.
                 </p>
               {/if}
-              {#if inUndo.length}
-                <p>
-                  Undo last update can still put back {listNames(
-                    inUndo,
-                    inUndo.length,
-                  )} after this, as Foundry had {plural(
-                    inUndo.length,
-                    'it',
-                    'them',
-                  )}.
-                </p>
+              {#each keptTexts as text (text)}<p>{text}</p>{/each}
+              {#if reading.length}
+                <p>Checking whether Undo can put back {allOf(reading)}…</p>
               {/if}
-              {#if isReading}
-                <p>Checking whether Undo can put that back…</p>
-              {:else if undoProblem}
+              {#if unreadUndo.length}
                 <p>
-                  The app couldn't read whether Undo can put that back: {undoProblem}
+                  The app couldn't read whether Undo can put back {allOf(
+                    unreadUndo,
+                  )}: {updating.undoProblem(unreadUndo)}
                 </p>
               {/if}
               {#if untold}

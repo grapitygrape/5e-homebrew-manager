@@ -1764,6 +1764,39 @@ describe('what a Replace takes with it, on the card and by the count of the page
     expect(texts('Wick')).toEqual([EDIT]);
   });
 
+  it("an edit whose Undo is stuck stays in the app, and isn't passed over", async () => {
+    await closing(() => send(['Chandler'], { existing: 'replace' }));
+    (w.file.brew.spell as Obj[]).push(spell('Flare', 'It is hot.'));
+    await update();
+    w.drop('world.spellList');
+    const { tab, body } = await asking();
+    expect(body).not.toMatch(/No changes made|can still put back/);
+    expect(body).toMatch(
+      /Undo last update can't put back [^.]*Wick[^.]*, as a compendium was deleted in Foundry since\. The app keeps/,
+    );
+    await replaceIt(tab);
+    // Once that compendium is there again, so is its way back.
+    await send('all', { existing: 'replace' });
+    await undo();
+    expect(texts('Wick')).toEqual([EDIT]);
+  });
+
+  it('nor is one an update took along passed over when a send since lost another', async () => {
+    await closing(() => send(['Chandler'], { existing: 'replace' }));
+    (w.file.brew.spell as Obj[]).push(spell('Flare', 'It is hot.'));
+    await update();
+    await send(['Waxy']);
+    await closing(
+      () => send(['Waxy'], { existing: 'replace' }),
+      (pack) => pack === 'world.spellList',
+    );
+    const { tab, body } = await asking();
+    const lost = tab.comparison!.lost.map((l) => l.name);
+    expect(lost).toEqual(expect.arrayContaining(['Wick', 'Spell Lists']));
+    expect(tab.updating.undoesSend).toBe(true);
+    expect(body).toMatch(/Undo last update can still put back [^.]*Wick/);
+  });
+
   it('nor is what a send took out, once an update has taken it along in its undo', async () => {
     await closing(() => send(['Chandler'], { existing: 'replace' }));
     // Something else of it goes with an update since.
@@ -1870,6 +1903,35 @@ describe('an entry lost whole, then exported as a module', () => {
     w.drop('world.spell');
     expect(await exported()).toMatch(MODULE);
   });
+});
+
+it('a loss that comes to light while a version is noted leaves Replace to press', async () => {
+  await send(['Bloom']);
+  edit('Bloom');
+  // Another version, with nothing of it for Foundry.
+  disk.log.worlds[WORLD.key].rows[idOf('Bloom')].hash = 'as it was';
+  const page = newPage();
+  const tab = new FoundryTab({ page, saveFirst: async () => '' });
+  await page.checkWorld(client);
+  await tab.read(1);
+  const entity = inFile('spell', 'Bloom');
+  tab.follow({ prop: 'spell', entity, dirty: false });
+  expect(page.inWorld(tab.row!).is).toBe('changed');
+  tab.open = 'send';
+  // Another window's send stops partway just then.
+  const { noting } = page;
+  page.noting = async (...ask) => {
+    page.noting = noting;
+    await closing(() => send(['Bloom'], { existing: 'replace' }));
+    return noting.apply(page, ask);
+  };
+  tab.replacing = true;
+  await vi.waitFor(() => expect(tab.comparison?.lost).toHaveLength(1));
+  await vi.waitFor(() => expect(tab.updating.isCurrent).toBe(true));
+  await vi.waitFor(() =>
+    expect(tab.updating.backOf(tab.comparison!.lost[0])).toBe('yes'),
+  );
+  expect(tab.replacing).toBe(true);
 });
 
 describe('the editor opens at the entry an address names', () => {

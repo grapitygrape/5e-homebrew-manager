@@ -574,6 +574,7 @@ export class EntryUpdate {
         apart,
         tries,
       });
+      await this.#readBack(q.row, q.world);
     }
   }
 
@@ -1211,6 +1212,18 @@ export class EntryUpdate {
     if (!undo) return 'reading';
     if (undo.problem) return 'unread';
     return undo.step ? 'yes' : 'no';
+  }
+
+  /** The same once the entry was replaced: only what an update's undo has can come back then. null: none has it. */
+  backAfterReplace(l: LostOne): Back | null {
+    const isListed = !l.row || this.#tab.page!.rows.some((r) => r.id === l.row);
+    if (!isListed) return 'no';
+    const undo = this.#undoWith(l);
+    if (!undo) return 'reading';
+    if (undo.problem) return 'unread';
+    const { step } = undo;
+    if (!step?.has?.includes(l.key)) return null;
+    return (step.bySend ? step.nextStuck : step.stuck) ? 'no' : 'yes';
   }
 
   /** Why it couldn't be read whether an Undo can put these back; '' when it was. */

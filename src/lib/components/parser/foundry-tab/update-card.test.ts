@@ -1207,6 +1207,43 @@ describe('What nothing can say for sure', () => {
       expect(sendCard(tab)).toContain('locked: fury.json');
     });
 
+    it("what an update lost is named beside why its undo can't be read", async () => {
+      extra = { ownDocsOf: () => new Set([WICK.key]) };
+      lib.undoOf.mockRejectedValue(new Error('locked: fury.json'));
+      lib.compareEntry.mockResolvedValue(compared([], { lost: [WICK] }));
+      const tab = await tabOf('send');
+      tab.replacing = true;
+      await settle();
+      expect(sendCard(tab)).toMatch(/put back Long Wick: locked: fury\.json/);
+      expect(sendCard(tab)).not.toContain('No changes made');
+    });
+
+    it("before a Replace, one that another entry's Undo has is said with that entry", async () => {
+      const said = async (row: string) => {
+        extra = { ownDocsOf: () => new Set([WICK.key]) };
+        lib.undoOf.mockImplementation(async (t: EntryTarget) =>
+          t.row === 'ember'
+            ? { at: '2026-12-27T10:00:00Z', saved: [], has: [WICK.key] }
+            : null,
+        );
+        lib.compareEntry.mockResolvedValue(
+          compared([], { lost: [{ ...WICK, row }] }),
+        );
+        const tab = await tabOf('send');
+        tab.replacing = true;
+        await settle();
+        return sendCard(tab);
+      };
+      expect(await said('ember')).toMatch(
+        /Undo last update for [^.]*Ember[^.]* can still put back Long Wick after this/,
+      );
+      const gone = await said('gone');
+      expect(gone).toMatch(
+        /can't put back Long Wick, as the entry [^.]* isn't in this file any more/,
+      );
+      expect(gone).not.toContain('No changes made');
+    });
+
     it("another entry's Undo that can't be read, or go through, isn't promised either", async () => {
       lib.compareEntry.mockResolvedValue(
         compared([], { lost: [{ ...WICK, row: 'ember' }] }),
