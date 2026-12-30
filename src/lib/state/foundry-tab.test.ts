@@ -126,6 +126,7 @@ function pageOf(): SendPage {
     get loadError() {
       return state.loadError;
     },
+    edits: [],
     get entries() {
       return state.entries;
     },

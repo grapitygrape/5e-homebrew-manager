@@ -62,6 +62,10 @@ import {
  * @property {number} failures
  * @property {EventSource|null} source
  * @property {ReturnType<typeof setTimeout>|null} retryTimer
+ * @property {number} running what the manager asked for and has no answer to yet
+ * @property {number} ranAt when the last of those was done
+ * @property {ReturnType<typeof setTimeout>|null} quietTimer
+ * @property {string} saidUid the world's id as this stream said it
  */
 
 /** What the handshake advertises; the manager gates UI on these. */
@@ -123,6 +127,40 @@ function update(conn, patch) {
   emit();
 }
 
+/** The world's own id (world-uid.js); '' until it's known. */
+let worldUid = '';
+
+/** Say the world's id from now on. A stream that opened without it opens again. */
+export function setWorldUid(uid) {
+  if (!uid) return;
+  worldUid = uid;
+  for (const conn of connections.values()) sayAgain(conn);
+}
+
+/** A send is several commands to one stream, with the manager at work in between. After this long the send is taken to be over. */
+const QUIET_MS = 10_000;
+
+/** Not while something runs, or may go on: that goes by the stream's id, and would be cut off. */
+function sayAgain(conn) {
+  clearTimeout(conn.quietTimer);
+  if (conn.saidUid === worldUid || conn.running || connections.get(conn.url) !== conn) return;
+  const wait = conn.ranAt + QUIET_MS - Date.now();
+  if (wait > 0) conn.quietTimer = setTimeout(() => sayAgain(conn), wait);
+  else open(conn);
+}
+
+/** Do what the manager asked for. */
+async function run(conn, handle, request) {
+  conn.running++;
+  try {
+    await handle(conn, request);
+  } finally {
+    conn.running--;
+    conn.ranAt = Date.now();
+    sayAgain(conn);
+  }
+}
+
 const setting = (key) => game.settings.get(CONSTANTS.MODULE_ID, key);
 
 function bridgeToken() {
@@ -150,6 +188,7 @@ function handshakeParams() {
   const params = new URLSearchParams({
     world: game.world?.title ?? game.world?.id ?? 'unknown',
     worldId: game.world?.id ?? '',
+    worldUid,
     system: game.system?.id ?? '',
     systemVersion: game.system?.version ?? '',
     foundryVersion: game.version ?? '',
@@ -183,6 +222,10 @@ export function connect({ manual = false } = {}) {
       failures: 0,
       source: null,
       retryTimer: null,
+      running: 0,
+      ranAt: 0,
+      quietTimer: null,
+      saidUid: worldUid,
     };
     connections.set(url, conn);
     open(conn, manual);
@@ -204,6 +247,7 @@ function teardownAll() {
 
 /** @param {Connection} conn */
 function teardown(conn) {
+  clearTimeout(conn.quietTimer);
   if (conn.retryTimer) {
     clearTimeout(conn.retryTimer);
     conn.retryTimer = null;
@@ -220,6 +264,7 @@ function open(conn, manual = false) {
   teardown(conn);
   update(conn, { status: 'connecting', clientId: null });
 
+  conn.saidUid = worldUid;
   let source;
   try {
     source = new EventSource(
@@ -252,12 +297,12 @@ function open(conn, manual = false) {
 
   source.addEventListener('query', (ev) => {
     const query = parse(ev.data);
-    if (query) void handleQuery(conn, query);
+    if (query) void run(conn, handleQuery, query);
   });
 
   source.addEventListener('command', (ev) => {
     const command = parse(ev.data);
-    if (command) void handleCommand(conn, command);
+    if (command) void run(conn, handleCommand, command);
   });
 
   // EventSource errors carry no detail, so close and ask the manager why.

@@ -12,6 +12,7 @@
  * or of another that shares it, isn't the creator's removal: it's named in
  * `lost`, and nothing of it is listed. While another entry's undo file that may
  * have it can't be read, nobody can tell: it's listed as removed, with no pick.
+ * One Foundry has but can't read isn't gone either: that stops the comparison.
  *
  * The file's side has the edits saved from Foundry on it. One that's set aside,
  * as the file has something else there now, isn't in it: its difference is under
@@ -21,7 +22,8 @@
  * REUSE NOTES
  *   `look` is `compareEntry` with what an update needs besides; `readPack` reads
  *   any compendium in slices an answer can carry; `editFrom` makes an edit to
- *   save of what a comparison lists, without building anything.
+ *   save of what a comparison lists, and `editsFrom` of several, without building
+ *   anything.
  */
 import {
   getEntryUndo,
@@ -61,6 +63,7 @@ import {
   inModule,
   type SentLine,
   type WorldLog,
+  type WorldRef,
 } from '#lib/engine/foundry/send-log.ts';
 import {
   docKey,
@@ -81,13 +84,12 @@ import {
 } from '#lib/engine/json-renderer/foundry/index.ts';
 import { apiIo, buildForWorld, type ExportIo } from '#lib/foundry-export.ts';
 import { packsIn, readPresent, sendBook } from '#lib/foundry-send.ts';
-import type { Obj } from '#lib/util.ts';
+import { plural, type Obj } from '#lib/util.ts';
 
 export interface EntryTarget {
   file: string;
   clientId: string;
-  /** `worldKey` and name. */
-  world: { key: string; name: string };
+  world: WorldRef;
   /** The entry's row id. */
   row: string;
 }
@@ -163,6 +165,8 @@ const canRead = (io: ExportIo): NonNullable<ExportIo['readPack']> => {
 /**
  * Documents of a compendium by id, and `asked` in the form Foundry stores, in
  * the same order; null for one it won't take. As much at a time as a write sends.
+ * Throws when Foundry has one it can't read, and names it (`nameOf` its id):
+ * taken for gone, it would be written over.
  */
 export async function readPack(
   io: ExportIo,
@@ -170,6 +174,7 @@ export async function readPack(
   pack: string,
   ids: string[],
   asked: Obj[],
+  nameOf: (id: string) => unknown,
 ): Promise<{ has: Map<string, Obj>; forms: (Obj | null)[] }> {
   const read = canRead(io);
   const has = new Map<string, Obj>();
@@ -188,6 +193,13 @@ export async function readPack(
         ? [...left]
         : slice.map((d) => String(d._id)).filter((id) => left.has(id));
     const got = await read(clientId, pack, [...new Set(wanted)], slice);
+    if (got.unreadable.length) {
+      const names = got.unreadable.map((id) => String(nameOf(id) ?? id));
+      const it = plural(names.length, 'it', 'them');
+      throw new Error(
+        `Foundry has ${names.join(', ')}, but can't read ${it}. Open ${it} in Foundry or delete ${it} there, then try again.`,
+      );
+    }
     for (const id of wanted) left.delete(id);
     for (const doc of got.stored) has.set(String(doc._id), doc);
     forms.push(...slice.map((_, n) => got.forms[n] ?? null));
@@ -248,7 +260,16 @@ export async function findLost(
   for (const [pack, all] of byPack) {
     const ids = all.map(([key]) => split(key)[1]);
     const has = packs.has(pack)
-      ? (await readPack(io, clientId, pack, ids, [])).has
+      ? (
+          await readPack(
+            io,
+            clientId,
+            pack,
+            ids,
+            [],
+            (id) => all[ids.indexOf(id)][1].doc.name,
+          )
+        ).has
       : new Map<string, Obj>();
     const kept = await getSentCopies(file, world.key, pack);
     for (const [i, [key, one]] of all.entries()) {
@@ -263,7 +284,7 @@ export async function look(target: EntryTarget, io: ExportIo): Promise<Looked> {
   const { file, clientId, world, row } = target;
   const [brew, sendLog, edits] = await Promise.all([
     io.read(file),
-    getSendLog(file),
+    getSendLog(file, world),
     io.edits?.(file) ?? [],
   ]);
   const siteFiles = (await io.siteFiles?.(brew))?.files ?? [];
@@ -376,6 +397,7 @@ export async function look(target: EntryTarget, io: ExportIo): Promise<Looked> {
           pack,
           keys.map((k) => split(k)[1]),
           asked,
+          (id) => (raw.get(docKey(type, id)) ?? kept[id]?.sent)?.name,
         )
       : { has: new Map<string, Obj>(), forms: asked };
     for (const key of keys) {
@@ -523,6 +545,8 @@ export const compareEntry = async (
 export function editFrom(
   c: EntryComparison,
   d: Difference | Added,
+  /** What's saved along with it. */
+  beside: readonly (Difference | Added)[] = [],
 ): SavedEdit | { no: string } {
   const got = editOf(
     d,
@@ -533,6 +557,36 @@ export function editFrom(
       aligned: c.aligned[d.doc] ?? {},
     },
     c.edits,
+    beside,
   );
   return 'no' in got ? got : { ...got, row: c.target.row };
+}
+
+/** `editFrom` for all that's saved at once. Throws for one that can't be. */
+export function editsFrom(
+  c: EntryComparison,
+  all: readonly (Difference | Added)[],
+): SavedEdit[] {
+  const edits = all.map((d) => {
+    const got = editFrom(c, d, all);
+    if ('no' in got) throw new Error(`${d.heading}: ${got.no}`);
+    return got;
+  });
+  // Changes in one part that an edit had put in are one edit.
+  return [...new Map(edits.map((e) => [e.id, e])).values()];
+}
+
+const reads = (d: Difference): string =>
+  JSON.stringify([d.id, d.under, d.foundry, d.file, d.paths]);
+
+/** Whether all that `now` lists was in the list that was shown, and Foundry is as it was. One that's gone is nothing to write any more. */
+export function isAsShown(
+  shown: EntryComparison,
+  now: EntryComparison,
+): boolean {
+  const known = new Set(shown.differences.map(reads));
+  return (
+    now.foundry === shown.foundry &&
+    now.differences.every((d) => known.has(reads(d)))
+  );
 }

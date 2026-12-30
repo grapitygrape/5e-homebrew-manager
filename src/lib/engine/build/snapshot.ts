@@ -90,7 +90,7 @@ export function snapshotFiles(brew: Obj, overlay: IntakeOverlay | null, opts: Sn
     packs.push({ key: pack.key, id: ids[pack.key] ?? '', count: pack.documents.length });
     for (const d of pack.documents) for (const n of d.notes) notes.push(`${d.name}: ${n}`);
   }
-  if (aside.length) notes.push(asideNote(aside));
+  if (aside.length) notes.push(asideNote(aside, opts.edits ?? []));
   if (opts.siteDataMissing) notes.push("The site data could not be read, so copies of official records may be missing or incomplete.");
   for (const f of built.failed) notes.push(`${f.name}: not exported (${f.error})`);
   for (const u of built.unsupported) notes.push(`${u.key}: ${u.count} entr${u.count === 1 ? 'y' : 'ies'} the exporter can't write yet`);

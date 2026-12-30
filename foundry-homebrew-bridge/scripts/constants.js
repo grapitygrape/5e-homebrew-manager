@@ -11,6 +11,8 @@ const CONSTANTS = {
     MANAGER_URL: 'manager-url',
     /** Optional shared token (`HBM_BRIDGE_TOKEN`) when connecting to a protected remote manager. */
     BRIDGE_TOKEN: 'bridge-token',
+    /** The world's own random id, never shown (world-uid.js). */
+    WORLD_UID: 'world-uid',
     /** Connect automatically once the world is ready. */
     AUTO_CONNECT: 'auto-connect',
     /** Allow fuzzy name matching when nothing matches exactly. */

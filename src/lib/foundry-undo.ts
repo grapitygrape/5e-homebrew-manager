@@ -21,6 +21,9 @@
  *   - The undo is dropped once all it holds is back, or named so. It stays when
  *     the other undo file couldn't be read, as this may have the only copy, or
  *     the book, to tell whether what the update made is another entry's.
+ *   - One Foundry has but can't read stops it before anything is written.
+ *   - When another address's records were merged in meanwhile, it says so and can
+ *     be tried again: those may hold the only copy of a document.
  *   - Compendia and folders the update made stay. So do the edits saved from
  *     Foundry in the app: they're of the book, not of what one world has.
  *
@@ -48,6 +51,7 @@ import {
   withBack,
   type WorldLosses,
 } from '#lib/engine/foundry/entry-undo.ts';
+import type { RefusedDocument } from '#lib/engine/foundry/types.ts';
 import type { SentLine, WorldLog } from '#lib/engine/foundry/send-log.ts';
 import {
   idsSince,
@@ -56,7 +60,7 @@ import {
   type SentCopy,
 } from '#lib/engine/foundry/sent-copies.ts';
 import { emptyOverlay } from '#lib/engine/intake/overlay.ts';
-import { textHash } from '#lib/engine/intake/state.ts';
+import { textHash, valueHash } from '#lib/engine/intake/state.ts';
 import {
   writeBatches,
   type ExportedDocument,
@@ -68,9 +72,9 @@ import {
   split,
   type EntryTarget,
 } from '#lib/foundry-compare.ts';
-import { apiIo, type ExportIo } from '#lib/foundry-export.ts';
+import { apiIo, isRefused, type ExportIo } from '#lib/foundry-export.ts';
 import { sendBook } from '#lib/foundry-send.ts';
-import type { Obj } from '#lib/util.ts';
+import { errorText, type Obj } from '#lib/util.ts';
 
 /**
  * Whether a document may be one of these entries' (`hashes`: `textHash` of row
@@ -81,6 +85,8 @@ async function heldBy(
   io: ExportIo,
   hashes: string[],
   log: WorldLog | undefined,
+  /** Told why it can't. */
+  unread: (why: string) => void,
 ): Promise<ReturnType<typeof mayBeUnread> | null> {
   try {
     const [brew, edits] = await Promise.all([
@@ -93,15 +99,20 @@ async function heldBy(
       (await io.intake?.(file)) ?? emptyOverlay(),
     );
     return mayBeUnread(hashes, rows, packs, log);
-  } catch {
+  } catch (e) {
+    unread(`${file}: ${errorText(e)}`);
     return null;
   }
 }
 
-/** When the entry's last update there was, if it can be undone. */
-export async function undoOf(t: EntryTarget): Promise<{ at: string } | null> {
+/** When the entry's last update there was, if it can be undone, and the ids of the edits saved in the app with it. */
+export async function undoOf(
+  t: EntryTarget,
+): Promise<{ at: string; saved: string[] } | null> {
+  // Before the undo file, which it may have to move.
+  await getSendLog(t.file, t.world);
   const undo = inEffect(await getEntryUndo(t.file, t.world.key, t.row));
-  return undo && { at: undo.at };
+  return undo && { at: undo.at, saved: undo.saved ?? [] };
 }
 
 /** What's to do in one compendium. */
@@ -120,22 +131,27 @@ interface Todo {
  * `evenIfChanged`. `kept`: the names of documents that are as they were then:
  * made by the update, but sent again since, or another entry's too; or lost by a
  * later update of another entry, whose Undo puts them back. When that isn't sure,
- * as its undo file or the book can't be read, this one can be tried again.
+ * as its undo file or the book can't be read, this one can be tried again, and
+ * `unread` says what couldn't be: the file, or the book and why.
  */
 export async function undoUpdate(
   t: EntryTarget,
   opts: { evenIfChanged?: boolean } = {},
   io: ExportIo = apiIo,
-): Promise<'done' | 'changed' | { kept: string[] }> {
+): Promise<'done' | 'changed' | { kept: string[]; unread?: string[] }> {
   const { file, clientId, world, row } = t;
-  const undo = inEffect(await getEntryUndo(file, world.key, row));
+  const log = (await getSendLog(file, world)).worlds[world.key];
+  let saved = await getEntryUndo(file, world.key, row);
+  const undo = inEffect(saved);
   if (!undo) throw new Error('There is no update to undo.');
-  const saveUndo = (next: typeof undo | null) =>
-    saveEntryUndo(file, { world: world.key, row, undo: next });
+  /** Only in place of what was read, or saved here last: the records of another address can come in meanwhile. */
+  const saveUndo = async (next: typeof undo | null) => {
+    await saveEntryUndo(file, { world: world.key, row, undo: next, of: valueHash(saved) });
+    saved = next;
+  };
   const there = new Set(
     (await getFoundryCatalogPacks(clientId)).map((p) => p.collection),
   );
-  const log = (await getSendLog(file)).worlds[world.key];
   const lineNow = log?.rows[row];
   /** Other entries' lines that name a document. */
   const theirs = (pack: string, key: string): SentLine[] =>
@@ -150,14 +166,23 @@ export async function undoUpdate(
     copiesIn.set(pack, await getSentCopies(file, world.key, pack));
   const copyNow = (pack: string, key: string): SentCopy | undefined =>
     copiesIn.get(pack)?.[split(key)[1]];
-  /** What Foundry has of some, by `docKey`. */
+  /** By id. */
+  const names = new Map<string, unknown>();
+  for (const copies of copiesIn.values())
+    for (const [id, { sent }] of Object.entries(copies)) names.set(id, sent.name);
+  for (const [key, doc] of Object.entries(undo.before))
+    if (doc) names.set(split(key)[1], doc.name);
+  /** What Foundry has of some, by id. */
+  const read = async (pack: string, ids: string[]): Promise<Map<string, Obj>> =>
+    (await readPack(io, clientId, pack, ids, [], (id) => names.get(id))).has;
+  /** The same by `docKey`; none when the compendium is gone. */
   const readAll = async (
     pack: string,
     keys: string[],
   ): Promise<Map<string, Obj>> => {
     const ids = keys.map((key) => split(key)[1]);
     const has = there.has(pack)
-      ? (await readPack(io, clientId, pack, ids, [])).has
+      ? await read(pack, ids)
       : new Map<string, Obj>();
     return new Map(
       keys.flatMap((key, i) =>
@@ -166,6 +191,9 @@ export async function undoUpdate(
     );
   };
 
+  /** What would tell whose a document is, and couldn't be read. */
+  const cantRead = new Set<string>();
+  const noteUnread = (why: string): void => void cantRead.add(why);
   let losses: WorldLosses | undefined;
   let isUnread: ReturnType<typeof mayBeUnread> | undefined;
   /** Whether a missing document is another entry's to put back: its update lost it after this entry's of `at` had it. */
@@ -186,8 +214,10 @@ export async function undoUpdate(
     const unread = Object.keys(losses.unread);
     if (!unread.length) return undefined;
     // Any may be, when the book can't be read either.
-    isUnread ??= (await heldBy(t, io, unread, log)) ?? (() => true);
-    return isUnread(pack, key) ? 'maybe' : undefined;
+    isUnread ??= (await heldBy(t, io, unread, log, noteUnread)) ?? (() => true);
+    if (!isUnread(pack, key)) return undefined;
+    Object.values(losses.unread).forEach(noteUnread);
+    return 'maybe';
   };
 
   let isShared: ReturnType<typeof mayBeUnread> | null | undefined;
@@ -203,7 +233,8 @@ export async function undoUpdate(
       id !== row && l.at > undo.at ? [textHash(id)] : [],
     );
     if (!later.length) return undefined;
-    if (isShared === undefined) isShared = await heldBy(t, io, later, log);
+    if (isShared === undefined)
+      isShared = await heldBy(t, io, later, log, noteUnread);
     if (!isShared) return 'maybe';
     return isShared(pack, key) ? 'yes' : undefined;
   };
@@ -300,11 +331,11 @@ export async function undoUpdate(
       ),
     ).map((b) => b.map((d) => d.data as Obj));
     if (!batches.length) batches.push([]);
-    const named = new Set<string>();
+    const named: RefusedDocument[] = [];
     for (const [i, batch] of batches.entries()) {
       const removing = i === batches.length - 1 ? remove : [];
       const ids = [...batch.map((d) => String(d._id)), ...removing];
-      const { has } = await readPack(io, clientId, pack, ids, []);
+      const has = await read(pack, ids);
       if (
         !opts.evenIfChanged &&
         ids.some((id) => stampOf(has.get(id)) !== found.get(id))
@@ -317,19 +348,20 @@ export async function undoUpdate(
         undefined,
         removing.length ? removing : undefined,
       );
-      for (const f of failed) named.add(f.name);
+      named.push(...failed);
       refused.push(...notRemoved.map((n) => n.name));
     }
-    // Told by what's there, as another by the same name may be the one refused.
-    const { has } = await readPack(
-      io,
-      clientId,
+    // Told by what's there too: an older bridge names no id, and another by the same name may be the one refused.
+    const has = await read(
       pack,
       back.map((d) => String(d._id)),
-      [],
     );
     const isBack = (d: Obj, now = has.get(String(d._id))) =>
-      now && !(named.has(String(d.name)) && stampOf(now) !== stampOf(d));
+      now &&
+      !(
+        isRefused(named, { id: String(d._id), name: String(d.name) }) &&
+        stampOf(now) !== stampOf(d)
+      );
     refused.push(...back.filter((d) => !isBack(d)).map((d) => String(d.name)));
   }
   if (refused.length)
@@ -399,5 +431,9 @@ export async function undoUpdate(
     });
   const back = Object.keys(undo.lost).filter((key) => !leave.has(key));
   if (!unsure) await saveUndo(undo.was ? withBack(undo.was, back) : null);
-  return leave.size ? { kept: [...leave.values()] } : 'done';
+  if (!leave.size) return 'done';
+  return {
+    kept: [...leave.values()],
+    ...(unsure ? { unread: [...cantRead] } : {}),
+  };
 }

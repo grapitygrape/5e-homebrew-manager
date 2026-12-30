@@ -91,7 +91,8 @@ browser read is skipped, and the manager says which.
 Since 1.20.0 the module can find every copy of an entry in the world, read a
 compendium's documents back and delete the ones it's told to. After each send
 the manager keeps what Foundry stored, to tell your later edits apart. Reading
-never unlocks a compendium.
+never unlocks a compendium. It also gives the world an id of its own, kept in
+the world, so the manager knows it at any address.
 
 ## Sending from the Site Browser
 

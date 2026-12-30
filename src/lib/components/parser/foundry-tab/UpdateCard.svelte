@@ -1,7 +1,8 @@
 <!--
   UpdateCard - the Foundry tab's Update: what differs between the file and the
   chosen world for the entry, a side to pick of each difference
-  (DifferenceTable), Update, and Undo of the last one. Above the list it says
+  (DifferenceTable), what was added in Foundry, Update, and Undo of the last one.
+  Foundry's side can be ticked to be saved in the app too. Above the list it says
   what the last update or undo came to, and what an update lost.
   What is compared, picked and written is lib/state/entry-update.svelte.ts.
   With no world open it says what the last one came to, whichever it was.
@@ -74,6 +75,35 @@
       by.has(s.id) ? [{ ...s, differences: by.get(s.id)! }] : [],
     );
   });
+  const added = $derived(comparison?.added ?? []);
+  const savings = $derived(comparison ? updating.savings : {});
+  const canSave = $derived(Object.values(savings).some((s) => !s.no));
+  /** What a press on Update does. */
+  const does = $derived.by(() => {
+    const { toWrite, toSave, unpicked } = updating;
+    const all = [
+      toWrite && `update ${formatNumber(toWrite)} ${plural(toWrite, 'change')}`,
+      toSave && `save ${formatNumber(toSave)} ${plural(toSave, 'edit')}`,
+    ].filter((s) => typeof s === 'string');
+    const text =
+      all.join(', ') || (unpicked ? 'update' : 'keep what Foundry has');
+    return text[0].toUpperCase() + text.slice(1);
+  });
+  const savedText = (n: number) =>
+    `${formatNumber(n)} ${plural(n, 'edit is', 'edits are')} saved in the app`;
+  const takenText = (n: number) =>
+    `${formatNumber(n)} ${plural(n, 'edit was', 'edits were')} taken out of the app, as Foundry has this file's own value again.`;
+  const movedText = $derived.by(() => {
+    const { moved, movedAfterSaving: n, movedAfterTaking: taken } = updating;
+    const told = [n && `${savedText(n)}.`, taken && takenText(taken)]
+      .filter(Boolean)
+      .join(' ');
+    // A saved part can be what the app took another one for.
+    if (told && moved === 'file')
+      return `${told} After that, what differs isn't what was listed, so nothing was updated yet.`;
+    const what = moved === 'foundry' ? 'Foundry' : 'The file';
+    return `${what} changed since this list was made, so nothing was updated. ${told}`.trim();
+  });
   const has = (id: Section) => sections.some((s) => s.id === id);
 
   const parts = $derived(page && row ? page.partsOf(row) : []);
@@ -136,6 +166,10 @@
     pressIn(() => root, fn, focus);
 </script>
 
+{#snippet staySaved()}
+  The edits it saved in the app stay there. Prepare can remove them.
+{/snippet}
+
 {#snippet undoControl()}
   {#if updating.asksUndo}
     <div class="foundry-tab-notice">
@@ -143,7 +177,8 @@
         Foundry changed since that update, or the entry was sent again. Undoing
         it puts back what was there before the update, over any edits made
         since. Something the update added is removed, even if it was edited in
-        Foundry since.
+        Foundry since, unless another entry goes with it.
+        {#if updating.undoLeavesEdits}{@render staySaved()}{/if}
       </p>
       <div class="update-actions">
         <Button
@@ -181,7 +216,8 @@
         Undo last update
       </Button>
       <span class="update-muted">
-        Made {shortDay(undoable)}, {timeOf(undoable)}
+        Made {shortDay(undoable)}, {timeOf(undoable)}.
+        {#if updating.undoLeavesEdits}{@render staySaved()}{/if}
       </span>
     </div>
   {/if}
@@ -236,8 +272,21 @@
               ? "Couldn't undo the last update"
               : 'The update stopped'}: {result.error}
           </StatusText>
+          {#if result.did === 'update' && result.saved}
+            <p>
+              {savedText(result.saved)} all the same. Prepare lists {plural(
+                result.saved,
+                'it',
+                'them',
+              )}.
+            </p>
+          {/if}
+          {#if result.taken}<p>{takenText(result.taken)}</p>{/if}
         {:else if result.did === 'undo'}
-          <p>The last update was undone.</p>
+          <p>
+            The last update was undone.
+            {#if result.saved}{@render staySaved()}{/if}
+          </p>
           {#if result.kept?.length}
             <StatusText as="p" variant="warning">
               Left as they are: {result.kept.join(', ')}. Either they were sent
@@ -248,17 +297,36 @@
                 : ''}
             </StatusText>
           {/if}
+          {#if result.unread?.length}
+            <p>
+              The app can't tell for sure whether something else needs them, as
+              it couldn't read this:
+            </p>
+            <ul>
+              {#each result.unread as what (what)}<li>{what}</li>{/each}
+            </ul>
+          {/if}
         {:else if result.outcome}
           <p>
             {isPartial
               ? `Not all of it was updated in ${result.world}.`
               : result.picked
                 ? `Updated in ${result.world}.`
-                : "Nothing was sent: Foundry's versions are kept."}{result.outcome.packs.some(
+                : result.saved || result.taken
+                  ? ''
+                  : "Nothing was sent: Foundry's versions are kept."}{result.outcome.packs.some(
               (p) => p.reload,
             )
               ? ' Reload Foundry (F5) to see all of it.'
               : ''}
+            {#if result.saved}
+              {savedText(result.saved)}, so later sends have {plural(
+                result.saved,
+                'it',
+                'them',
+              )} too. Prepare lists {plural(result.saved, 'it', 'them')}.
+            {/if}
+            {#if result.taken}{takenText(result.taken)}{/if}
           </p>
           <SendProblems
             outcome={result.outcome}
@@ -347,14 +415,16 @@
         <p class="update-muted">
           {page.prepared(row) === 'look'
             ? 'It needs a look, so for now'
-            : "It isn't prepared, so"} this is about its text and fields only.
+            : "It isn't prepared, so"}
+          {updating.wentAsText
+            ? 'it goes as text.'
+            : 'this is about its text and fields only.'}
         </p>
       {/if}
       {#if updating.moved}
         <p class="foundry-tab-notice" role="status" tabindex="-1" data-outcome>
-          {updating.moved === 'foundry' ? 'Foundry' : 'The file'} changed since this
-          list was made, so nothing was updated. This is the new list. Your picks
-          are kept where both versions are still the same.
+          {movedText} This is the new list. Your picks are kept where both versions
+          are still the same.
         </p>
       {/if}
 
@@ -413,7 +483,7 @@
       {#if comparison}
         {#if updating.isCurrent && !updating.hasWork && !lost.length}
           <StatusText as="p" variant="ok">
-            Foundry has the latest version{has('foundry')
+            Foundry has the latest version{has('foundry') || added.length
               ? ', with the edits made there'
               : ''}{has('left') ? ', without what was left out' : ''}.
           </StatusText>
@@ -453,10 +523,36 @@
                 pick={picks[d.id]}
                 disabled={updating.isLocked}
                 onpick={(side) => updating.pick(d.id, side)}
+                saving={savings[d.id]}
+                held={updating.isHeld}
+                onsave={(on) => updating.keepInApp(d.id, on)}
               />
             {/each}
           </section>
         {/each}
+        {#if added.length}
+          <section class="update-section">
+            <h3>Added in Foundry</h3>
+            <p class="update-muted">
+              An update leaves {plural(added.length, 'this', 'these')} in Foundry,
+              saved in the app or not.
+            </p>
+            {#each added as a (a.id)}
+              <DifferenceTable
+                difference={a}
+                saving={savings[a.id]}
+                held={updating.isHeld}
+                onsave={(on) => updating.keepInApp(a.id, on)}
+              />
+            {/each}
+          </section>
+        {/if}
+        {#if canSave}
+          <p class="update-muted">
+            “Save in the app too” puts Foundry's version in every later send, to
+            other worlds as well.
+          </p>
+        {/if}
       {/if}
 
       {#if !updating.isCurrent}
@@ -477,11 +573,7 @@
             disabled={!updating.canUpdate}
             onclick={() => void press(() => tab.update())}
           >
-            {updating.toWrite
-              ? `Update ${formatNumber(updating.toWrite)} ${plural(updating.toWrite, 'change')}`
-              : updating.unpicked
-                ? 'Update'
-                : 'Keep what Foundry has'}
+            {does}
           </Button>
           {#if updating.unpicked}
             <span class="update-muted">
@@ -518,6 +610,11 @@
   .update-result {
     display: grid;
     gap: var(--space-2);
+
+    & ul {
+      margin: 0;
+      padding-inline-start: var(--space-4);
+    }
   }
 
   /* ── Update Card - Sections ───────────────────────────────────────────── */

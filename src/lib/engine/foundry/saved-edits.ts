@@ -93,11 +93,73 @@ export function idsIn(e: SavedEdit, world: World): string[] | undefined {
   return known?.since === world.since ? known.ids : undefined;
 }
 
-/** What a build, a send or an update says of the ones that were set aside; none: ''. */
-export const asideNote = (aside: readonly SavedEdit[]): string =>
-  aside.length
-    ? `The file has changed since these were saved from Foundry, so they weren't used: ${aside.map((e) => `${e.heading} (${e.what})`).join(', ')}.`
-    : '';
+// --- Set aside -------------------------------------------------------------------
+
+/** Whether one that's set aside is so for a part it names that isn't saved any more, or is set aside for that itself; else the file changed. `edits`: the book's. */
+function lacksPart(
+  e: SavedEdit,
+  edits: readonly SavedEdit[],
+  asked: ReadonlySet<string> = new Set(),
+): boolean {
+  return (e.needs ?? []).some((id) => {
+    if (asked.has(id)) return false;
+    const its = edits.find((o) => isAdding(o) && o.part.at(-1)!.id === id);
+    return !its || lacksPart(its, edits, new Set([...asked, id]));
+  });
+}
+
+/** Why one that's set aside isn't used. `edits`: the book's. */
+export const whyAside = (e: SavedEdit, edits: readonly SavedEdit[]): string =>
+  lacksPart(e, edits)
+    ? "Not used: it needs something that isn't saved in the app any more."
+    : 'Not used: the file changed since.';
+
+/** The same of several, as a build, a send or an update says it; none: ''. */
+export function asideNote(
+  aside: readonly SavedEdit[],
+  edits: readonly SavedEdit[],
+): string {
+  const named = (of: SavedEdit[]) =>
+    of.map((e) => `${e.heading} (${e.what})`).join(', ');
+  const lacking = aside.filter((e) => lacksPart(e, edits));
+  const outdated = aside.filter((e) => !lacking.includes(e));
+  return [
+    outdated.length &&
+      `The file has changed since these were saved from Foundry, so they weren't used: ${named(outdated)}.`,
+    lacking.length &&
+      `These were saved from Foundry and need something that isn't saved in the app any more, so they weren't used: ${named(lacking)}.`,
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
+
+// --- In words --------------------------------------------------------------------
+
+/** The document's name, then what the edit is in there. */
+const namesIn = (e: SavedEdit): string[] => e.heading.split(' › ');
+
+/** What it is, shown under the part of the entry called `under`: "Range 60 feet away", or "Flare: Range 60 feet away" when it's in something there. */
+export function editText(e: SavedEdit, under = ''): string {
+  const names = namesIn(e);
+  const where = names.slice(names.lastIndexOf(under) + 1).join(' › ');
+  if (!isWhole(e))
+    return `${where && `${where}: `}${e.what} ${e.value ?? 'removed'}`;
+  const name = where || under;
+  if (!e.changes[0].now) return `without ${name}`;
+  return `${name} ${e.from ? 'kept' : 'added'}${e.value ? `: ${e.value}` : ''}`;
+}
+
+/** Which of an entry's parts, by name, it's shown under: the innermost its heading names; undefined when that doesn't say. */
+export function partOfEdit<P extends { name: string }>(
+  e: SavedEdit,
+  parts: readonly P[],
+): P | undefined {
+  for (const name of namesIn(e).reverse()) {
+    const called = parts.filter((p) => p.name === name);
+    if (called.length) return called.length === 1 ? called[0] : undefined;
+  }
+  return undefined;
+}
 
 // --- The list of them ------------------------------------------------------------
 
@@ -152,6 +214,28 @@ export function changedEdits(
     if (!saysNothing(next)) out.push({ ...next, worlds });
   }
   return out;
+}
+
+/**
+ * What adding `add` to `before` came to, when the app has `after` now. `saved`:
+ * the ids of those it holds, which are fewer when several became one. `taken`:
+ * how many of `before` it took out or cut down, as Foundry has the file's own
+ * value there again.
+ */
+export function savedOf(
+  add: readonly SavedEdit[],
+  before: readonly SavedEdit[],
+  after: readonly SavedEdit[],
+): { saved: string[]; taken: number } {
+  const held = add.filter((e) => after.some((a) => a.id === e.id));
+  const now = new Set(after.map((e) => JSON.stringify(e)));
+  const others = changedEdits(before, { add: held }).filter(
+    (e) => !held.some((h) => h.id === e.id),
+  );
+  return {
+    saved: held.map((e) => e.id),
+    taken: others.filter((e) => !now.has(JSON.stringify(e))).length,
+  };
 }
 
 // --- Its file --------------------------------------------------------------------

@@ -28,6 +28,8 @@
  *   - Stopped halfway, a finished compendium has its new copies and the rest its
  *     old ones, so both a new comparison and Undo work.
  *
+ * `noteVersion` is an update that takes nothing: only the app's own files change.
+ *
  * The caller sees to it that one update, undo or send runs at a time in the app
  * (`SendPage.sending`), and that the file is saved first. Nothing here checks.
  */
@@ -49,9 +51,11 @@ import {
   type UndoUpdate,
 } from '#lib/engine/foundry/entry-undo.ts';
 import { docKey } from '#lib/engine/foundry/send-rows.ts';
+import { BRIDGE_FEATURES } from '#lib/engine/foundry/types.ts';
 import {
   byType,
   fileForm,
+  isAsShown,
   look,
   readPack,
   split,
@@ -99,9 +103,6 @@ function readOnce(io: ExportIo): ExportIo {
   };
 }
 
-const reads = (d: Difference): string =>
-  JSON.stringify([d.id, d.under, d.foundry, d.file, d.paths]);
-
 /** A whole document that's on one side only. */
 const isWhole = (d: Difference): boolean => !d.part.length && !d.paths.length;
 
@@ -113,11 +114,13 @@ const MEANWHILE =
  * there goes as it's picked at first. When the file or Foundry has changed since
  * `c` was made, nothing is written and the new list comes back. A difference
  * that's gone is no reason for that: there's nothing left to write for it.
+ * `saved`: the ids of the edits saved in the app with it, for its Undo to say.
  */
 export async function updateEntry(
   c: EntryComparison,
   picks: Readonly<Record<string, Pick>>,
   io: ExportIo = apiIo,
+  { saved = [] }: { saved?: string[] } = {},
 ): Promise<{ outcome: ExportOutcome } | { changed: EntryComparison }> {
   const open = c.differences.filter((d) => !(picks[d.id] ?? d.pick));
   if (open.length)
@@ -128,12 +131,7 @@ export async function updateEntry(
   const { target } = c;
   const held = readOnce(io);
   const now = await look(target, held);
-  const shown = new Set(c.differences.map(reads));
-  if (
-    now.comparison.foundry !== c.foundry ||
-    now.comparison.differences.some((d) => !shown.has(reads(d)))
-  )
-    return { changed: now.comparison };
+  if (!isAsShown(c, now.comparison)) return { changed: now.comparison };
 
   const listed = new Map(now.comparison.differences.map((d) => [d.id, d]));
   const isPicked = (d: Difference): boolean =>
@@ -180,6 +178,7 @@ export async function updateEntry(
     lost: Object.fromEntries(
       Object.entries(now.lost).filter(([, one]) => !one.row),
     ),
+    ...(saved.length && { saved }),
     ...(last && { was: last }),
   };
   await saveEntryUndo(file, { world: world.key, row, undo });
@@ -229,6 +228,7 @@ export async function updateEntry(
   }) => {
     const keys = Object.keys(now.docs).filter((key) => split(key)[0] === type);
     const ids = keys.map((key) => split(key)[1]);
+    const nameOf = (id: string) => now.docs[docKey(type, id)].name;
     const read =
       now.there.has(type) || made[type]
         ? await readPack(
@@ -237,6 +237,7 @@ export async function updateEntry(
             pack,
             ids,
             documents.map((d) => d.data),
+            nameOf,
           )
         : {
             has: new Map<string, Obj>(),
@@ -278,7 +279,8 @@ export async function updateEntry(
       folders: [],
       now: has,
       still: async (asked) => {
-        const there = (await readPack(held, clientId, pack, asked, [])).has;
+        const there = (await readPack(held, clientId, pack, asked, [], nameOf))
+          .has;
         const edited = asked.filter(
           (id) => stampOf(there.get(id)) !== stampOf(read.has.get(id)),
         );
@@ -293,7 +295,14 @@ export async function updateEntry(
         for (const id of removed) has.set(id, null);
         if (canReadBack && written.length)
           try {
-            const got = await readPack(held, clientId, pack, written, []);
+            const got = await readPack(
+              held,
+              clientId,
+              pack,
+              written,
+              [],
+              nameOf,
+            );
             for (const id of written) has.set(id, got.has.get(id) ?? null);
           } catch {
             // One that hung once would hold up every batch after it.
@@ -318,6 +327,7 @@ export async function updateEntry(
     /** Left as it is, and asked again. */
     const skip = (id: string): void => {
       out.skipped.push({
+        id,
         name: now.docs[docKey(type, id)].name,
         error: MEANWHILE,
       });
@@ -427,4 +437,37 @@ export async function updateEntry(
     { ...held, openPack },
   );
   return { outcome };
+}
+
+/**
+ * Note that the world has the entry as it is now, once the file has nothing left
+ * for it: an update that keeps all of Foundry's, and can't change anything there.
+ * Like an update, it notes nothing when `c` doesn't hold any more, and returns
+ * the new one; else null.
+ */
+export async function noteVersion(
+  c: EntryComparison,
+  io: ExportIo = apiIo,
+): Promise<EntryComparison | null> {
+  const never = () =>
+    Promise.reject(new Error('Noting a version changes nothing in Foundry.'));
+  const theirs = c.differences.map((d) => [d.id, 'foundry'] as const);
+  const got = await updateEntry(c, Object.fromEntries(theirs), {
+    ...io,
+    openPack: never,
+    writePack: never,
+    // Taken for copied, as a comparison takes them.
+    ...(io.pictures && {
+      pictures: {
+        bridgeFeatures: async () => Object.values(BRIDGE_FEATURES),
+        copyPictures: async (_, pictures) => ({
+          copied: [],
+          present: pictures.map((p) => p.path),
+          failed: [],
+          left: [],
+        }),
+      },
+    }),
+  });
+  return 'changed' in got ? got.changed : null;
 }
