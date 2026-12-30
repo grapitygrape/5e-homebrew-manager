@@ -421,8 +421,8 @@
             {#if lost.held?.length}
               Only the app has your version of {listNames(
                 lost.held.map((name) => ({ name })),
-              )}, as a send stopped partway: it will be lost. Undo last update,
-              in the editor, puts it back in Foundry first.
+              )}, as a send stopped partway: it will be lost. Its Update card,
+              in the editor, says what can put it back in Foundry first.
             {/if}
           </p>
         {/if}

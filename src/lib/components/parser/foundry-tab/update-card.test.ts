@@ -1091,6 +1091,14 @@ describe('What nothing can say for sure', () => {
     const HOT = { key: 'class|hot', name: 'Hot Wax', bySend: true } as const;
     const WICK = { key: 'class|wick', name: 'Long Wick' };
     const GONE = ['Compendium.world.classes.Item.hot'];
+    /** With an edit only the app still has. */
+    const EDITED = {
+      ...HOT,
+      drops: {
+        differences: [inFoundry('h', { doc: HOT.key, heading: 'Hot Wax' })],
+        added: [],
+      },
+    };
     const lostCard = async (
       lost: EntryComparison['lost'],
       step: object | null = { bySend: true },
@@ -1150,7 +1158,7 @@ describe('What nothing can say for sure', () => {
         /nobody removed it there\. Update says how to get it back/,
       );
       extra = { ownDocsOf: () => new Set(['class|hot']) };
-      const own = await lostCard([HOT, WICK]);
+      const own = await lostCard([EDITED, WICK]);
       own.open = 'send';
       own.replacing = true;
       await settle();
@@ -1161,7 +1169,7 @@ describe('What nothing can say for sure', () => {
 
     it("before a Replace, nothing says what Undo can't do until that was read", async () => {
       extra = { ownDocsOf: () => new Set([HOT.key]) };
-      const tab = await lostCard([HOT]);
+      const tab = await lostCard([EDITED]);
       tab.open = 'send';
       let answer = (_: unknown) => {};
       lib.undoOf.mockReturnValue(new Promise((done) => (answer = done)));
@@ -1187,7 +1195,7 @@ describe('What nothing can say for sure', () => {
         present: { uuids: new Set() },
       };
       lib.undoOf.mockRejectedValue(new Error('locked: fury.json'));
-      lib.compareEntry.mockResolvedValue(compared([], { lost: [HOT] }));
+      lib.compareEntry.mockResolvedValue(compared([], { lost: [EDITED] }));
       const tab = await tabOf('send');
       await tab.compare();
       expect(sendCard(tab)).toContain('locked: fury.json');

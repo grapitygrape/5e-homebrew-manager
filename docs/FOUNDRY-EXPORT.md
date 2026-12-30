@@ -142,6 +142,8 @@ on a sheet, and refuses an entry that only went to a module.
   put it back: replacing the entry sends the file's version. An Undo puts back all
   it holds or nothing, so another compendium it writes to being gone stops it too:
   `undoOf` says that (`stuck`), and the cards read it before they say what Undo can do.
+  Replacing the entry leaves an update's undo file as it is, so that Undo still has the
+  lost one; what a send took out goes with it, and `drops` has the edits in that.
 - What Undo leaves because it can't tell whether another entry needs it, as the
   book or an undo file couldn't be read, comes with what that was (`unread`).
 - An undo file can hold the only copy of a document. When the entry's own can't

@@ -146,7 +146,7 @@ export interface EntryComparison {
   aside: SavedEdit[];
   /** Foundry has a document of it that no copy was kept of, so nothing says who changed what. */
   noCopy: boolean;
-  /** Documents an update or a send (`bySend`) took out without meaning to, by `docKey`. Undo puts them back, unless their compendium was deleted since (`noPack`), and so does replacing the entry, as the file has them. `row`: the other entry whose Undo it is. `drops`: the edits in it that replacing the entry loses for good, as a send took it out and what's kept of it goes then. */
+  /** Documents an update or a send (`bySend`) took out without meaning to, by `docKey`. Undo puts them back, unless their compendium was deleted since (`noPack`), and so does replacing the entry, as the file has them. `row`: the other entry whose Undo it is. `drops`: the edits in it that replacing the entry loses for good, as a send took it out and what's kept of it goes then. None once an update has taken it along: its undo keeps it. */
   lost: {
     key: string;
     name: string;
@@ -940,6 +940,13 @@ export async function lookRows(
   const differences = new Map<string, Difference>();
   const added = new Map<string, Added>();
   const drops = new Map<string, Drops>();
+  /** An update since took along what a send lost: that Undo still has it after a replace. */
+  const isInUndo = (key: string): boolean =>
+    !!only?.lost[key] ||
+    Object.entries(others?.lost ?? {}).some(
+      ([id, { [key]: one }]) =>
+        id !== SENDS && one?.pack === lost[key].pack && one.at >= lost[key].at,
+    );
   for (const g of could) {
     await giveWay();
     const got = compareDocs(
@@ -951,7 +958,8 @@ export async function lookRows(
     for (const d of its) if (!differences.has(d.id)) differences.set(d.id, d);
     for (const a of got.added) if (!lost[a.doc]) added.set(a.id, a);
     for (const key of g.keys) {
-      if (!lost[key]?.bySend || !docs[key].versions.file) continue;
+      if (!lost[key]?.bySend || !docs[key].versions.file || isInUndo(key))
+        continue;
       const one = {
         differences: got.differences.filter(
           (d) => d.doc === key && d.under !== 'file',

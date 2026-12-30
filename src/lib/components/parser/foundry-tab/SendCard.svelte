@@ -114,44 +114,54 @@
   const canCompare = $derived(
     there && !unread && !updating.tooOld && !updating.inModule,
   );
-  const differences = $derived(
-    updating.isCurrent ? updating.comparison!.differences : null,
-  );
+  const comparison = $derived(updating.isCurrent ? updating.comparison : null);
   /** The documents replacing it writes over: edits to what only goes along with it stay. */
   const own = $derived(
     page && row && tab.replacing ? page.ownDocsOf(row) : new Set<string>(),
   );
-  /** Replacing it loses these. */
+  /** Its own that are missing there, though nobody removed them. */
+  const lost = $derived(comparison?.lost.filter((l) => own.has(l.key)) ?? []);
+  /** Those with edits only the app still has, which go with a replacement. */
+  const dropped = $derived(lost.filter((l) => l.drops));
+  const differences = $derived(
+    comparison?.differences.filter((d) => own.has(d.doc)) ?? [],
+  );
+  /** Replacing it loses these, there or kept. */
   const edits = $derived(
-    differences?.filter(
-      (d) => own.has(d.doc) && (d.under === 'foundry' || d.under === 'both'),
-    ) ?? [],
+    [...differences, ...dropped.flatMap((l) => l.drops!.differences)].filter(
+      (d) => d.under === 'foundry' || d.under === 'both',
+    ),
   );
-  const added = $derived(
-    updating.isCurrent
-      ? updating.comparison!.added.filter((a) => own.has(a.doc))
-      : [],
-  );
+  const added = $derived([
+    ...(comparison?.added.filter((a) => own.has(a.doc)) ?? []),
+    ...dropped.flatMap((l) => l.drops!.added),
+  ]);
   const untold = $derived(
-    differences?.filter((d) => own.has(d.doc) && d.under === 'unknown')
-      .length ?? 0,
+    differences.filter((d) => d.under === 'unknown').length,
   );
-
-  /** Of its own, what an Undo could put back until then, or may. */
-  const lost = $derived(
-    updating.isCurrent
-      ? updating.comparison!.lost.filter(
-          (l) => own.has(l.key) && updating.backOf(l) !== 'no',
-        )
-      : [],
+  /** Those an update's Undo has, also after a replacement. What a send took out goes with one, unless an update took it along. */
+  const inUndo = $derived(
+    lost.filter(
+      (l) =>
+        !l.drops &&
+        !l.row &&
+        !(l.bySend && updating.undoesSend) &&
+        updating.backOf(l) === 'yes',
+    ),
   );
   const isReading = $derived(
     lost.some((l) => updating.backOf(l) === 'reading'),
   );
   const undoProblem = $derived(updating.undoProblem(lost));
+  /** Nothing to say of what a replacement loses or leaves. */
+  const hasNone = $derived(
+    !(edits.length + added.length + untold + dropped.length + inUndo.length) &&
+      !isReading &&
+      !undoProblem,
+  );
   /** What a replacement loses isn't known yet. */
   const isLooking = $derived(
-    canCompare && (isReading || (!differences && !updating.problem)),
+    canCompare && (isReading || (!comparison && !updating.problem)),
   );
 
   /** Why the last send wrote nothing. */
@@ -364,13 +374,10 @@
           {/if}
         {:else}
           <div class="foundry-tab-notice" role="status">
-            {#if differences}
-              {#if edits.length || added.length || lost.length}
+            {#if comparison}
+              {#if edits.length || added.length}
                 <p>Replacing it loses what was changed in Foundry:</p>
                 <ul>
-                  {#each lost as l (l.key)}
-                    <li>{l.name}: what Foundry had before it went missing</li>
-                  {/each}
                   {#each edits as d (d.id)}
                     <li>
                       {d.heading}: {d.what}{d.prose || d.foundry === null
@@ -382,6 +389,29 @@
                     <li>{a.heading}: Added, {a.foundry}</li>
                   {/each}
                 </ul>
+              {/if}
+              {#if dropped.length}
+                <p>
+                  Only the app still has {listNames(dropped, dropped.length)},
+                  as a send took {plural(dropped.length, 'it', 'them')} out, and this
+                  loses that. Update says what can put {plural(
+                    dropped.length,
+                    'it',
+                    'them',
+                  )} back first.
+                </p>
+              {/if}
+              {#if inUndo.length}
+                <p>
+                  Undo last update can still put back {listNames(
+                    inUndo,
+                    inUndo.length,
+                  )} after this, as Foundry had {plural(
+                    inUndo.length,
+                    'it',
+                    'them',
+                  )}.
+                </p>
               {/if}
               {#if isReading}
                 <p>Checking whether Undo can put that back…</p>
@@ -398,7 +428,7 @@
                   them.
                 </p>
               {/if}
-              {#if !edits.length && !added.length && !lost.length && !untold}
+              {#if hasNone}
                 <p>No changes made in Foundry were found.</p>
               {/if}
             {:else if updating.problem}

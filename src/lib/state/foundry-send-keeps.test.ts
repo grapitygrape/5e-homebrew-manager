@@ -1610,7 +1610,7 @@ describe('what an Undo can still put back, once a compendium was deleted', () =>
       expect(body).not.toContain('Replacing it sends');
       tab.replacing = true;
       await vi.waitFor(() => expect(tab.updating.isCurrent).toBe(true));
-      expect(shown(tab)).toContain('Wick: what Foundry had');
+      expect(shown(tab)).toMatch(/<li>\s*Wick: Description/);
       expect(shown(tab)).not.toContain('No changes made in Foundry were found');
     });
 
@@ -1654,6 +1654,126 @@ describe('what an Undo can still put back, once a compendium was deleted', () =>
     await tab.send([], { replace: true });
     const now = [inPack('world.deck'), inPack('world.card')];
     expect(now.map((docs) => docs.length)).toEqual([1, 1]);
+  });
+});
+
+describe('what a Replace takes with it, on the card and by the count of the page', () => {
+  const target = () => ({
+    file: 'f',
+    clientId: 'c',
+    world: WORLD,
+    row: idOf('Chandler'),
+  });
+  const update = async () => {
+    const c = await compareEntry(target(), w.io);
+    const picks = c.differences
+      .filter((d) => d.under === 'file')
+      .map((d) => [d.id, 'file'] as const);
+    return updateEntry(c, Object.fromEntries(picks), w.io);
+  };
+  const reword = (text: string) =>
+    void (inFile('classFeature', 'Wick').entries = [text]);
+  /** The Send card at its question. */
+  const asking = async () => {
+    const tab = new FoundryTab({ page: newPage(), saveFirst: async () => '' });
+    await tab.page!.checkWorld(client);
+    await tab.read(1);
+    tab.follow({
+      prop: 'class',
+      entity: inFile('class', 'Chandler'),
+      dirty: false,
+    });
+    tab.open = 'send';
+    await tab.updating.compareOnce();
+    tab.replacing = true;
+    await vi.waitFor(() => expect(tab.updating.isCurrent).toBe(true));
+    const { body } = render(SendCard, { props: { tab, onopen: () => {} } });
+    const list = /<ul>.*?<\/ul>/s.exec(body)?.[0] ?? '';
+    return {
+      tab,
+      body: body.replace(/<!--[\s\S]*?-->/g, '').replace(/\s+/g, ' '),
+      listed: list.match(/<li>/g)?.length ?? 0,
+    };
+  };
+  const replaceIt = async (tab: Awaited<ReturnType<typeof asking>>['tab']) => {
+    await tab.send([], { replace: true });
+    expect(tab.lastWritten?.error).toBe('');
+    expect(texts('Wick')).not.toEqual([EDIT]);
+  };
+  const undo = () => undoUpdate(target(), { evenIfChanged: true }, w.io);
+
+  beforeEach(async () => {
+    await send(['Chandler']);
+    edit('Wick');
+    edit('Glow');
+    inFile('classFeature', 'Wick').page = 12;
+  });
+
+  it('what a send took out goes for good: each edit in it is listed once, and counted once', async () => {
+    await closing(() => send(['Chandler'], { existing: 'replace' }));
+    const { tab, body, listed } = await asking();
+    const count = await countOf(['Chandler']);
+    expect([listed, count.edits, count.held?.sort()]).toEqual([
+      2,
+      2,
+      ['Glow', 'Wick'],
+    ]);
+    expect(body).toMatch(/Only the app still has (Wick, Glow|Glow, Wick), as/);
+    await replaceIt(tab);
+    await expect(undo()).rejects.toThrow('There is no update to undo.');
+  });
+
+  it("one whose edits can't be told is named by both, and not as something Update lists", async () => {
+    await closing(() => send(['Chandler'], { existing: 'replace' }));
+    disk.copies = {};
+    for (const one of Object.values(disk.undo)) one!.copies = {};
+    const { body } = await asking();
+    const { held } = await countOf(['Chandler']);
+    expect(held).toContain('Wick');
+    expect(body).toMatch(/Only the app still has [^.]*Wick/);
+    expect(body).not.toMatch(/Update lists|No changes made/);
+  });
+
+  it('nothing is listed of one nobody edited', async () => {
+    await send(['Chandler'], { existing: 'replace' });
+    await closing(() => send(['Chandler'], { existing: 'replace' }));
+    const { body, listed } = await asking();
+    expect([listed, (await countOf(['Chandler'])).edits]).toEqual([0, 0]);
+    expect(body).toContain('No changes made in Foundry were found.');
+    expect(body).not.toMatch(/Only the app|Undo/);
+  });
+
+  it("what an update took out isn't lost: its Undo still puts the edit back", async () => {
+    reword('You glow anew.');
+    inFile('classFeature', 'Wick').page = 14;
+    w.edit('Wick', (d) => void ((d.system as Obj).identifier = 'my-wick'));
+    await closing(() => update());
+    expect(w.named('Wick')).toEqual([]);
+    const { tab, body } = await asking();
+    expect(body).toMatch(/Undo last update can still put back [^.]*Wick/);
+    expect(body).not.toMatch(/Wick: |No changes made/);
+    expect((await countOf(['Chandler'])).held).toBeUndefined();
+    await replaceIt(tab);
+    await undo();
+    expect(texts('Wick')).toEqual([EDIT]);
+  });
+
+  it('nor is what a send took out, once an update has taken it along in its undo', async () => {
+    await closing(() => send(['Chandler'], { existing: 'replace' }));
+    // Something else of it goes with an update since.
+    const c = await compareEntry(target(), w.io);
+    expect(c.lost.map((l) => l.name)).toContain('Wick');
+    (w.file.brew.spell as Obj[]).push(spell('Flare', 'It is hot.'));
+    await update();
+    expect(pages().length).toBeGreaterThan(0);
+    const { tab, body, listed } = await asking();
+    const count = await countOf(['Chandler']);
+    await replaceIt(tab);
+    await undo();
+    expect(texts('Wick')).toEqual([EDIT]);
+    // So neither says it's lost.
+    expect([listed, count.edits, count.held]).toEqual([0, 0, undefined]);
+    expect(body).toMatch(/Undo last update can still put back [^.]*Wick/);
   });
 });
 
