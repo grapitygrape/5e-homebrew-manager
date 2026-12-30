@@ -78,11 +78,13 @@ import {
   type ReviewItem,
   type StagedDecision,
 } from '#lib/engine/intake/index.ts';
-import { emptySendLog, inWorld, isGone, lastWorld, type InWorld, type Present, type SendLog, type SentLine, type WorldLog } from '#lib/engine/foundry/send-log.ts';
+import { emptySendLog, inWorld, isGone, lastWorld, type InWorld, type Present, type SendLog, type SentLine, type WorldLog, type WorldRef } from '#lib/engine/foundry/send-log.ts';
 import { isUuidOf } from '#lib/engine/foundry/entry-undo.ts';
+import { withMoved } from '#lib/engine/foundry/world-merge.ts';
 import { wentAt } from '#lib/engine/foundry/sent-copies.ts';
 import { leftOutOf } from '#lib/engine/foundry/left-out.ts';
-import { applyEdits, type SavedEdit } from '#lib/engine/foundry/saved-edits.ts';
+import { applyEdits } from '#lib/engine/foundry/apply-edits.ts';
+import type { SavedEdit } from '#lib/engine/foundry/saved-edits.ts';
 import { isEditOf, SEND_GROUPS, versionHash, type SendGroup, type SendRow } from '#lib/engine/foundry/send-rows.ts';
 import type { BridgeClientInfo, WantedCopy } from '#lib/engine/foundry/types.ts';
 import { manualStepsJournal, type ExportOutcome } from '#lib/foundry-export.ts';
@@ -106,7 +108,7 @@ import {
 import { AgentPick } from '#lib/state/agent-pick.svelte.ts';
 import { runtime } from '#lib/state/runtime.svelte.ts';
 import { SourceFixes } from '#lib/state/source-fixes.svelte.ts';
-import { WorldPick, worldKey } from '#lib/state/world-pick.svelte.ts';
+import { WorldPick, worldKey, worldOf } from '#lib/state/world-pick.svelte.ts';
 import { errorText, type Obj } from '#lib/util.ts';
 
 export const SEND_STEPS = ['Translate', 'Look over', 'Send'];
@@ -155,16 +157,18 @@ const STANDS = ['look', 'changed', 'new', 'text-only', 'ready', 'none'] as const
 export type Prepared = (typeof STANDS)[number];
 
 /** What a run is on, in words. */
-export function runText(page: Pick<SendPage, 'phase' | 'stopping' | 'secondRead' | 'asking'>): string {
+export function runText(page: Pick<SendPage, 'phase' | 'stopping' | 'secondRead' | 'asking' | 'waiting'>): string {
   if (page.stopping) return 'Stopping…';
   if (page.phase === 'reading-file') return 'Reading the file…';
   if (page.phase === 'checking')
     return page.secondRead
-      ? `Checking each result against the book, ${page.secondRead.done} of ${page.secondRead.total}`
-      : 'Checking each result against the book';
+      ? `Checking each result against its text, ${page.secondRead.done} of ${page.secondRead.total}`
+      : 'Checking each result against its text';
   if (page.phase === 'saving') return 'Saving…';
   const asking = [...new Set(Object.values(page.asking))];
-  return asking.length ? `Translating ${asking.join(', ')} and others` : 'Translating…';
+  // `asking` has the first entry of each request.
+  const others = page.waiting.flatMap((c) => c.records).length > asking.length;
+  return asking.length ? `Preparing ${asking.join(', ')}${others ? ' and others' : ''}` : 'Preparing…';
 }
 
 /** Held up for longer than this, typing would stutter. */
@@ -187,8 +191,8 @@ export interface SendPageIo {
   stop: (run: string) => Promise<void>;
   /** The file's entries, for the picker. */
   book: (brew: Obj) => Promise<SendBook>;
-  /** What is ticked, and what went to which world. */
-  log: (file: string) => Promise<SendLog>;
+  /** What is ticked, and what went to which world: with `world`, as it's kept now. */
+  log: (file: string, world?: WorldRef) => Promise<SendLog>;
   saveTicked: (file: string, ticked: Pick<SendLog, 'all' | 'ticked'>) => Promise<void>;
   /** What a world has now. */
   present: (clientId: string, logged?: WorldLog) => Promise<Present>;
@@ -233,6 +237,8 @@ export class SendPage {
   /** The values taken from Foundry, of the whole book. */
   edits = $state.raw<SavedEdit[]>([]);
   loadError = $state('');
+  /** `loadError` is about the edits saved from Foundry, not the homebrew file. */
+  editsUnread = $state(false);
   entries = $state.raw<FileEntry[] | null>(null);
   /** The book's own name. */
   title = $state('');
@@ -270,6 +276,8 @@ export class SendPage {
   readonly fixes: SourceFixes;
   pasteError = $state<Record<string, string>>({});
   note = $state('');
+  /** A request couldn't be copied, as its file is gone: a run writes it again. */
+  promptMissing = $state(false);
 
   #ctx: Promise<IntakeContext> | null = null;
   #texts = $state.raw<Map<string, Obj>>(new Map());
@@ -312,7 +320,7 @@ export class SendPage {
       reread: async () => {
         this.decided = false;
         await this.load();
-        this.#log = await this.#io.log(this.file);
+        await this.#readLog();
         this.#look(await this.#context(true));
       },
     });
@@ -422,8 +430,10 @@ export class SendPage {
     return new Map(files ? this.rows.map((r) => [r.id, versionHash(r, files.overlay, this.edits)]) : []);
   });
   /** The world the page tells of: the one open and chosen, else the last sent to. */
-  #worldKey = $derived(this.#client ? worldKey(this.#client) : lastWorld(this.#log));
-  #worldLog = $derived<WorldLog | undefined>(this.#worldKey === undefined ? undefined : this.#log.worlds[this.#worldKey]);
+  #worldLog = $derived.by<WorldLog | undefined>(() => {
+    const last = lastWorld(this.#log);
+    return this.#client ? this.#logOf(this.#client) : last === undefined ? undefined : this.#log.worlds[last];
+  });
   worldOpen = $derived(!!this.#client);
   worldName = $derived(this.#client?.world ?? this.#worldLog?.name ?? '');
   /** What the open world has; null while that isn't known. */
@@ -534,11 +544,20 @@ export class SendPage {
     return its.map((edit) => ({ edit, aside: aside.includes(edit) }));
   }
 
-  /** Save some (lib/foundry-compare.ts's `editFrom`), or take some out by id. */
+  /** Save some (lib/foundry-compare.ts's `editsFrom`), or take some out by id. Throws only when that didn't happen: not being able to read them after it is `loadError`. */
   async changeEdits(change: EditChanges): Promise<void> {
     await this.#io.changeEdits(this.file, change);
-    this.edits = await this.#io.edits(this.file);
-    if (this.#ctx) this.#look(await this.#ctx);
+    await this.load();
+    try {
+      if (this.#ctx) this.#look(await this.#ctx);
+    } catch (e) {
+      this.loadError ||= errorText(e);
+    }
+  }
+
+  /** Some of it goes with what was prepared, for its text now or an earlier one. */
+  hasPrepared(row: Pick<SendRow, 'records'>): boolean {
+    return row.records.some((id) => !!this.files?.overlay.records[id]);
   }
 
   /** Each comparison with a world builds the book a few times, and one of those would hold the editor up. */
@@ -615,6 +634,21 @@ export class SendPage {
     return this.#io.lost({ ...this.#target(to), rows: this.allTicked ? 'all' : this.#tickedIds, emptied, manualSteps: this.manual }, { onProgress });
   }
 
+  /** Again when a world came meanwhile: reading what it has may have moved what's kept of it. That it couldn't is `checkWorld`'s to say. */
+  async #readLog(): Promise<SendLog> {
+    for (;;) {
+      const client = this.#client;
+      const log = await this.#io.log(this.file, client && worldOf(client)).catch(() => this.#io.log(this.file));
+      if (client === this.#client) return (this.#log = log);
+    }
+  }
+
+  /** With what's under its address as long as that couldn't be merged. */
+  #logOf(client: BridgeClientInfo): WorldLog | undefined {
+    const world = worldOf(client);
+    return withMoved(this.#log, world).worlds[world.key];
+  }
+
   /** Read what the world has: when the page opens, when another is chosen, after a send. It never blocks. */
   async checkWorld(client: BridgeClientInfo | undefined): Promise<void> {
     const turn = ++this.#checks;
@@ -622,11 +656,11 @@ export class SendPage {
     this.#client = client;
     this.checkProblem = '';
     try {
-      const log = await this.#io.log(this.file);
+      const log = await this.#io.log(this.file, client && worldOf(client));
       if (turn !== this.#checks) return;
       this.#log = log;
       if (!client) return;
-      const logged = log.worlds[worldKey(client)];
+      const logged = this.#logOf(client);
       const present = await this.#io.present(client.clientId, logged);
       const lost = await this.#lostIn(client, logged, present);
       if (turn !== this.#checks) return;
@@ -654,13 +688,20 @@ export class SendPage {
   // ---- reading ----
 
   async load(): Promise<void> {
+    let unread: unknown;
     try {
-      const [files, edits] = await Promise.all([this.#io.files(this.file), this.#io.edits(this.file)]);
+      const edits = this.#io.edits(this.file).catch((e) => {
+        unread = e;
+        throw e;
+      });
+      const [files] = await Promise.all([this.#io.files(this.file), edits]);
       this.files = files;
-      this.edits = edits;
+      this.edits = await edits;
       this.loadError = '';
+      this.editsUnread = false;
     } catch (e) {
       this.loadError = errorText(e);
+      this.editsUnread = e === unread;
     }
   }
 
@@ -699,8 +740,7 @@ export class SendPage {
       await this.load();
       if (this.loadError) return;
       await this.#saving;
-      const log = await this.#io.log(this.file);
-      this.#log = log;
+      const log = await this.#readLog();
       this.allTicked = log.all;
       this.#ticked = new Set(log.ticked);
       const ctx = await this.#context(true);
@@ -908,6 +948,9 @@ export class SendPage {
     this.#stop = false;
     this.halted = false;
     this.problem = '';
+    // Said of a request as it was; the run may write it again.
+    this.note = '';
+    this.promptMissing = false;
     this.phase = 'saving';
     try {
       await fn();
@@ -935,25 +978,27 @@ export class SendPage {
 
   // ---- answering by hand ----
 
-  async #prompt(call: string): Promise<string> {
+  /** `start`: the button that writes the requests, as the view it's asked from calls it. */
+  async #prompt(call: string, start = this.#only ? 'Prepare' : 'Start'): Promise<string> {
     const meta = this.files?.calls.find((c) => c.id === call);
     const text = await getIntakeCallPrompt(this.file, call);
-    if (!meta || text == null) throw new Error("This request's file is missing. Press Start again.");
+    this.promptMissing = !meta || text == null;
+    if (!meta || text == null) throw new Error(`This request's file is missing. Press ${start} again.`);
     return pastePrompt(meta, promptFromCallFile(text));
   }
 
-  async copyPrompt(call: string): Promise<void> {
+  async copyPrompt(call: string, start?: string): Promise<void> {
     try {
-      await copyText(await this.#prompt(call));
+      await copyText(await this.#prompt(call, start));
       this.note = 'Copied. Paste it into a chat, then paste the whole answer here.';
     } catch (e) {
       this.note = errorText(e);
     }
   }
 
-  async sendPrompt(call: string, provider: SendProvider): Promise<void> {
+  async sendPrompt(call: string, provider: SendProvider, start?: string): Promise<void> {
     try {
-      const prompt = await this.#prompt(call);
+      const prompt = await this.#prompt(call, start);
       const target = sendTarget(provider, prompt);
       if (!target.prefilled) await copyText(prompt);
       await openExternalTarget(target.url);
@@ -1057,7 +1102,7 @@ export class SendPage {
   }
 
   #target(to: BridgeClientInfo): Pick<TickedSend, 'file' | 'clientId' | 'world'> {
-    return { file: this.file, clientId: to.clientId, world: { key: worldKey(to), name: to.world } };
+    return { file: this.file, clientId: to.clientId, world: worldOf(to) };
   }
 
   #send(to: BridgeClientInfo, options: SendOptions, only?: string): Promise<ExportOutcome> {
@@ -1091,6 +1136,18 @@ export class SendPage {
         this.#present = null;
         void this.checkWorld(to);
       }
+    }
+  }
+
+  /** Hold the book while `fn` notes something of an entry, with nothing sent: what was compared still holds, and only the log is read again. */
+  async noting(to: BridgeClientInfo, about: string, fn: () => Promise<unknown>): Promise<void> {
+    if (this.sending !== null) return;
+    this.sending = about;
+    try {
+      await fn();
+    } finally {
+      this.sending = null;
+      await this.checkWorld(to);
     }
   }
 

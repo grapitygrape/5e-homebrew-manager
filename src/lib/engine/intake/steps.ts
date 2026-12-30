@@ -14,7 +14,7 @@ import type { IntakeOverlay } from './overlay.ts';
 import { callSizeOptions, type PlannedCall } from './plan.ts';
 import type { CheckOptions } from './reply.ts';
 import { intakeGaps, type IntakeCallMeta, type IntakeFiles, type IntakeGaps, type IntakeResultFile, type IntakeResultRecord } from './review.ts';
-import { checkCall, gateAll, planIntake, promptForCall, type IntakeContext } from './run.ts';
+import { checkCall, gatedRecord, gatedRecords, gateForPlan, planIntake, promptForCall, withParts, type IntakeContext } from './run.ts';
 import { markSent, noteRecord, type IntakeRecordKey, type IntakeState, type ReplyOutcome } from './state.ts';
 import { TEMPLATE_VERSION } from './templates.ts';
 
@@ -96,7 +96,7 @@ export interface PlanStep {
 /** Pick the records, plan the calls and build their prompts. `existing`: call id → when it was first written. */
 export function planStep(
   ctx: IntakeContext,
-  state: IntakeState,
+  saved: IntakeState,
   opts: {
     now: string;
     existing?: ReadonlyMap<string, string>;
@@ -113,11 +113,8 @@ export function planStep(
     only?: ReadonlySet<string>;
   },
 ): PlanStep {
-  const all = opts.gapsOnly ? undefined : new Set(ctx.families.map((f) => f.id));
-  const redo = new Set(Object.entries(state.records).filter(([, r]) => r.redo !== undefined).map(([id]) => id));
-  // A failed answer is asked again even when only gaps are asked for.
-  const retry = new Set(Object.entries(state.records).filter(([, r]) => r.status === 'invalid' && r.problems).map(([id]) => id));
-  const gated = gateAll(ctx, { redo, retry, ...(all ? { all } : {}) });
+  const state = withParts(ctx, saved);
+  const gated = gateForPlan(ctx, state, opts.gapsOnly);
   const planned = planIntake(ctx, state, gated, {
     ...callSizeOptions(opts.callTokens),
     ...(opts.answered ? { answered: opts.answered } : {}),
@@ -145,7 +142,7 @@ export function planStep(
     next = markSent(
       next,
       { id: call.id, sentAt: opts.now, transport: opts.transport ?? 'agent' },
-      [...call.records, ...call.records.flatMap((r) => r.twins ?? [])].map((r) => ({ key: r.key, hash: r.hash })),
+      [...call.records, ...call.records.flatMap((r) => r.twins ?? [])].map((r) => gatedRecord(ctx, r)),
     );
   }
   const reasons: Record<string, number> = {};
@@ -213,11 +210,8 @@ export function reportText(
 
 /** The brew as it is now against the run: its records, what the gate picks, what's open or stale. */
 export function brewStatus(ctx: IntakeContext, state: IntakeState): { records: number; gaps: IntakeGaps } {
-  const redo = new Set(Object.entries(state.records).filter(([, r]) => r.redo !== undefined).map(([id]) => id));
-  const picked = [...gateAll(ctx, { redo }).values()].flat();
   const hashes = new Map([...ctx.record].map(([id, r]) => [id, r.hash]));
-  const gated = picked.map((g) => ({ key: g.record.key, hash: g.record.hash }));
-  return { records: ctx.record.size, gaps: intakeGaps(state, gated, hashes) };
+  return { records: ctx.record.size, gaps: intakeGaps(withParts(ctx, state), gatedRecords(ctx, gateForPlan(ctx, state)), hashes) };
 }
 
 /**

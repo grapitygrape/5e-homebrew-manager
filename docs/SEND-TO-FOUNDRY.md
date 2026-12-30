@@ -44,7 +44,7 @@ To change what an entry says, and not only how Foundry handles it, press **Chang
 Good to know:
 
 - Try a few entries on a test character before game night. The second pass catches many mistakes, not all of them.
-- After you edit the homebrew file, open Send to Foundry again: only the changed entries are translated again.
+- After you edit the homebrew file, open Send to Foundry again: only the changed entries are translated again. A species', background's or subclass's own facts, like its speed, are read from the file as they are: changing those asks for a new translation only when the last one added something to that species, background or subclass itself.
 - To try a change on one entry, tick only that entry, press **Translate again** if you want a new translation, and send it. The rest of the book stays as it is in the world.
 - Sending an entry again updates it in its compendium. Copies already on a character sheet stay as they are; drag the new version on to replace one.
 - Changes you make to an entry inside the book's compendium are overwritten by the next send. Duplicate the compendium, or copy the entry into your world, to keep your own version.

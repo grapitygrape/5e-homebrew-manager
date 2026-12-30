@@ -78,10 +78,21 @@ export function linkedItem(item, source) {
 
 const ID = /^[a-zA-Z0-9]{16}$/;
 
+const UNREADABLE = "Foundry can't read the one it has, so that was left alone. Open it in Foundry or delete it there, then try again";
+
+const KEPT = ' (the earlier one was kept)';
+
+/** Whether it's the same document, whenever it was written; `a` undefined: none. */
+const isSame = (a, b) => {
+  const text = (d) => JSON.stringify({ ...d, _stats: undefined });
+  return !!a && text(a) === text(b);
+};
+
 /**
  * Sort an export into what replaces a document already in the pack and what's new.
  * A document with no usable id is refused: ids are what make a second export
- * overwrite the first instead of adding copies.
+ * overwrite the first instead of adding copies. `refused` has the document's
+ * id, but not one it shares: that would name the other, which goes.
  * @param {Set<string>} existing ids already in the pack
  * @param {{ _id?: string, name?: string, type?: string }[]} documents
  * @param {string[]} [types] subtypes the pack's document class allows
@@ -102,6 +113,7 @@ export function planWrite(existing, documents, types) {
       });
     } else if (types && doc.type && !types.includes(doc.type)) {
       refused.push({
+        id: doc._id,
         name,
         error: `is a "${doc.type}", which this world's system doesn't have`,
       });
@@ -114,25 +126,68 @@ export function planWrite(existing, documents, types) {
 }
 
 /**
+ * A compendium's documents by id: what each holds, and which ids are on its
+ * list though Foundry can't read them, as can happen after an upgrade of the
+ * system. Foundry gives one that no longer validates all the same, marked
+ * `invalid`; it wouldn't take that back. One that throws while it's built takes
+ * the others with it, so then they're read one at a time.
+ * @param {string[]} ids
+ * @param {object} pack the compendium
+ * @param {{ has: (id: string) => boolean }} pack.index its live list
+ * @param {(ids: string[]) => Promise<{ id: string, invalid?: boolean, toObject: () => any }[]>} pack.load
+ * @returns {Promise<{ stored: Map<string, any>, unreadable: string[] }>}
+ */
+export async function readDocuments(ids, { index, load }) {
+  const stored = new Map();
+  const take = (docs) => {
+    for (const d of docs) if (!d.invalid) stored.set(d.id, d.toObject());
+  };
+  if (ids.length) {
+    try {
+      take(await load(ids));
+    } catch {
+      // Asking for none only fails when it's the world's trouble, not a document's.
+      await load([]);
+      for (const id of ids) take(await load([id]).catch(() => []));
+    }
+  }
+  return { stored, unreadable: ids.filter((id) => !stored.has(id) && index.has(id)) };
+}
+
+/**
  * Write a plan's documents. A replacement can only be made once the old
  * document is deleted, so the old ones are read first and put back where the
- * new one isn't accepted. Foundry skips an invalid document without an error,
- * so what was made is compared with what was asked for.
+ * new one isn't accepted. One whose old document can't be read isn't replaced,
+ * as nothing could be put back. Foundry skips an invalid document without an
+ * error, so what was made is compared with what was asked for.
+ * `failed` names each by id; `lost`: the old one was deleted, and couldn't be
+ * put back. A delete that fails may have taken some all the same, so what's
+ * there is looked at again; when that can't be done, neither is claimed.
  * @param {{ replace: any[], create: any[] }} plan from `planWrite`
  * @param {object} pack the compendium
- * @param {(ids: string[]) => Promise<any[]>} pack.load the documents' data
+ * @param {(ids: string[]) => Promise<any[]>} pack.load the data of those it can read
  * @param {(ids: string[]) => Promise<unknown>} pack.remove
  * @param {(docs: any[]) => Promise<string[]>} pack.create the ids it made
  * @param {(doc: any) => string | undefined} [pack.problem] why Foundry won't take a document
+ * @returns {Promise<{ written: number, replaced: number, failed: { id: string, name: string, error: string, lost?: true }[] }>}
  */
 export async function writeDocuments(plan, { load, remove, create, problem }) {
   const ids = plan.replace.map((d) => d._id);
   const before = new Map();
   if (ids.length) {
     for (const old of await load(ids)) before.set(old._id, old);
-    await remove(ids);
   }
-  const all = [...plan.replace, ...plan.create];
+  let undeleted = '';
+  const still = new Set();
+  if (before.size)
+    try {
+      await remove([...before.keys()]);
+    } catch (err) {
+      undeleted = err?.message ?? String(err);
+      // Unread, they're all tried: Foundry won't make one whose id is there.
+      for (const old of await load([...before.keys()]).catch(() => [])) still.add(old._id);
+    }
+  const all = [...plan.replace.filter((d) => before.has(d._id) && !still.has(d._id)), ...plan.create];
   const made = new Set();
   const errors = new Map();
   const write = async (docs) => {
@@ -147,19 +202,29 @@ export async function writeDocuments(plan, { load, remove, create, problem }) {
         errors.set(doc._id, err?.message ?? String(err)),
       );
   }
-  const failed = [];
+  const failed = plan.replace
+    .filter((d) => !before.has(d._id))
+    .map((d) => ({ id: d._id, name: String(d.name ?? '?'), error: UNREADABLE }));
+  for (const doc of plan.replace)
+    if (still.has(doc._id)) failed.push({ id: doc._id, name: String(doc.name ?? '?'), error: undeleted + KEPT });
   for (const doc of all) {
     if (made.has(doc._id)) continue;
     let error =
       errors.get(doc._id) ?? problem?.(doc) ?? "Foundry didn't accept it";
     const old = before.get(doc._id);
+    let lost = false;
     if (old) {
       const back = await create([old]).catch(() => []);
-      error += back.length
-        ? ' (the earlier one was kept)'
-        : " (the earlier one couldn't be put back)";
+      // A module can stop the delete: then the old one is there, and can't be made again.
+      const there = back.length ? old : await load([doc._id]).then(([d]) => d, () => null);
+      lost = there !== null && !isSame(there, old);
+      error += lost
+        ? " (the earlier one couldn't be put back)"
+        : there
+          ? KEPT
+          : " (it isn't known whether the earlier one is still there)";
     }
-    failed.push({ name: String(doc.name ?? '?'), error });
+    failed.push({ id: doc._id, name: String(doc.name ?? '?'), error, ...(lost && { lost }) });
   }
   return {
     written: made.size,

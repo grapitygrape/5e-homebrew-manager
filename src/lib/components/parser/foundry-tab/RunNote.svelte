@@ -1,7 +1,6 @@
 <!--
   RunNote - what a Foundry card says of the page's work: its own entry's run,
-  with Stop, that the page is busy with something else, and what stopped this
-  entry's last run.
+  with Stop, what else is going on, and what stopped this entry's last run.
 -->
 <script lang="ts">
   import type { FoundryTab } from '#lib/state/foundry-tab.svelte.ts';
@@ -35,10 +34,14 @@
       Stop
     </Button>
   </div>
-{:else if tab.runState === 'other'}
-  <StatusText as="p">Send to Foundry is working on this book.</StatusText>
+{:else if tab.otherWork}
+  <StatusText as="p" role="status">
+    {tab.otherWork}. You can start this when it's done.
+  </StatusText>
 {/if}
-{#if problem}<StatusText as="p" variant="error">{problem}</StatusText>{/if}
+{#if problem}
+  <StatusText as="p" variant="error" role="alert">{problem}</StatusText>
+{/if}
 
 <style>
   /* ── Run Note - Own Run ───────────────────────────────────────────────── */

@@ -44,6 +44,7 @@ import {
 } from '#lib/foundry-compare.ts';
 import {
   foldersInUse,
+  isRefused,
   type ExportIo,
   type ExportRequest,
   type MergedPack,
@@ -185,6 +186,7 @@ export function mergeInto(
     const giveWay = givesWay();
     const keys = [...owned.keys()].filter((key) => split(key)[0] === type);
     const ids = keys.map((key) => split(key)[1]);
+    const nameOf = (id: string) => now.docs[docKey(type, id)].name;
     const read =
       now.there.has(type) || made[type]
         ? await readPack(
@@ -193,6 +195,7 @@ export function mergeInto(
             pack,
             ids,
             documents.map((d) => d.data),
+            nameOf,
           )
         : {
             has: new Map<string, Obj>(),
@@ -240,6 +243,7 @@ export function mergeInto(
       sent: {},
       stored: (id, has) => stored.get(id)!(id, has),
       went: Object.fromEntries(keys.map((key, i) => [ids[i], now.went[key]])),
+      since: Object.fromEntries(keys.map((key, i) => [ids[i], now.since[key]])),
       absent: [],
       declined: [],
       left: [],
@@ -249,7 +253,8 @@ export function mergeInto(
       folders: [],
       now: has,
       still: async (asked) => {
-        const there = (await readPack(io, clientId, pack, asked, [])).has;
+        const there = (await readPack(io, clientId, pack, asked, [], nameOf))
+          .has;
         const edited = asked.filter(
           (id) => stampOf(there.get(id)) !== stampOf(read.has.get(id)),
         );
@@ -281,7 +286,7 @@ export function mergeInto(
         for (const id of removed) has.set(id, null);
         if (canReadBack && written.length)
           try {
-            const got = await readPack(io, clientId, pack, written, []);
+            const got = await readPack(io, clientId, pack, written, [], nameOf);
             for (const id of written) has.set(id, got.has.get(id) ?? null);
           } catch {
             // One that hung once would hold up every batch after it.
@@ -307,9 +312,10 @@ export function mergeInto(
             .filter((id) =>
               has.has(id)
                 ? has.get(id)
-                : !refused.includes(
-                    String(out.write.find((d) => d._id === id)?.name),
-                  ),
+                : !isRefused(refused, {
+                    id,
+                    name: String(out.write.find((d) => d._id === id)?.name),
+                  }),
             )
             .map((id) => docKey(type, id)),
         );
@@ -318,6 +324,7 @@ export function mergeInto(
     /** Left as it is, and asked again. */
     const skip = (id: string, error = MEANWHILE): void => {
       out.skipped.push({
+        id,
         name: now.docs[docKey(type, id)].name,
         error,
       });

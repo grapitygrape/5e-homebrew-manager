@@ -63,7 +63,7 @@
  * The brew file is only read, except by `apply-to-file`. Everything else is
  * written under --data.
  */
-import { existsSync, readFileSync, readdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { setFs } from '#lib/fs/index.ts';
 import { nodeFsAdapter } from '#lib/server/node-fs.ts';
@@ -77,7 +77,8 @@ import {
   fixedParts,
   estimateTokens,
   familyOf,
-  gateAll,
+  gatedRecord,
+  gateForPlan,
   onlyRecords,
   recordKeyId,
   lastAnswers,
@@ -108,6 +109,7 @@ import {
   stripMarkers,
   TEMPLATE_VERSION,
   withAccepted,
+  withParts,
   type CallCheck,
   type CheckedRecord,
   type IntakeContext,
@@ -223,9 +225,11 @@ function context(brew: Obj): IntakeContext {
       { siteFiles: files, folders: false },
     ) as unknown as ReturnType<Parameters<typeof prepareIntake>[1]['exporter']>;
   // With the tables its text shows by name in the text, as lib/intake-run.ts.
-  const lib = resolveFile(showTables(brew, { siteFiles: files }), { siteFiles: files });
+  const shown = showTables(brew, { siteFiles: files });
+  const lib = resolveFile(shown, { siteFiles: files });
   return prepareIntake(brew, {
     resolved: (prop) => lib.records(prop) as Obj[],
+    shown,
     exporter,
     refs: intakeReference(opt('dnd5e')),
     ...(compendium ? { compendium } : {}),
@@ -268,7 +272,7 @@ async function plan() {
   const t0 = performance.now();
   const brew = loadBrew();
   const ctx = context(brew);
-  const loaded = (await loadIntakeState(brewFile)).state;
+  const loaded = withParts(ctx, (await loadIntakeState(brewFile)).state);
   // The call size: --call-tokens (kept as this book's), the book's, the app's, the default.
   const given = Number(opt('call-tokens') ?? 0);
   const state: IntakeState = given > 0 ? { ...loaded, callTokens: Math.round(given) } : loaded;
@@ -287,11 +291,7 @@ async function plan() {
         ),
       )
     : undefined;
-  const all = only || !flag('gaps-only') ? new Set(ctx.families.map((f) => f.id)) : undefined;
-  const redo = new Set(Object.entries(state.records).filter(([, r]) => r.redo).map(([id]) => id));
-  // A failed answer is asked again, a species' or background's own record too.
-  const retry = new Set(Object.entries(state.records).filter(([, r]) => r.status === 'invalid' && r.problems).map(([id]) => id));
-  let gated = gateAll(ctx, { redo, retry, ...(all ? { all } : {}) });
+  let gated = gateForPlan(ctx, state, !only && flag('gaps-only'));
   if (only) {
     const kept = onlyRecords(gated, only);
     gated = kept.gated;
@@ -323,7 +323,8 @@ async function plan() {
     next = markSent(
       next,
       { id: call.id, sentAt: now(), transport: 'agent' },
-      call.records.map((r) => ({ key: r.key, hash: r.hash })),
+      // With the creature parts that take a copy of a shared answer, or the next plan asks for them again.
+      [...call.records, ...call.records.flatMap((r) => r.twins ?? [])].map((r) => gatedRecord(ctx, r)),
     );
   }
   // Unanswered calls of an earlier split: out of the state, their files set aside.
@@ -446,13 +447,17 @@ async function secondCheck() {
   const batches = JSON.parse(readFileSync(batchList(), 'utf8')) as { id: string; name: string }[][];
   let { state } = await loadIntakeState(brewFile);
   let again = 0;
+  // An answer counts once: read again after a correction, it would judge the old document.
+  const done: string[] = [];
+  const readAlready = (file: string) => file.replace(/\.reply\.txt$/, '.read.txt');
   for (const [i, batch] of batches.entries()) {
     const file = path.join(secondDir(), `${i + 1}.reply.txt`);
     if (!existsSync(file)) {
-      console.log(`${i + 1}: no answer yet`);
+      if (!existsSync(readAlready(file))) console.log(`${i + 1}: no answer yet`);
       continue;
     }
     const reads = readSecondReply(batch, readFileSync(file, 'utf8'), now());
+    done.push(file);
     const before = state;
     state = markSecondRead(state, reads, secondReadNote);
     for (const { id, name } of batch) {
@@ -463,6 +468,7 @@ async function secondCheck() {
     }
   }
   await saveIntakeState(brewFile, state);
+  for (const file of done) renameSync(file, readAlready(file));
   if (again) console.log(`${again} to ask again: run plan, answer, check, then second.`);
 }
 

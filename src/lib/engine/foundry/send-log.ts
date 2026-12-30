@@ -10,6 +10,7 @@
  */
 import { isObj, type Obj } from '../../util.ts';
 import type { SendRow } from './send-rows.ts';
+import { wentAt } from './sent-copies.ts';
 
 const VERSION = 1;
 
@@ -24,6 +25,12 @@ export interface SentLine {
   docs: string[];
   /** The ids of entries it links to that weren't in the world: those links are dead until it goes again. */
   unlinked?: string[];
+  /**
+   * Something prepared for it may be in Foundry, for any of its parts: noted
+   * before a send or update writes it, as that can stop halfway. False: it went
+   * as text. Lines from before this was noted have neither.
+   */
+  prepared?: boolean;
 }
 
 export interface WorldLog {
@@ -45,6 +52,15 @@ export interface SendLog {
   ticked: string[];
   /** By `worldKey` (state/world-pick.svelte.ts). */
   worlds: Record<string, WorldLog>;
+}
+
+/** A world as its records are kept: the log here, and the copies and undo files beside it. */
+export interface WorldRef {
+  /** `worldKey` (state/world-pick.svelte.ts). */
+  key: string;
+  name: string;
+  /** Its key by address, before its bridge said its own id: what's under that is merged into `key` (world-merge.ts). */
+  was?: string;
 }
 
 /** What a send adds to the log. */
@@ -76,19 +92,15 @@ const stringsBy = (v: unknown): Record<string, string> =>
 function readWorld(v: Obj): WorldLog {
   const rows: Record<string, SentLine> = {};
   for (const [id, r] of Object.entries(isObj(v.rows) ? v.rows : {}))
-    if (isObj(r) && typeof r.at === 'string' && typeof r.hash === 'string') rows[id] = { at: r.at, ...(typeof r.written === 'string' && { written: r.written }), hash: r.hash, docs: strings(r.docs), ...(strings(r.unlinked).length && { unlinked: strings(r.unlinked) }) };
+    if (isObj(r) && typeof r.at === 'string' && typeof r.hash === 'string') rows[id] = { at: r.at, ...(typeof r.written === 'string' && { written: r.written }), hash: r.hash, docs: strings(r.docs), ...(strings(r.unlinked).length && { unlinked: strings(r.unlinked) }), ...(typeof r.prepared === 'boolean' && { prepared: r.prepared }) };
   return { name: String(v.name ?? ''), at: String(v.at ?? ''), packs: stringsBy(v.packs), rows };
 }
 
-/** The log from its file; empty when the file can't be read, as it only holds what a new send notes again. */
+/** The log from its file. Throws when it's damaged or of another version: taken for empty, the next save would lose every world's. */
 export function parseSendLog(text: string): SendLog {
-  let raw: unknown;
-  try {
-    raw = JSON.parse(text);
-  } catch {
-    return emptySendLog();
-  }
-  if (!isObj(raw) || raw.version !== VERSION) return emptySendLog();
+  const raw: unknown = JSON.parse(text);
+  if (!isObj(raw) || raw.version !== VERSION)
+    throw new Error(`version ${isObj(raw) ? String(raw.version) : '?'} isn't one this app reads (${VERSION})`);
   const worlds = Object.entries(isObj(raw.worlds) ? raw.worlds : {}).flatMap(([key, w]) => (isObj(w) ? [[key, readWorld(w)] as const] : []));
   return { version: VERSION, all: raw.all === true, ticked: strings(raw.ticked), worlds: Object.fromEntries(worlds) };
 }
@@ -135,32 +147,33 @@ export interface InWorld {
     | 'links'
     /** Sent, but some of it isn't in the world any more. */
     | 'removed'
-    /** There, but sent before the log was kept. */
+    /** There, or some of it, but not in the log: sent before that was kept, or by a send Foundry took only part of. */
     | 'unknown-version';
   at?: string;
   /** With `removed`: nobody removed it. An update or a send took it out without meaning to. */
   lost?: true;
 }
 
+/** Where an entry stands in a world. `version`: its `versionHash` now. `present`: null while the world isn't open. `lost`: uuids of what went missing there by accident. */
+export function inWorld(row: SendRow, version: string, line: SentLine | undefined, present: Present | null, lost: ReadonlySet<string> = new Set()): InWorld {
+  if (!line) return { is: row.docs.some((key) => present?.ids.has(key.slice(key.indexOf('|') + 1))) ? 'unknown-version' : 'not-sent' };
+  const at = wentAt(line);
+  const missing = present ? line.docs.filter((d) => !present.uuids.has(d)) : [];
+  if (missing.length) return { is: 'removed', at, ...(missing.every((d) => lost.has(d)) && { lost: true }) };
+  if (line.hash !== version) return { is: 'changed', at };
+  return { is: present && line.unlinked?.some((id) => present.ids.has(id)) ? 'links' : 'sent', at };
+}
+
 /**
- * Whether nothing of what a line says went is in the world any more. With only
- * some of it missing the entry is still there, and may hold a GM's edits:
- * `inWorld` says `removed` for both. One an update lost isn't the creator's
- * removal, which the caller has to look at (entry-undo.ts).
+ * Nothing that went with that send is in the world any more, what went along
+ * included. With only some of it missing the entry is still there, and may hold a
+ * GM's edits: `inWorld` says `removed` for both. One an update lost isn't the
+ * creator's removal, which the caller has to look at (entry-undo.ts).
  */
 export const isGone = (line: SentLine, present: Present): boolean => !line.docs.some((d) => present.uuids.has(d));
 
-/** Where an entry stands in a world. `version`: its `versionHash` now. `present`: null while the world isn't open. `lost`: uuids of what went missing there by accident. */
-export function inWorld(row: SendRow, version: string, line: SentLine | undefined, present: Present | null, lost: ReadonlySet<string> = new Set()): InWorld {
-  if (!line) {
-    const main = row.docs[0]?.split('|')[1];
-    return { is: main && present?.ids.has(main) ? 'unknown-version' : 'not-sent' };
-  }
-  const missing = present ? line.docs.filter((d) => !present.uuids.has(d)) : [];
-  if (missing.length) return { is: 'removed', at: line.at, ...(missing.every((d) => lost.has(d)) && { lost: true }) };
-  if (line.hash !== version) return { is: 'changed', at: line.at };
-  return { is: present && line.unlinked?.some((id) => present.ids.has(id)) ? 'links' : 'sent', at: line.at };
-}
+/** Some of it went to a module's compendium, not one of the world's own. */
+export const inModule = (line: SentLine): boolean => line.docs.some((d) => !d.startsWith('Compendium.world.'));
 
 /** "Dec 20", with the year when it isn't this one; '' for no date. */
 export function shortDay(at: string | undefined): string {

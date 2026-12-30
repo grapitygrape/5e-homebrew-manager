@@ -122,9 +122,10 @@ async function loadOnSite(
   tabs.at(-1)!.fnPopulate!();
   tabs.at(-1)!.fnChange?.();
   expect(pgContent.children).toHaveLength(1);
-  await new Promise((resolve) => setTimeout(resolve, 20));
-  const host = pgContent.children[0]?.children[0]?.children[0];
-  return { tabs, host, html: host?.shadowRoot?.innerHTML ?? '' };
+  const host = pgContent.children[0].children[0].children[0];
+  // Drawn some time after the tab opens, later on a busy machine.
+  await vi.waitFor(() => expect(host.shadowRoot?.innerHTML).toBeTruthy(), 4000);
+  return { tabs, host, html: host.shadowRoot!.innerHTML };
 }
 
 it('a loaded entry gets a last tab that draws its card', async () => {

@@ -1,6 +1,7 @@
 /**
- * engine/foundry/saved-edits.ts over made-up documents: what is saved of a
- * difference, how it goes on a later build, and when it doesn't. The fields a
+ * engine/foundry/saved-edits.ts, make-edit.ts and apply-edits.ts over made-up
+ * documents: what is saved of a difference, how it goes on a later build, and
+ * when it doesn't. Two worlds are in state/foundry-update.test.ts. The fields a
  * form renames are those of documents read back from a dnd5e 6 world.
  */
 import { describe, expect, it } from 'vitest';
@@ -10,12 +11,17 @@ import {
   type Added,
   type Difference,
 } from '../foundry/doc-merge.ts';
+import { applyEdits, partsHere } from '../foundry/apply-edits.ts';
+import { editOf, type Compared } from '../foundry/make-edit.ts';
 import {
-  applyEdits,
+  asideNote,
   changedEdits,
-  editOf,
   editsText,
+  isChange,
+  isKept,
   parseEdits,
+  savedOf,
+  whyAside,
   type SavedEdit,
 } from '../foundry/saved-edits.ts';
 import { versionHash, type SendRow } from '../foundry/send-rows.ts';
@@ -107,6 +113,8 @@ const activity = (doc: Obj, name: string) =>
 const rangeOf = (doc: Obj, name: string) =>
   (activity(doc, name).range as Obj).value;
 
+const WORLD = { key: 'greyhollow', since: 'first' };
+
 /** `built` sent and stored, then `edit` made in Foundry; what a build of `file` lists against that. */
 function listed(
   built: Obj,
@@ -116,26 +124,32 @@ function listed(
 ) {
   const foundry = structuredClone(stored);
   edit(foundry);
-  const got = compareDoc(KEY, String(built.name), {
+  const versions = {
     sent: form(built),
     stored,
     file: form(file),
     foundry,
-  });
+  };
+  const got = compareDoc(KEY, String(built.name), versions);
+  const all: (Difference | Added)[] = [...got.differences, ...got.added];
+  const v: Compared = {
+    world: WORLD,
+    built: file,
+    versions,
+    aligned: got.file!,
+  };
   return {
-    ...got,
     foundry,
-    all: [...got.differences, ...got.added] as (Difference | Added)[],
+    all,
+    /** Each of them saved. */
+    edits: () => all.map((d) => editOf(d, v)),
   };
 }
 /** The one difference an edit makes, saved. */
 function saving(built: Obj, edit: (doc: Obj) => void, stored?: Obj) {
-  const { all, foundry, file } = listed(built, edit, built, stored);
-  expect(all).toHaveLength(1);
-  return {
-    got: editOf(all[0], built, foundry, { form: form(built), aligned: file! }),
-    foundry,
-  };
+  const { foundry, edits } = listed(built, edit, built, stored);
+  expect(edits()).toHaveLength(1);
+  return { got: edits()[0], foundry };
 }
 function saved(
   built: Obj,
@@ -164,7 +178,8 @@ const leftOver = (
     stored: form(built),
     file: form(dataOf(got.packs)),
     foundry,
-    saved: got.saved[KEY],
+    plain: form(file),
+    ...partsHere(got.on, WORLD),
   });
   return {
     aside: got.aside,
@@ -212,6 +227,22 @@ describe('a value edited in Foundry', () => {
     expect(applyEdits(pack(next), [edit]).aside).toEqual([edit]);
   });
 
+  it('of an activity without a name is set aside when that holds something else, unless it is the only one of its type', () => {
+    const bare = (at: string, feet: string, dice: number): Obj => {
+      const { name: _, ...rest } = burn(at, feet);
+      return { ...rest, damage: { parts: [{ number: dice }] } };
+    };
+    const set = (d: Obj) => void ((activities(d)[0].range as Obj).value = '60');
+    const two = (dice: number) =>
+      lamp([bare('a1', '10', dice), bare('a2', '20', 1)]);
+    const { edit } = saved(two(1), set);
+    expect(applyEdits(pack(two(1)), [edit]).aside).toEqual([]);
+    expect(applyEdits(pack(two(2)), [edit]).aside).toEqual([edit]);
+    const lone = saved(lamp([bare('a1', '10', 1)]), set).edit;
+    const next = lamp([bare('a1', '10', 2)]);
+    expect(applyEdits(pack(next), [lone]).aside).toEqual([]);
+  });
+
   it('is set aside when its document is gone from the build', () => {
     const { edit } = saved(lamp(), reach('60'));
     expect(
@@ -222,14 +253,11 @@ describe('a value edited in Foundry', () => {
   it("isn't taken from a build whose ids aren't Foundry's by position", () => {
     // Sent as a1 and a2; the file has a new activity before them now.
     const file = lamp([snuff('a1'), burn('a2')]);
-    const { all, foundry, file: aligned } = listed(lamp(), reach('60'), file);
-    const got = editOf(all[0], file, foundry, {
-      form: form(file),
-      aligned: aligned!,
-    }) as SavedEdit;
-    expect(got.part).toMatchObject([
-      { id: id('a1'), built: id('a2'), name: 'Burn' },
-    ]);
+    const [got] = listed(lamp(), reach('60'), file).edits() as SavedEdit[];
+    expect(got.part).toMatchObject([{ id: id('a2'), name: 'Burn' }]);
+    expect(got.worlds).toEqual({
+      greyhollow: { since: 'first', ids: [id('a1')] },
+    });
     expect(rangeOf(dataOf(applyEdits(pack(file), [got]).packs), 'Burn')).toBe(
       '60',
     );
@@ -348,23 +376,19 @@ describe('a part', () => {
     flags: { theirs: { a: 1 } },
   };
 
-  it('added in Foundry keeps its id, and is no difference any more', () => {
+  it('added in Foundry gets an id no build makes, and is no difference any more', () => {
     const { edit, foundry } = saved(lamp(), putIn(blast));
-    const { packs, saved: put } = applyEdits(pack(lamp()), [edit]);
+    const now = activity(
+      dataOf(applyEdits(pack(lamp()), [edit]).packs),
+      'Blast',
+    );
     const { _stats: _, flags: __, ...own } = blast;
-    expect(activity(dataOf(packs), 'Blast')).toEqual({ ...own, flags: {} });
-    expect(put).toEqual({
-      [KEY]: [
-        {
-          part: [{ kind: 'activities', id: id('gmBlast') }],
-          id: id('gmBlast'),
-        },
-      ],
-    });
+    expect(isKept(String(now._id))).toBe(true);
+    expect(now).toEqual({ ...own, _id: now._id, flags: {} });
     expect(leftOver(lamp(), [edit], foundry)).toEqual(NOTHING);
   });
 
-  it('still does when the build has another activity by that name and type, or one with the id', () => {
+  it('goes beside another activity by that name and type, and beside one with its id in Foundry', () => {
     const twin = { ...burn('gmTwin', '90') };
     const { edit, foundry } = saved(lamp(), putIn(twin));
     expect(leftOver(lamp(), [edit], foundry)).toEqual(NOTHING);
@@ -383,7 +407,7 @@ describe('a part', () => {
     ).toEqual(['Burn', 'Burn', 'Relight', 'Snuff']);
     expect(
       ((dataOf(packs).system as Obj).activities as Obj)[id('gmTwin')],
-    ).toMatchObject({ name: 'Burn' });
+    ).toMatchObject({ name: 'Relight' });
   });
 
   it('is set aside when the file has one like it by then', () => {
@@ -402,17 +426,11 @@ describe('a part', () => {
       putIn({ ...blast, effects: [{ _id: glare._id }] })(d);
       (d.effects as Obj[]).push(glare);
     };
-    const { all, foundry, file } = listed(lamp(), both);
-    const edits = all.map(
-      (d) =>
-        editOf(d, lamp(), foundry, {
-          form: form(lamp()),
-          aligned: file!,
-        }) as SavedEdit,
-    );
+    const got = listed(lamp(), both);
+    const edits = got.edits() as SavedEdit[];
     const named = edits.find((e) => e.part[0].kind === 'activities')!;
     expect(applyEdits(pack(lamp()), [named]).aside).toEqual([named]);
-    expect(leftOver(lamp(), edits, foundry)).toEqual(NOTHING);
+    expect(leftOver(lamp(), edits, got.foundry)).toEqual(NOTHING);
   });
 
   it('removed in Foundry goes, unless the file changed it since', () => {
@@ -489,16 +507,19 @@ describe('a part', () => {
     const compare = (edit: (item: Obj) => void) => {
       const foundry = linked();
       edit((foundry.items as Obj[])[0]);
-      const { differences, added, file } = compareDoc(KEY, 'Guard', {
+      const versions = {
         sent: linked(),
         stored: linked(),
         file: linked(),
         foundry,
-      });
+      };
+      const { differences, added, file } = compareDoc(KEY, 'Guard', versions);
       const all = [...differences, ...added];
       expect(all).toHaveLength(1);
-      return editOf(all[0], guard(), foundry, {
-        form: linked(),
+      return editOf(all[0], {
+        world: WORLD,
+        built: guard(),
+        versions,
         aligned: file!,
       });
     };
@@ -533,13 +554,12 @@ describe("what can't be saved", () => {
     ).toEqual({
       no: "Description text can't be saved in the app.",
     });
-    const gone = (v: { file: Obj | null; foundry: Obj | null }) =>
-      editOf(
-        compareDoc(KEY, 'Lamp', { sent: lamp(), stored: lamp(), ...v })
-          .differences[0],
-        lamp(),
-        lamp(),
-      );
+    const gone = (one: { file: Obj | null; foundry: Obj | null }) => {
+      const versions = { sent: lamp(), stored: lamp(), ...one };
+      const { differences } = compareDoc(KEY, 'Lamp', versions);
+      const v = { world: WORLD, built: lamp(), versions, aligned: lamp() };
+      return editOf(differences[0], v);
+    };
     expect(gone({ file: lamp(), foundry: null })).toEqual({
       no: "A removed document can't be saved in the app.",
     });
@@ -574,6 +594,18 @@ describe("what can't be saved", () => {
       'a picture in the folder of the world',
       (d: Obj) => void (d.img = 'worlds/greyhollow/lamp.webp'),
     ],
+    ...[
+      `@Actor[${id('Bob')}]{Bob}`,
+      `@JournalEntry[Rumours]`,
+      `@Compendium[world.things.${id('Thing')}]{it}`,
+      '<img src="/worlds/greyhollow/lamp.webp">',
+      '/worlds/greyhollow/lamp.webp',
+      'worlds/grey%20hollow/lamp.webp',
+      'worlds/grey hollow/lamp.webp',
+    ].map((text): [string, (d: Obj) => void] => [
+      text,
+      (d) => void (d.img = text),
+    ]),
   ])('is a value that names something of a world: %s', (_, edit) => {
     expect(saving(lamp(), edit).got).toEqual({
       no: 'It points at something only this world has.',
@@ -581,55 +613,26 @@ describe("what can't be saved", () => {
   });
 
   it.each([
-    ['a module', `Compendium.lamp-pack.world.Item.${id('Thing')}`],
-    ['the game system', `Compendium.dnd5e.items24.Item.${id('Thing')}`],
-  ])('is not one that names something of %s', (_, uuid) => {
-    expect(
-      saving(lamp(), (d) => void (d.name = `Lamp @UUID[${uuid}]{x}`)).got,
-    ).toHaveProperty('changes');
-  });
-});
-
-describe('without the versions that were compared', () => {
-  it("finds the part by its name or id, and doesn't take one by its type", () => {
-    const foundry = form(lamp([burn('a7', '60'), snuff('a2')]));
-    const d = {
-      id: 'd',
-      doc: KEY,
-      part: [{ kind: 'activities', id: id('a7') }],
-      heading: 'Lamp',
-      what: 'Range',
-      under: 'foundry',
-      pick: 'foundry',
-      paths: ['range.value'],
-      foundry: 'Range 60 ft',
-      file: 'Range 30 ft',
-      prose: false,
-    } as Difference;
-    expect(editOf(d, lamp(), foundry)).toMatchObject({
-      part: [{ id: id('a7'), built: id('a1') }],
-      value: 'Range 60 ft',
-    });
-    const renamed = lamp([{ ...burn('a1'), name: 'Scorch' }, snuff('a2')]);
-    expect(editOf(d, renamed, foundry)).toEqual({
-      no: "It can't be told which part of this file it is.",
-    });
+    `@UUID[Compendium.lamp-pack.world.Item.${id('Thing')}]{x}`,
+    `@UUID[Compendium.dnd5e.items24.Item.${id('Thing')}]{x}`,
+    `@Compendium[dnd5e.items24.${id('Thing')}]{x}`,
+    'modules/lamp-pack/worlds/far/lamp.webp',
+    'https://example.com/worlds/far/lamp.webp',
+    'Of other worlds/planes and what is there / was there',
+  ])('is not one that anyone has: %s', (text) => {
+    expect(saving(lamp(), (d) => void (d.name = text)).got).toHaveProperty(
+      'changes',
+    );
   });
 });
 
 it('a renamed activity is still the one it was, beside another of its type', () => {
   const both = [burn('a1'), { ...burn('a2'), name: 'Scorch' }];
-  const { all, foundry, file } = listed(lamp(both), (d) => {
+  const { foundry, edits: all } = listed(lamp(both), (d) => {
     activity(d, 'Burn').name = 'Sear';
     activity(d, 'Scorch').name = 'Singe';
   });
-  const edits = all.map(
-    (d) =>
-      editOf(d, lamp(both), foundry, {
-        form: form(lamp(both)),
-        aligned: file!,
-      }) as SavedEdit,
-  );
+  const edits = all() as SavedEdit[];
   expect(edits).toHaveLength(2);
   expect(leftOver(lamp(both), edits, foundry)).toEqual(NOTHING);
 });
@@ -648,7 +651,8 @@ it("in a world where the part's id is another's, it goes by its name", () => {
     stored: there,
     file: form(dataOf(got.packs)),
     foundry: there,
-    saved: got.saved[KEY],
+    plain: form(lamp([burn('a1'), scorch('a2', '45')])),
+    ...partsHere(got.on, { key: 'another', since: 'first' }),
   });
   expect(
     differences.map((d) => [d.heading, d.what, d.file, d.under]).sort(),
@@ -672,6 +676,19 @@ describe('the list of them', () => {
     expect(changedEdits([sixty, rare], { remove: [sixty.id] })).toEqual([rare]);
   });
 
+  it('two of different activities with the same id in two builds are beside each other', () => {
+    const flash = { ...burn('a1'), name: 'Flash' };
+    const next = lamp([flash, burn('a2')]);
+    const set = (name: string) => (d: Obj) =>
+      void ((activity(d, name).range as Obj).value = '90');
+    const [other, same] = ['Flash', 'Burn'].map(
+      (name) => saved(next, set(name)).edit,
+    );
+    const first = range('60');
+    expect(changedEdits([first], { add: [other] })).toEqual([first, other]);
+    expect(changedEdits([first], { add: [same] })).toEqual([same]);
+  });
+
   it("one that is the file's own value again only takes the earlier one away", () => {
     const back = range('60');
     back.changes[0].now = back.changes[0].was;
@@ -681,21 +698,15 @@ describe('the list of them', () => {
   it('one that only names an effect says something', () => {
     const glare = { _id: id('gmGlare'), name: 'Glare', type: 'base' };
     const built = lamp([{ ...burn('a1'), effects: [] }]);
-    const { all, foundry, file } = listed(built, (d) => {
+    const got = listed(built, (d) => {
       (d.effects as Obj[]).push(glare);
       activity(d, 'Burn').effects = [{ _id: glare._id }];
     });
-    const edits = all.map(
-      (d) =>
-        editOf(d, built, foundry, {
-          form: form(built),
-          aligned: file!,
-        }) as SavedEdit,
-    );
+    const edits = got.edits() as SavedEdit[];
     expect(changedEdits([], { add: edits })).toHaveLength(2);
-    expect(leftOver(built, changedEdits([], { add: edits }), foundry)).toEqual(
-      NOTHING,
-    );
+    expect(
+      leftOver(built, changedEdits([], { add: edits }), got.foundry),
+    ).toEqual(NOTHING);
   });
 
   it('one of more values keeps those a later edit says nothing of', () => {
@@ -714,6 +725,76 @@ describe('the list of them', () => {
     ]);
   });
 
+  it('says what adding some came to by what is there after', () => {
+    const wide = saved(
+      lamp(),
+      (d) =>
+        void Object.assign(activity(d, 'Burn').range as Obj, {
+          value: '60',
+          units: 'mi',
+        }),
+    ).edit;
+    const came = (before: SavedEdit[], add: SavedEdit[]) =>
+      savedOf(add, before, changedEdits(before, { add }));
+    const ninety = { ...range('90'), at: 'later' };
+    // What it cuts down of the earlier one is in it now.
+    expect(came([wide], [ninety])).toEqual({ saved: [ninety.id], taken: 0 });
+    const back = structuredClone(ninety);
+    back.changes[0].now = back.changes[0].was;
+    expect(came([range('60')], [back])).toEqual({ saved: [], taken: 1 });
+    // The same id as the one it took out.
+    expect(back.id).toBe(range('60').id);
+    expect(came([wide], [back])).toEqual({ saved: [], taken: 1 });
+  });
+
+  it('one set aside has the same reason alone and in the note of several', () => {
+    const glare = { _id: id('gmGlare'), name: 'Glare', type: 'base' };
+    const [effect, button] = listed(
+      lamp([{ ...burn('a1'), effects: [] }]),
+      (d) => {
+        (d.effects as Obj[]).push(glare);
+        activity(d, 'Burn').effects = [{ _id: glare._id }];
+      },
+    )
+      .edits()
+      .toSorted(
+        (a, b) =>
+          Number(!!(a as SavedEdit).needs) - Number(!!(b as SavedEdit).needs),
+      ) as SavedEdit[];
+    const sixty = { ...range('60'), heading: 'Lamp › Sixty' };
+    const other = {
+      ...button,
+      heading: 'Lamp › Other',
+      needs: ['keptOther0000000'],
+    };
+    /** Saved, but set aside for the lack of the effect itself. */
+    const between = {
+      ...effect,
+      heading: 'Lamp › Between',
+      part: [{ ...effect.part[0], id: other.needs[0] }],
+      needs: button.needs,
+    };
+    const LACKS = "needs something that isn't saved in the app any more";
+    const all = [sixty, button, other, between];
+    expect(all.map((e) => whyAside(e, all).includes(LACKS))).toEqual([
+      false,
+      true,
+      true,
+      true,
+    ]);
+    const note = asideNote(all, all);
+    const [outdated, lacking] = note.split('These were saved');
+    expect(outdated).toMatch(/^The file has changed.*Sixty[^,]*\. $/);
+    for (const name of ['Lamp (', 'Other', 'Between'])
+      expect(lacking).toContain(name);
+    // With the effect there, it's the file.
+    expect(whyAside(button, [button, effect])).toContain('the file changed');
+    expect([asideNote([], []), asideNote([sixty], all)]).toEqual([
+      '',
+      outdated.trim(),
+    ]);
+  });
+
   it('removing a part takes away the edits of it', () => {
     const gone = saved(
       lamp(),
@@ -728,6 +809,24 @@ describe('the list of them', () => {
       expect(() => parseEdits(text)).toThrow();
     },
   );
+
+  it.each<[string, (e: Obj) => void]>([
+    ['marks', (e) => void (e.marks = [5])],
+    ['marks', (e) => void (e.marks = [[null]])],
+    ['marks', (e) => void delete (e.marks as Obj[][])[0][0].holds],
+    ['needs', (e) => void (e.needs = 5)],
+    ['needs', (e) => void (e.needs = [5])],
+    ['part', (e) => void ((e.part as Obj[])[0].kind = 'spells')],
+    ['part', (e) => void delete (e.part as Obj[])[0].name],
+    ['changes', (e) => void (e.changes = [{ path: '', now: 5 }])],
+    ['changes', (e) => void (e.changes = [])],
+  ])("one whose %s can't be used is neither read nor taken: %s", (_, harm) => {
+    const edit = structuredClone(range('60'));
+    expect(isChange({ add: [edit], remove: ['x'] })).toBe(true);
+    harm(edit as unknown as Obj);
+    expect(isChange({ add: [edit] })).toBe(false);
+    expect(() => parseEdits(editsText([edit]))).toThrow();
+  });
 });
 
 describe('versionHash', () => {

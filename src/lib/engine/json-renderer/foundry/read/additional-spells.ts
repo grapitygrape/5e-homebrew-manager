@@ -35,7 +35,9 @@
 type Raw = Record<string, unknown>;
 
 type SpellUse =
-  | { kind: 'atWill' }
+  /** `said`: the data has "will". A plain list only names the spells, and
+   * creators often write one for spells cast once a rest. */
+  | { kind: 'atWill'; said?: true }
   | { kind: 'daily' | 'rest'; count: number | 'pb'; each: boolean }
   | { kind: 'ritual' };
 
@@ -93,10 +95,12 @@ export interface AdditionalSpellsReading {
   notes: string[];
 }
 
+/** "control flames|xge#c": a name, its source, and how it's cast ("#c" a
+ * cantrip, "#2" at 2nd level), which isn't part of the source. */
 const ref = (s: string) => {
-  const [name, source] = s.split('|');
+  const [name, source] = s.split('#')[0].split('|');
   return {
-    name: name.split('#')[0].trim().toLowerCase(),
+    name: name.trim().toLowerCase(),
     ...(source && { source: source.trim().toLowerCase() }),
   };
 };
@@ -234,7 +238,7 @@ function readSet(block: Raw): AdditionalSpellsReading {
         continue;
       }
       const o = (v ?? {}) as Raw;
-      add(o.will, level, { kind: 'atWill' }, kind);
+      add(o.will, level, { kind: 'atWill', said: true }, kind);
       add(o._, level, { kind: 'atWill' }, kind);
       add(o.ritual, level, { kind: 'ritual' }, kind);
       for (const period of ['daily', 'rest'] as const)

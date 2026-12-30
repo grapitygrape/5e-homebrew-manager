@@ -65,6 +65,8 @@ export interface ConvertInput {
   notes?: Record<string, string>;
   /** Section id to the magic items code found in it (`sectionItems`), named at its head. */
   items?: Record<string, SectionItems>;
+  /** Sections that go on with the record above them (`restSections`): asked in its request. */
+  rest?: ReadonlySet<string>;
   /** The site's base items, for the item requests' facts. */
   baseItems?: readonly Obj[];
   /** Class and subclass sections where one begins (the sort's `starts`). */
@@ -72,6 +74,17 @@ export interface ConvertInput {
   now?: string;
   dnd5e?: string;
 }
+
+/**
+ * What a request of these holds at most, in tokens of book text and in
+ * records: a reply has a limit too, and a stat block's record is long even
+ * when the export left most of it to the PDF pages.
+ */
+const REPLY_ROOM: Partial<Record<ConvertType, { text: number; records: number }>> = {
+  spell: { text: 5000, records: 25 },
+  background: { text: 5000, records: 8 },
+  creature: { text: 5000, records: 10 },
+};
 
 const isConvertType = (t: SectionType | undefined): t is ConvertType =>
   !!t && t !== 'skip' && t in GUIDES_FOR;
@@ -154,7 +167,8 @@ function promptOf(
  * class or subclass (from one of `starts` to the next) goes whole into a
  * call; only one too big for a call by itself is cut between its sections.
  * So is a magic item with the sections after it that no item was found in
- * (a table of its rarities under its own heading).
+ * (a table of its rarities under its own heading), and a spell, background or
+ * creature with the sections that go on with it.
  */
 export function convertCalls(input: ConvertInput): ConvertCall[] {
   const { sections, types, markdown, pdfPages, source, guides, callTokens } = input;
@@ -178,7 +192,9 @@ export function convertCalls(input: ConvertInput): ConvertCall[] {
       const block = sectionBlock(s, text, input.redo?.[s.id], note);
       const pages = pagesOf(sections, i).filter((n) => pdfPages?.[n]?.trim());
       // Right after a section of the same type, with no item of its own: the rest of the one above.
-      const rest = !!input.items && type === 'item' && !found && i > 0 && types[sections[i - 1].id] === 'item';
+      const rest =
+        (!!input.items && type === 'item' && !found && i > 0 && types[sections[i - 1].id] === 'item') ||
+        (!!input.rest?.has(s.id) && i > 0 && types[sections[i - 1].id] === type);
       return { s, text, note, block, pages, rest };
     });
 
@@ -195,7 +211,10 @@ export function convertCalls(input: ConvertInput): ConvertCall[] {
           .map((n) => pageBlock(n + (input.pageOffset ?? 0), pdfPages![n])),
         facts,
       );
-    const fits = (group: typeof parts): boolean => estimateTokens(promptFor(group)) <= callTokens;
+    const room = REPLY_ROOM[type];
+    const fits = (group: typeof parts): boolean =>
+      (!room || (group.filter((p) => !p.rest).length <= room.records && group.reduce((n, p) => n + estimateTokens(p.text), 0) <= room.text)) &&
+      estimateTokens(promptFor(group)) <= callTokens;
     // A class or subclass and its features are one unit; without the sort's starts each section is.
     const starts = new Set(input.starts ?? []);
     const byRecord = (type === 'class' || type === 'subclass') && parts.some((p) => starts.has(p.s.id));

@@ -24,6 +24,7 @@
  * the creator's removal: it's named in
  * `lost`, and nothing of it is listed. While another entry's undo file that may
  * have it can't be read, nobody can tell: it's listed as removed, with no pick.
+ * One Foundry has but can't read isn't gone either: that stops the comparison.
  *
  * The file's side has the edits saved from Foundry on it. One that's set aside,
  * as the file has something else there now, isn't in it: its difference is under
@@ -33,8 +34,8 @@
  * REUSE NOTES
  *   `look` is `compareEntry` with what an update needs besides, and `lookRows` is
  *   the same for many; `readPack` reads any compendium in slices an answer can carry;
- *   `editFrom` makes an edit to save of what a comparison lists, without
- *   building anything.
+ *   `editFrom` makes an edit to save of what a comparison lists, and `editsFrom` of
+ *   several, without building anything.
  */
 import {
   getEntryUndo,
@@ -63,14 +64,19 @@ import {
   type WorldLosses,
 } from '#lib/engine/foundry/entry-undo.ts';
 import {
+  idsSpent,
   isAbout,
-  nextEdit,
-  type SavedEdit,
-} from '#lib/engine/foundry/saved-edits.ts';
-import type {
-  Present,
-  SentLine,
-  WorldLog,
+  partsHere,
+  type InWorld,
+} from '#lib/engine/foundry/apply-edits.ts';
+import { editOf } from '#lib/engine/foundry/make-edit.ts';
+import type { SavedEdit } from '#lib/engine/foundry/saved-edits.ts';
+import {
+  inModule,
+  type Present,
+  type SentLine,
+  type WorldLog,
+  type WorldRef,
 } from '#lib/engine/foundry/send-log.ts';
 import {
   docKey,
@@ -80,7 +86,11 @@ import {
   type Reach,
   type SendRow,
 } from '#lib/engine/foundry/send-rows.ts';
-import type { PackCopies, SentCopy } from '#lib/engine/foundry/sent-copies.ts';
+import {
+  idsSince,
+  type PackCopies,
+  type SentCopy,
+} from '#lib/engine/foundry/sent-copies.ts';
 import {
   emptyOverlay,
   type IntakeOverlay,
@@ -98,20 +108,19 @@ import {
   type ExportIo,
   type ExportRequest,
 } from '#lib/foundry-export.ts';
-import { SENDS } from '#lib/foundry-hold.ts';
+import { SENDS } from '#lib/engine/foundry/held-docs.ts';
 import {
   packsIn,
   readPresent,
   sendBook,
   type SendBook,
 } from '#lib/foundry-send.ts';
-import { errorText, type Obj } from '#lib/util.ts';
+import { errorText, plural, type Obj } from '#lib/util.ts';
 
 export interface EntryTarget {
   file: string;
   clientId: string;
-  /** `worldKey` and name. */
-  world: { key: string; name: string };
+  world: WorldRef;
   /** The entry's row id. */
   row: string;
 }
@@ -142,6 +151,8 @@ export interface EntryComparison {
   /** For `editFrom`, by `docKey`: the file's documents as the exporter made them, and as they were compared. */
   unedited: Record<string, Obj>;
   aligned: Record<string, Obj | null>;
+  /** The send that gave each document's parts the ids they have in Foundry, by `docKey` (`idsSince`). */
+  since: Record<string, string>;
 }
 
 /** Documents compared together: an entry's own with those they bring along, or one that goes along with many (`row` ''). */
@@ -182,6 +193,8 @@ export interface LookedRows {
   counts: Record<string, SentCopy | null>;
   /** `lastWent` of each. */
   went: Record<string, string>;
+  /** `idsSince` of each; without a copy, when it last went. */
+  since: Record<string, string>;
   log: WorldLog | undefined;
 }
 
@@ -225,9 +238,31 @@ const canRead = (io: ExportIo): NonNullable<ExportIo['readPack']> => {
   return io.readPack;
 };
 
+/** Foundry has these and can't load them. */
+export class Unreadable extends Error {
+  readonly ids: string[];
+  readonly names: string[];
+
+  constructor(ids: string[], names: string[]) {
+    const it = plural(names.length, 'it', 'them');
+    super(
+      `Foundry has ${names.join(', ')}, but can't read ${it}. Open ${it} in Foundry or delete ${it} there, then try again.`,
+    );
+    this.ids = ids;
+    this.names = names;
+  }
+
+  /** The same, of one of them. */
+  of(id: string): Unreadable {
+    return new Unreadable([id], [this.names[this.ids.indexOf(id)]]);
+  }
+}
+
 /**
  * Documents of a compendium by id, and `asked` in the form Foundry stores, in
  * the same order; null for one it won't take. As much at a time as a write sends.
+ * Throws `Unreadable` when Foundry has one it can't read, and names it (`nameOf`
+ * its id): taken for gone, it would be written over.
  */
 export async function readPack(
   io: ExportIo,
@@ -235,6 +270,7 @@ export async function readPack(
   pack: string,
   ids: string[],
   asked: Obj[],
+  nameOf: (id: string) => unknown,
 ): Promise<{ has: Map<string, Obj>; forms: (Obj | null)[] }> {
   const read = canRead(io);
   const has = new Map<string, Obj>();
@@ -253,6 +289,11 @@ export async function readPack(
         ? [...left]
         : slice.map((d) => String(d._id)).filter((id) => left.has(id));
     const got = await read(clientId, pack, [...new Set(wanted)], slice);
+    if (got.unreadable.length)
+      throw new Unreadable(
+        got.unreadable,
+        got.unreadable.map((id) => String(nameOf(id) ?? id)),
+      );
     for (const id of wanted) left.delete(id);
     for (const doc of got.stored) has.set(String(doc._id), doc);
     forms.push(...slice.map((_, n) => got.forms[n] ?? null));
@@ -313,7 +354,16 @@ export async function findLost(
   for (const [pack, all] of byPack) {
     const ids = all.map(([key]) => split(key)[1]);
     const has = packs.has(pack)
-      ? (await readPack(io, clientId, pack, ids, [])).has
+      ? (
+          await readPack(
+            io,
+            clientId,
+            pack,
+            ids,
+            [],
+            (id) => all[ids.indexOf(id)][1].doc.name,
+          )
+        ).has
       : new Map<string, Obj>();
     const kept = await getSentCopies(file, world.key, pack);
     for (const [i, [key, one]] of all.entries()) {
@@ -328,9 +378,10 @@ export async function readApp(
   { file, world }: Omit<EntryTarget, 'row'>,
   io: ExportIo,
 ): Promise<Omit<Readings, 'present'>> {
-  const [brew, sendLog, edits, results] = await Promise.all([
+  // First: it may have to move the world's other records, and what the edits note of it.
+  const sendLog = await getSendLog(file, world);
+  const [brew, edits, results] = await Promise.all([
     io.read(file),
-    getSendLog(file),
     io.edits?.(file) ?? [],
     io.intake?.(file),
   ]);
@@ -343,16 +394,13 @@ export async function readApp(
   };
 }
 
-const isInWorld = (uuid: string): boolean =>
-  uuid.startsWith('Compendium.world.');
-
 /** An entry's line, if it says what went to the world's own compendia; after a module export it says nothing of them. */
 export function worldLine(
   log: WorldLog | undefined,
   row: string,
 ): SentLine | undefined {
   const line = log?.rows[row];
-  return line?.docs.every(isInWorld) ? line : undefined;
+  return line && !inModule(line) ? line : undefined;
 }
 
 /** How long the page may be held up for, in milliseconds. */
@@ -377,30 +425,44 @@ const answers = (
   clientId: string,
   pack: string,
 ): Promise<boolean> =>
-  readPack(io, clientId, pack, [NO_ID], []).then(
+  readPack(io, clientId, pack, [NO_ID], [], () => undefined).then(
     () => true,
     () => false,
   );
 
-/** `readPack` without the ones that can't be read, which are in `unread` with the reason. Throws when the compendium doesn't answer at all. */
+/**
+ * `readPack` without the ones that can't be read, which are in `unread` with the
+ * reason. An older bridge doesn't say which those are, only that it couldn't.
+ * Throws when the compendium doesn't answer at all.
+ */
 export async function readMost(
   io: ExportIo,
   clientId: string,
   pack: string,
   ids: string[],
+  nameOf: (id: string) => unknown,
 ): Promise<{ has: Map<string, Obj>; unread: Map<string, string> }> {
   const has = new Map<string, Obj>();
   const unread = new Map<string, string>();
   const slices = [ids];
-  for (let some = slices.pop(); some?.length; some = slices.pop())
+  for (let some = slices.pop(); some; some = slices.pop())
     try {
-      const got = await readPack(io, clientId, pack, some, []);
+      const got = await readPack(io, clientId, pack, some, [], nameOf);
       for (const [id, doc] of got.has) has.set(id, doc);
     } catch (e) {
+      if (e instanceof Unreadable) {
+        for (const id of e.ids) unread.set(id, e.of(id).message);
+        slices.push(some.filter((id) => !e.ids.includes(id)));
+        continue;
+      }
       if (!unread.size && !(await answers(io, clientId, pack))) throw e;
       const half = Math.ceil(some.length / 2);
       if (some.length > 1) slices.push(some.slice(half), some.slice(0, half));
-      else unread.set(some[0], errorText(e));
+      else
+        unread.set(
+          some[0],
+          `Foundry couldn't open what it has of it, so it was left as it is. ${errorText(e)}`,
+        );
     }
   return { has, unread };
 }
@@ -418,7 +480,7 @@ export async function look(target: EntryTarget, io: ExportIo): Promise<Looked> {
     );
   const { log } = read;
   const line = log?.rows[row];
-  if (line && !worldLine(log, row))
+  if (line && inModule(line))
     throw new Error(
       "This entry was last sent to a module, and only the world's own compendiums can be updated. Send it to the world first.",
     );
@@ -629,6 +691,8 @@ export async function lookRows(
   const copies: Record<string, SentCopy | null> = {};
   const counts: Record<string, SentCopy | null> = {};
   const went: Record<string, string> = {};
+  const since: Record<string, string> = {};
+  const edited = new Set(built.on.map((o) => o.edit.doc));
   const declined = new Set<string>();
   const noCopy = new Set<string>();
   const giveWay = givesWay();
@@ -669,6 +733,9 @@ export async function lookRows(
             ? copy
             : undefined;
         if (newest?.declined) declined.add(key);
+        since[key] = newest
+          ? idsSince(newest)
+          : (wentWith.get(`${pack}|${id}`) ?? '');
         const one = newest?.declined ? undefined : newest;
         counts[key] = one ?? null;
         return {
@@ -676,10 +743,11 @@ export async function lookRows(
           sent: one?.sent,
           stored: one?.stored,
           file: raw.get(key),
+          plain: edited.has(key) ? built.unedited.get(key) : undefined,
         };
       });
       const asked = versions.flatMap((v) =>
-        [v.sent, v.stored, v.file].filter((d) => d !== undefined),
+        [v.sent, v.stored, v.file, v.plain].filter((d) => d !== undefined),
       );
       let read: Awaited<ReturnType<typeof readPack>>;
       try {
@@ -690,10 +758,19 @@ export async function lookRows(
               pack,
               keys.map((k) => split(k)[1]),
               asked,
+              (id) => (raw.get(docKey(type, id)) ?? kept[id]?.sent)?.name,
             )
           : { has: new Map<string, Obj>(), forms: asked };
       } catch (e) {
         if (only) throw e;
+        if (e instanceof Unreadable) {
+          // Foundry says which; the others are read without them.
+          const bad = keys.filter((key) => e.ids.includes(split(key)[1]));
+          for (const key of bad) fail([key], e.of(split(key)[1]));
+          done += bad.length;
+          slices.unshift(keys.filter((key) => !bad.includes(key)));
+          continue;
+        }
         if (!(await answers(io, clientId, pack))) {
           // One compendium, or the world itself: two tell.
           if (silent) throw e;
@@ -752,17 +829,22 @@ export async function lookRows(
         const foundry =
           read.has.get(split(v.key)[1]) ??
           (lost[v.key]?.doc as Obj | undefined);
-        const [sent, stored, formed] = [
+        const [sent, stored, formed, plain] = [
           form(v.sent),
           form(v.stored),
           form(v.file),
+          form(v.plain),
         ];
+        const here = { key: world.key, since: since[v.key] };
+        const its = edits.filter((e) => e.doc === v.key);
         const name = String((v.file ?? foundry ?? v.sent)?.name ?? '');
         let now: Obj | null = null;
+        let unedited: Obj | undefined;
         try {
           if (!only && !foundry && isListed(v.key))
             throw new Error(`Foundry lists ${name}, but couldn't open it.`);
           now = v.file ? fileForm(formed, v.file, foundry) : null;
+          if (v.plain) unedited = fileForm(plain, v.plain, foundry);
         } catch (e) {
           fail([v.key], e);
         }
@@ -780,7 +862,14 @@ export async function lookRows(
             stored,
             file: now,
             foundry: foundry ?? null,
-            ...(built.saved[v.key] && { saved: built.saved[v.key] }),
+            ...(unedited && {
+              plain: unedited,
+              ...partsHere(
+                built.on.filter((o) => o.edit.doc === v.key),
+                here,
+              ),
+            }),
+            ...(its.length && { spent: idsSpent(its, here) }),
           },
         };
       }
@@ -804,14 +893,18 @@ export async function lookRows(
     return false;
   });
   const aside = built.aside.filter((e) => docs[e.doc]);
+  const inWorld = (key: string): InWorld => ({
+    world: { key: world.key, since: since[key] },
+    built: built.unedited.get(key) ?? {},
+    versions: docs[key].versions,
+  });
   const listed = (d: Difference): Difference =>
     // Still new, and still not wanted.
     declined.has(d.doc) && !docs[d.doc].versions.foundry
       ? { ...d, pick: 'foundry' }
       : unsure.has(d.doc)
         ? { ...d, pick: null }
-        : d.under === 'file' &&
-            aside.some((e) => isAbout(e, d, docs[d.doc].versions.foundry))
+        : d.under === 'file' && aside.some((e) => isAbout(e, d, inWorld(e.doc)))
           ? { ...d, under: 'both', pick: 'foundry' }
           : d;
   const compared = new Map<DocGroup, ReturnType<typeof compareDocs>>();
@@ -880,6 +973,7 @@ export async function lookRows(
         string,
         Obj | null
       >,
+      since: Object.fromEntries(keys.map((key) => [key, since[key]])),
     });
   }
   return {
@@ -899,6 +993,7 @@ export async function lookRows(
     copies,
     counts,
     went,
+    since,
     log,
   };
 }
@@ -917,14 +1012,48 @@ export const compareEntry = async (
 export function editFrom(
   c: EntryComparison,
   d: Difference | Added,
+  /** What's saved along with it. */
+  beside: readonly (Difference | Added)[] = [],
 ): SavedEdit | { no: string } {
-  const { file: form, foundry } = c.docs[d.doc];
-  const got = nextEdit(
+  const got = editOf(
     d,
-    c.unedited[d.doc] ?? {},
-    foundry ?? {},
-    { form: form ?? {}, aligned: c.aligned[d.doc] ?? {} },
+    {
+      world: { key: c.target.world.key, since: c.since[d.doc] },
+      built: c.unedited[d.doc] ?? {},
+      versions: c.docs[d.doc],
+      aligned: c.aligned[d.doc] ?? {},
+    },
     c.edits,
+    beside,
   );
   return 'no' in got ? got : { ...got, row: c.target.row };
+}
+
+/** `editFrom` for all that's saved at once. Throws for one that can't be. */
+export function editsFrom(
+  c: EntryComparison,
+  all: readonly (Difference | Added)[],
+): SavedEdit[] {
+  const edits = all.map((d) => {
+    const got = editFrom(c, d, all);
+    if ('no' in got) throw new Error(`${d.heading}: ${got.no}`);
+    return got;
+  });
+  // Changes in one part that an edit had put in are one edit.
+  return [...new Map(edits.map((e) => [e.id, e])).values()];
+}
+
+const reads = (d: Difference): string =>
+  JSON.stringify([d.id, d.under, d.foundry, d.file, d.paths]);
+
+/** Whether all that `now` lists was in the list that was shown, and Foundry is as it was. One that's gone is nothing to write any more. */
+export function isAsShown(
+  shown: EntryComparison,
+  now: EntryComparison,
+): boolean {
+  const known = new Set(shown.differences.map(reads));
+  return (
+    now.foundry === shown.foundry &&
+    now.differences.every((d) => known.has(reads(d)))
+  );
 }

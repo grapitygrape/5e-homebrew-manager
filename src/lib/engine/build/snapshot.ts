@@ -21,7 +21,8 @@
  *   they are in what a send writes. One that no longer fits is in the notes.
  */
 import { buildModuleJson, modulePackIds, moduleId } from '../foundry/module-json.ts';
-import { applyEdits, type SavedEdit } from '../foundry/saved-edits.ts';
+import { applyEdits } from '../foundry/apply-edits.ts';
+import { asideNote, type SavedEdit } from '../foundry/saved-edits.ts';
 import { applyIntakeOverlay, type IntakeOverlay } from '../intake/overlay.ts';
 import { brewRules, brewSource, DND5E_VERSION, exportForFoundry } from '../json-renderer/foundry/index.ts';
 import type { Obj } from '#lib/util.ts';
@@ -89,7 +90,7 @@ export function snapshotFiles(brew: Obj, overlay: IntakeOverlay | null, opts: Sn
     packs.push({ key: pack.key, id: ids[pack.key] ?? '', count: pack.documents.length });
     for (const d of pack.documents) for (const n of d.notes) notes.push(`${d.name}: ${n}`);
   }
-  for (const e of aside) notes.push(`${e.heading}: the ${e.what} saved from Foundry isn't in it, as the file has changed there since`);
+  if (aside.length) notes.push(asideNote(aside, opts.edits ?? []));
   if (opts.siteDataMissing) notes.push("The site data could not be read, so copies of official records may be missing or incomplete.");
   for (const f of built.failed) notes.push(`${f.name}: not exported (${f.error})`);
   for (const u of built.unsupported) notes.push(`${u.key}: ${u.count} entr${u.count === 1 ? 'y' : 'ies'} the exporter can't write yet`);

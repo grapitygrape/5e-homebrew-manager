@@ -18,6 +18,8 @@ export interface SentCopy {
   at: string;
   /** When the document itself last went, if the update of `at` only kept a copy of one it left as it was; '' if it's not known to have gone. */
   written?: string;
+  /** On an update's: when the document last went whole. Its parts have had the same ids since. '': before anything was kept of it. */
+  whole?: string;
   sent: Obj;
   stored?: Obj;
   /** New in an update and left out by choice: Foundry never had it. */
@@ -26,6 +28,9 @@ export interface SentCopy {
 
 /** When a copy's document, or a line's entry, last went to the world. */
 export const wentAt = (one: { at: string; written?: string } | null | undefined): string => one?.written ?? one?.at ?? '';
+
+/** The send that gave a document's parts the ids they have in Foundry; '' when it isn't known. */
+export const idsSince = (copy: SentCopy | null | undefined): string => copy?.whole ?? copy?.at ?? '';
 
 /** One compendium's copies, by document id. */
 export type PackCopies = Record<string, SentCopy>;
@@ -41,20 +46,17 @@ export interface CopiesUpdate {
   docs: Record<string, SentCopy | null>;
 }
 
-/** The copies from their file; empty when it can't be read, as the next send writes them again. */
+/** The copies from their file. Throws when it's damaged: a send of one entry writes only that one's again. */
 export function parseCopies(text: string): PackCopies {
-  let raw: unknown;
-  try {
-    raw = JSON.parse(text);
-  } catch {
-    return {};
-  }
+  const raw: unknown = JSON.parse(text);
+  if (!isObj(raw)) throw new Error('not the copies it should hold');
   const copies: PackCopies = {};
-  for (const [id, c] of Object.entries(isObj(raw) ? raw : {}))
+  for (const [id, c] of Object.entries(raw))
     if (isObj(c) && typeof c.at === 'string' && isObj(c.sent))
       copies[id] = {
         at: c.at,
         ...(typeof c.written === 'string' && { written: c.written }),
+        ...(typeof c.whole === 'string' && { whole: c.whole }),
         sent: c.sent,
         ...(isObj(c.stored) && { stored: c.stored }),
         ...(c.declined === true && { declined: true as const }),

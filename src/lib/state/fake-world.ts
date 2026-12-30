@@ -15,6 +15,7 @@ import {
   withSent,
   type SendLog,
   type SentUpdate,
+  type WorldRef,
 } from '../engine/foundry/send-log.ts';
 import {
   parseCopies,
@@ -28,11 +29,15 @@ import {
   parseEdits,
   type SavedEdit,
 } from '../engine/foundry/saved-edits.ts';
+import {
+  mergeNewest,
+  mergeUndo,
+  withMoved,
+} from '../engine/foundry/world-merge.ts';
 import type { ExportIo } from '../foundry-export.ts';
 import {
   lostByRow,
   parseUndo,
-  withUndo,
   type EntryUndo,
   type UndoUpdate,
 } from '../engine/foundry/entry-undo.ts';
@@ -40,9 +45,11 @@ import {
   dropMissingFolders,
   linkedItem,
   planWrite,
+  readDocuments,
   removeDocuments,
   writeDocuments,
 } from '../../../foundry-homebrew-bridge/scripts/lib/write.js';
+import { savedUndo, type HeldUpdate } from '../engine/foundry/held-docs.ts';
 import { textHash } from '../engine/intake/state.ts';
 import { isObj, type Obj } from '../util.ts';
 
@@ -58,9 +65,10 @@ const empty = () => ({
   /** By world and entry. */
   undo: {} as Record<string, EntryUndo | null>,
   noUndo: false,
-  /** The edits saved from Foundry; `noEdits`: their file can't be read. */
+  /** The edits saved from Foundry; `noEdits`: their file can't be read; `noEditSaves`: nor written. */
   edits: [] as SavedEdit[],
   noEdits: false,
+  noEditSaves: false,
   /** Those of `undo` that can't be opened now. */
   locked: new Set<string>(),
 });
@@ -92,7 +100,23 @@ function savedEdits(): SavedEdit[] {
 }
 
 export const fakeApi = {
-  getSendLog: async () => parseSendLog(sendLogText(disk.log)),
+  getSendLog: async (_file: string, world?: WorldRef) => {
+    if (world?.was !== undefined) {
+      const { key, was } = world;
+      const move = <T>(all: Record<string, T>, both: (a: T, b: T) => T) => {
+        for (const at of Object.keys(all)) {
+          if (!at.startsWith(`${was} `)) continue;
+          const to = key + at.slice(was.length);
+          all[to] = to in all ? both(all[to], all[at]) : all[at];
+          delete all[at];
+        }
+      };
+      move(disk.copies, mergeNewest);
+      move(disk.undo, mergeUndo);
+      disk.log = withMoved(disk.log, world);
+    }
+    return parseSendLog(sendLogText(disk.log));
+  },
   recordSent: async (_file: string, u: SentUpdate) => {
     if (disk.noLog) throw new Error(FULL);
     disk.log = withSent(disk.log, u);
@@ -121,16 +145,17 @@ export const fakeApi = {
       });
     return { lost: structuredClone(lostByRow(read)), unread };
   },
-  saveEntryUndo: async (_file: string, u: UndoUpdate) => {
+  saveEntryUndo: async (_file: string, u: UndoUpdate | HeldUpdate) => {
     if (disk.noUndo) throw new Error(FULL);
     const at = `${u.world} ${u.row}`;
-    disk.undo[at] = structuredClone(withUndo(undoAt(at), u));
+    disk.undo[at] = structuredClone(savedUndo(undoAt(at), u));
   },
   getSavedEdits: async () => savedEdits(),
   changeSavedEdits: async (
     _file: string,
     change: { add?: SavedEdit[]; remove?: string[] },
   ) => {
+    if (disk.noEditSaves) throw new Error(FULL);
     disk.edits = changedEdits(savedEdits(), change);
   },
   getFoundryCatalogPacks: catalog.packs,
@@ -153,18 +178,22 @@ export function world(brew: Obj, prefix = 'world') {
     [...docs.keys()]
       .filter((k) => k.startsWith(`${pack}/`))
       .map((k) => k.slice(pack.length + 1));
-  catalog.packs.mockImplementation(async () =>
-    [...kinds.keys()].map((collection) => ({
-      collection,
-      packageType: prefix === 'world' ? 'world' : 'module',
-      count: inPack(collection).length,
-    })),
-  );
-  catalog.rows.mockImplementation(async (_c: string, pack: string) => ({
-    rows: inPack(pack).map((id) => ({
-      uuid: `Compendium.${pack}.${kinds.get(pack)}.${id}`,
-    })),
-  }));
+  /** Makes it the world that's open, when a test has more than one. */
+  const open = (): void => {
+    catalog.packs.mockImplementation(async () =>
+      [...kinds.keys()].map((collection) => ({
+        collection,
+        packageType: prefix === 'world' ? 'world' : 'module',
+        count: inPack(collection).length,
+      })),
+    );
+    catalog.rows.mockImplementation(async (_c: string, pack: string) => ({
+      rows: inPack(pack).map((id) => ({
+        uuid: `Compendium.${pack}.${kinds.get(pack)}.${id}`,
+      })),
+    }));
+  };
+  open();
   /** As the module's packs.js finds one: by id alone when it's given, else by the type; a new one gets a name nobody has. */
   const packFor = ({ key, id }: { key: string; id?: string }): string => {
     const usual = `${prefix}.${key}`;
@@ -209,6 +238,7 @@ export function world(brew: Obj, prefix = 'world') {
   } as unknown as ExportIo;
   return {
     io,
+    open,
     docs,
     refuse,
     file,
@@ -255,6 +285,8 @@ export function readableWorld(brew: Obj) {
   /** Names or ids it won't delete, and those it can't put back once refused. */
   const undeletable = new Set<string>();
   const lost = new Set<string>();
+  /** Those it lists and can't read, as after an upgrade of its system. */
+  const unreadable = new Set<string>();
   /** Folders inside the compendia, by `<pack>/<id>`. */
   const folders = new Map<string, Obj>();
   /** The commands that change or make something, in order. */
@@ -286,6 +318,19 @@ export function readableWorld(brew: Obj) {
     );
   const isIn = (names: ReadonlySet<string>, d: Obj): boolean =>
     names.has(String(d.name)) || names.has(String(d._id));
+
+  /** Those of a compendium, as the bridge reads them. */
+  const readIn = (pack: string, ids: string[]) => {
+    const index = known(pack);
+    const load = async (some: string[]) =>
+      some.flatMap((id) => {
+        const doc = index.get(id);
+        return doc
+          ? [{ id, invalid: isIn(unreadable, doc), toObject: () => doc }]
+          : [];
+      });
+    return readDocuments(ids, { index, load });
+  };
 
   const form = (doc: Obj): Obj => {
     const items = (doc.items as Obj[] | undefined)?.map((i) => {
@@ -320,12 +365,11 @@ export function readableWorld(brew: Obj) {
       enter('read', pack);
       if (!w.kinds.has(pack))
         throw new Error(`There is no compendium ${pack}.`);
-      const has = known(pack);
+      const read = await readIn(pack, ids);
       return {
-        stored: wired(
-          ids.map((id) => has.get(id)).filter((d) => d !== undefined),
-        ),
-        missing: ids.filter((id) => !has.has(id)),
+        stored: wired(ids.flatMap((id) => read.stored.get(id) ?? [])),
+        missing: ids.filter((id) => !known(pack).has(id)),
+        unreadable: read.unreadable,
         forms: wired(documents).map((d) =>
           d.name === 'Unreadable' ? null : form(d),
         ),
@@ -352,7 +396,7 @@ export function readableWorld(brew: Obj) {
         ids.forEach((id) => docs.delete(`${pack}/${id}`));
       const result = await writeDocuments(plan, {
         load: async (ids) => {
-          const was = ids.map((id) => known(pack).get(id)!);
+          const was = [...(await readIn(pack, ids)).stored.values()];
           was.forEach((d) => old.add(d));
           return was;
         },
@@ -413,6 +457,7 @@ export function readableWorld(brew: Obj) {
     gear,
     undeletable,
     lost,
+    unreadable,
     folders,
     log,
     state,

@@ -57,10 +57,11 @@ import type {
   IntakeResultFile,
   IntakeState,
 } from '#lib/engine/intake/index.ts';
-import type { SendLog, SentUpdate } from '#lib/engine/foundry/send-log.ts';
+import type { SendLog, SentUpdate, WorldRef } from '#lib/engine/foundry/send-log.ts';
 import type { SavedEdit } from '#lib/engine/foundry/saved-edits.ts';
 import type { CopiesUpdate, PackCopies } from '#lib/engine/foundry/sent-copies.ts';
 import type { EntryUndo, UndoUpdate, WorldLosses } from '#lib/engine/foundry/entry-undo.ts';
+import type { HeldUpdate } from '#lib/engine/foundry/held-docs.ts';
 import type { BuildListing, BuildResult, BuildSourceStored } from '#lib/engine/build/index.ts';
 
 export type { IntakeCallFile, IntakeFiles, IntakeOverlay, IntakeResultFile, IntakeState };
@@ -75,11 +76,20 @@ export const getIntakeOverlay = (file: string): Promise<IntakeOverlay | null> =>
     async () => (await getJson<{ overlay: IntakeOverlay | null }>(intakeUrl(file))).overlay,
   );
 
-/** What Send to Foundry has ticked for a brew, and what it sent to which world. */
-export const getSendLog = (file: string): Promise<SendLog> =>
+/**
+ * What Send to Foundry has ticked for a brew, and what it sent to which world.
+ * `world`: ask with it before reading a world's copies or undo files, as what's
+ * kept under its address may first have to be merged into its own id's.
+ */
+export const getSendLog = (file: string, world?: WorldRef): Promise<SendLog> =>
   rpc(
-    () => loadSendLog(file),
-    async () => (await getJson<{ log: SendLog }>(`${intakeUrl(file)}?sends=1`)).log,
+    () => loadSendLog(file, world),
+    async () =>
+      (
+        await (world?.was === undefined
+          ? getJson<{ log: SendLog }>(`${intakeUrl(file)}?sends=1`)
+          : postJson<{ log: SendLog }>(intakeUrl(file), { op: 'world-log', world: { key: world.key, was: world.was } }))
+      ).log,
   );
 
 /** Keep the entries ticked on Send to Foundry. */
@@ -133,7 +143,7 @@ export const getLostDocs = (file: string, world: string): Promise<WorldLosses> =
   );
 
 /** Keep it, or add to it. */
-export const saveEntryUndo = (file: string, update: UndoUpdate): Promise<void> =>
+export const saveEntryUndo = (file: string, update: UndoUpdate | HeldUpdate): Promise<void> =>
   rpc(
     () => writeUndo(file, update),
     async () => {

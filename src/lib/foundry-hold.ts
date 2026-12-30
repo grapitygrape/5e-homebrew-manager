@@ -9,9 +9,8 @@
  *   for what the creator removed, and stay away.
  *
  * WHERE
- *   One file for each world: an undo file (engine/foundry/entry-undo.ts) of a row
- *   no book has (`SENDS`), so whoever looks for lost documents (`getLostDocs`)
- *   finds these too. It has the batch that's being written and what's missing
+ *   One file for each world (engine/foundry/held-docs.ts), which whoever looks for
+ *   lost documents (`getLostDocs`) finds too. It has the batch that's being written and what's missing
  *   from before, so it stays small and is saved once for each batch that
  *   replaces anything. A file for each entry, as an update has, would be written
  *   thousands of times for a large book, and would hide the undo that's in it.
@@ -24,7 +23,6 @@
 import {
   getEntryUndo,
   getFoundryCatalogPacks,
-  getSendLog,
   getSentCopies,
   saveEntryUndo,
 } from '#lib/api/index.ts';
@@ -34,67 +32,22 @@ import {
   isUuidOf,
   mayBeLost,
   type EntryUndo,
-  type LostDoc,
 } from '#lib/engine/foundry/entry-undo.ts';
-import type { Present, SentLine } from '#lib/engine/foundry/send-log.ts';
-import { wentAt, type SentCopy } from '#lib/engine/foundry/sent-copies.ts';
 import {
-  byType,
-  readPack,
-  split,
-  type EntryTarget,
-} from '#lib/foundry-compare.ts';
+  fileOf,
+  heldIn,
+  SENDS,
+  type Held,
+} from '#lib/engine/foundry/held-docs.ts';
+import type {
+  Present,
+  SentLine,
+  WorldLog,
+} from '#lib/engine/foundry/send-log.ts';
+import { wentAt, type SentCopy } from '#lib/engine/foundry/sent-copies.ts';
+import { readMost, split, type EntryTarget } from '#lib/foundry-compare.ts';
 import type { ExportIo } from '#lib/foundry-export.ts';
 import type { Obj } from '#lib/util.ts';
-
-/** Its row id, which no entry has: theirs name a type. */
-export const SENDS = 'every send';
-
-interface Held extends LostDoc {
-  /** Row ids of the entries that have it. */
-  owners: string[];
-}
-
-interface HeldFile extends EntryUndo {
-  owners: Record<string, string[]>;
-}
-
-function heldIn(file: EntryUndo | null): Map<string, Held> {
-  const { owners = {} } = (file ?? {}) as Partial<HeldFile>;
-  return new Map(
-    Object.entries(file ? mayBeLost(file) : {}).map(([key, one]) => [
-      key,
-      { ...one, owners: owners[key] ?? [] },
-    ]),
-  );
-}
-
-/** The newest as what a send "wrote" and nobody has seen since, as only a file that wrote something counts; older ones as `lost`. */
-function fileOf(held: Map<string, Held>): HeldFile | null {
-  if (!held.size) return null;
-  const all = [...held];
-  const at = all.map(([, h]) => h.at).reduce((a, b) => (b > a ? b : a));
-  const newest = all.filter(([, h]) => h.at === at);
-  return {
-    row: SENDS,
-    at,
-    packs: Object.fromEntries(
-      newest.map(([key, h]) => [split(key)[0], h.pack]),
-    ),
-    before: Object.fromEntries(newest.map(([key, h]) => [key, h.doc])),
-    wrote: Object.fromEntries(newest.map(([key]) => [key, 'unseen'])),
-    after: {},
-    copies: Object.fromEntries(newest.map(([key, h]) => [key, h.copy])),
-    line: null,
-    sentAt: '',
-    lost: Object.fromEntries(
-      all.flatMap(([key, { owners: _, ...h }]) =>
-        h.at === at ? [] : [[key, h]],
-      ),
-    ),
-    owners: Object.fromEntries(all.map(([key, h]) => [key, h.owners])),
-  };
-}
 
 const isThere = (present: Present, pack: string, key: string): boolean => {
   const id = split(key)[1];
@@ -104,14 +57,15 @@ const isThere = (present: Present, pack: string, key: string): boolean => {
   );
 };
 
-/** What one send holds. */
+/** What one send holds. It saves what changes, so what's merged into the file meanwhile, from the world's other address, stays. */
 export class Holder {
   readonly #file: string;
   readonly #world: string;
   readonly #ownersOf: (key: string) => string[];
-  #held: Map<string, Held> | null = null;
-  /** It isn't in the file as it is here. */
-  #isNews = false;
+  /** Those it holds, by `docKey`, and when they were held. */
+  readonly #held = new Map<string, string>();
+  /** Those that needn't be held any more, and that isn't saved yet. */
+  #settled: Record<string, string> = {};
 
   constructor(
     file: string,
@@ -123,18 +77,13 @@ export class Holder {
     this.#ownersOf = ownersOf;
   }
 
-  async #load(): Promise<Map<string, Held>> {
-    this.#held ??= heldIn(await getEntryUndo(this.#file, this.#world, SENDS));
-    return this.#held;
-  }
-
-  async #save(): Promise<void> {
+  async #save(hold: Record<string, Held> = {}): Promise<void> {
     await saveEntryUndo(this.#file, {
       world: this.#world,
       row: SENDS,
-      undo: fileOf(this.#held!),
+      held: { hold, settle: this.#settled },
     });
-    this.#isNews = false;
+    this.#settled = {};
   }
 
   /** Keep what Foundry has of these before they're written over. Throws when that can't be done: then they mustn't be. */
@@ -143,55 +92,53 @@ export class Holder {
     docs: { key: string; doc: Obj; copy: SentCopy | null }[],
   ): Promise<void> {
     if (!docs.length) return;
-    const held = await this.#load();
     // As new as any copy of them: a copy that's newer says it went again.
     const at = [
       new Date().toISOString(),
       ...docs.map((d) => wentAt(d.copy)),
     ].reduce((a, b) => (b > a ? b : a));
-    for (const { key, doc, copy } of docs)
-      held.set(key, {
-        pack,
-        doc,
-        copy,
-        at,
-        since: at,
-        owners: this.#ownersOf(key),
-      });
-    await this.#save();
+    await this.#save(
+      Object.fromEntries(
+        docs.map(({ key, doc, copy }) => [
+          key,
+          { pack, doc, copy, at, since: at, owners: this.#ownersOf(key) },
+        ]),
+      ),
+    );
+    for (const { key } of docs) this.#held.set(key, at);
   }
 
   /** These are in Foundry, or gone as they were meant to be. */
   settle(keys: string[]): void {
-    for (const key of keys) if (this.#held?.delete(key)) this.#isNews = true;
+    for (const key of keys) {
+      const at = this.#held.get(key);
+      if (at) this.#settled[key] = at;
+      this.#held.delete(key);
+    }
   }
 
   /** Those of an earlier send that are there now: when they're missing later, someone removed them. */
   async prune(present: Present): Promise<void> {
-    const held = await this.#load();
-    this.settle(
-      [...held].flatMap(([key, { pack }]) =>
-        isThere(present, pack, key) ? [key] : [],
-      ),
-    );
+    const held = heldIn(await getEntryUndo(this.#file, this.#world, SENDS));
+    for (const [key, { pack, at }] of held)
+      if (isThere(present, pack, key)) this.#settled[key] = at;
+      else this.#held.set(key, at);
     await this.done();
   }
 
   /** Once all is written: only what's missing stays. */
   async done(): Promise<void> {
-    if (this.#isNews) await this.#save();
+    if (Object.keys(this.#settled).length) await this.#save();
   }
 }
 
-/**
- * What an entry's Undo undoes: its last update, or first what a send since took
- * out of Foundry without meaning to.
- */
-export async function lastStep(
+/** `own`, or first what a send since took out of Foundry without meaning to. */
+async function stepOver(
+  own: EntryUndo | null,
   { file, clientId, world, row }: EntryTarget,
+  log: WorldLog | undefined,
   io: ExportIo,
 ): Promise<EntryUndo | null> {
-  const own = inEffect(await getEntryUndo(file, world.key, row));
   let held: Map<string, Held>;
   try {
     held = heldIn(await getEntryUndo(file, world.key, SENDS));
@@ -201,7 +148,6 @@ export async function lastStep(
   }
   const newer = [...held].filter(([, h]) => h.at > (own?.at ?? ''));
   if (!newer.length) return own;
-  const log = (await getSendLog(file)).worlds[world.key];
   const line: SentLine | undefined = log?.rows[row];
   const its = new Map(
     newer.filter(
@@ -214,15 +160,26 @@ export async function lastStep(
   const there = new Set(
     (await getFoundryCatalogPacks(clientId)).map((p) => p.collection),
   );
-  for (const [, keys] of byType([...its.keys()])) {
-    const { pack } = its.get(keys[0])!;
+  for (const pack of new Set([...its.values()].map((h) => h.pack))) {
+    const keys = [...its.keys()].filter((key) => its.get(key)!.pack === pack);
     const ids = keys.map((key) => split(key)[1]);
-    const has = there.has(pack)
-      ? (await readPack(io, clientId, pack, ids, [])).has
-      : new Map<string, Obj>();
+    // One Foundry has and can't read isn't missing.
+    const { has, unread } = there.has(pack)
+      ? await readMost(
+          io,
+          clientId,
+          pack,
+          ids,
+          (id) => its.get(keys[ids.indexOf(id)])!.doc.name,
+        )
+      : { has: new Map<string, Obj>(), unread: new Map<string, string>() };
     const copies = await getSentCopies(file, world.key, pack);
     for (const [i, key] of keys.entries())
-      if (has.has(ids[i]) || !isLost(its.get(key)!, copies[ids[i]]))
+      if (
+        has.has(ids[i]) ||
+        unread.has(ids[i]) ||
+        !isLost(its.get(key)!, copies[ids[i]])
+      )
         its.delete(key);
   }
   const step = fileOf(its);
@@ -239,18 +196,39 @@ export async function lastStep(
   };
 }
 
-/** An undo put these back. */
+/**
+ * What an entry's Undo undoes: its last update, or first what a send since took
+ * out. `log`: the world's, which is read before any of this. `of`: what the
+ * entry's own file has, which the undo is saved over.
+ */
+export async function lastStep(
+  t: EntryTarget,
+  log: WorldLog | undefined,
+  io: ExportIo,
+): Promise<{ step: EntryUndo | null; of: EntryUndo | null }> {
+  const of = await getEntryUndo(t.file, t.world.key, t.row);
+  return { step: await stepOver(inEffect(of), t, log, io), of };
+}
+
+/** An undo put these back, as `step` had them. */
 export async function letGo(
   file: string,
   world: string,
+  step: EntryUndo,
   keys: string[],
 ): Promise<void> {
+  const back = mayBeLost(step);
   try {
     const held = heldIn(await getEntryUndo(file, world, SENDS));
-    const before = held.size;
-    for (const key of keys) held.delete(key);
-    if (held.size < before)
-      await saveEntryUndo(file, { world, row: SENDS, undo: fileOf(held) });
+    const settle = Object.fromEntries(
+      keys.flatMap((key) => {
+        const [one, had] = [held.get(key), back[key]];
+        // One held since is of a later send.
+        return one && one.at <= (had?.at ?? step.at) ? [[key, one.at]] : [];
+      }),
+    );
+    if (Object.keys(settle).length)
+      await saveEntryUndo(file, { world, row: SENDS, held: { settle } });
   } catch {
     // They're in Foundry again, so the next send drops them.
   }

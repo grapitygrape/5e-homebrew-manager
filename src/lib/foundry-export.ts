@@ -41,7 +41,8 @@
  *   Every build has the edits saved from Foundry on it
  *   (engine/foundry/saved-edits.ts), put on what the prepared data made and
  *   before the pictures, which leave an icon that's set alone. When they can't be
- *   read nothing is opened or written: that would undo them in Foundry.
+ *   read nothing is opened or written: that would undo them in Foundry. Those the
+ *   file has moved on from aren't used, and a send of their document says so.
  */
 import '#lib/engine/renderer-facts.ts';
 import {
@@ -65,7 +66,7 @@ import {
   type PackWriteResult,
 } from '#lib/api/index.ts';
 import type { FoundryWorldInfo } from '#lib/engine/json-renderer/foundry/index.ts';
-import type { PackFolderPlacement } from '#lib/engine/foundry/types.ts';
+import type { PackFolderPlacement, RefusedDocument } from '#lib/engine/foundry/types.ts';
 import {
   bookColor,
   colorSpellFolders,
@@ -81,7 +82,8 @@ import {
   applyIntakeOverlay,
   type IntakeOverlay,
 } from '#lib/engine/intake/overlay.ts';
-import { applyEdits, type SavedEdit, type SavedParts } from '#lib/engine/foundry/saved-edits.ts';
+import { applyEdits, type EditOn } from '#lib/engine/foundry/apply-edits.ts';
+import { asideNote, type SavedEdit } from '#lib/engine/foundry/saved-edits.ts';
 import { docKey } from '#lib/engine/foundry/send-rows.ts';
 import type { EntryComparison } from '#lib/foundry-compare.ts';
 import { textHash } from '#lib/engine/intake/state.ts';
@@ -198,7 +200,7 @@ export interface PackOutcome {
   documents: number;
   written: number;
   replaced: number;
-  failed: { name: string; error: string }[];
+  failed: RefusedDocument[];
   /** Documents `merge` took out that Foundry kept. */
   notRemoved?: { name: string; error: string }[];
   /** What the exporter couldn't carry over, per document. */
@@ -319,6 +321,8 @@ export interface MergedPack {
   stored: (id: string, now: Obj | null) => Obj;
   /** When each document last went before this (`lastWent`): its copy says so when this leaves it as it was. */
   went: Record<string, string>;
+  /** `idsSince` of each. */
+  since: Record<string, string>;
   /** Kept out of the world by choice; `declined` are those it never had. */
   absent: string[];
   declined: string[];
@@ -327,15 +331,15 @@ export interface MergedPack {
   /** Not in the file any more, and still in Foundry: the entry's line keeps them. */
   stays: string[];
   /** Not written, as they changed in Foundry meanwhile. */
-  skipped: { name: string; error: string }[];
+  skipped: RefusedDocument[];
   /** Foundry's documents as they were just before, which tell a refused one from one it took. */
   before: Record<string, Obj>;
   /** The folders its new documents need. One of Foundry's isn't sent: that would undo a GM's name for it. */
   folders: PackFolder[];
   /** Asked just before each batch: which of its documents, and of those to delete, are still as `before` has them. The others it takes out of all this, into `skipped`. */
   still: (ids: string[]) => Promise<ReadonlySet<string>>;
-  /** After each batch: what was written, what was deleted, and the names of those it refused. */
-  landed: (written: string[], removed: string[], refused: string[]) => Promise<void>;
+  /** After each batch: what was written, what was deleted, and those it refused. */
+  landed: (written: string[], removed: string[], refused: RefusedDocument[]) => Promise<void>;
   /** What Foundry had of each right after its batch, filled in by `landed`; null: none. One that couldn't be read back isn't here. */
   now: ReadonlyMap<string, Obj | null>;
 }
@@ -349,13 +353,17 @@ export interface WrittenPack {
   emptied: boolean;
   /** `data`: as it was written, its picture set. */
   documents: { id: string; name: string; data: ExportedDocument['data'] }[];
-  /** By name: the bridge doesn't say which of two documents of one name. */
-  refused: string[];
+  /** Ask `isRefused`. */
+  refused: RefusedDocument[];
   /** What was written in place of `documents`. */
   merged?: MergedPack;
   /** Ids of those it was to delete and didn't. */
   notRemoved?: string[];
 }
+
+/** By name where the bridge gives no id: then of two documents of one name, both count. */
+export const isRefused = (refused: readonly RefusedDocument[], doc: { id: string; name: string }): boolean =>
+  refused.some((r) => (r.id ? r.id === doc.id : r.name === doc.name));
 
 /** What an export reads and writes through; lib/api by default, a fake in tests. */
 export interface ExportIo {
@@ -616,8 +624,8 @@ export interface WorldBuild {
   unedited: Map<string, Obj>;
   /** The edits that changed nothing: what they were of isn't there any more. */
   aside: SavedEdit[];
-  /** The parts the others are of, by `docKey`. */
-  saved: Record<string, SavedParts>;
+  /** The others. */
+  on: EditOn[];
   warnings: string[];
 }
 
@@ -631,7 +639,7 @@ export async function buildForWorld(
   io: ExportIo = apiIo,
 ): Promise<WorldBuild> {
   const { warnings, build } = await readyToBuild(req, io, () => undefined);
-  const { packs: built, plain, aside, saved } = build(req.packs, {});
+  const { packs: built, plain, aside, on } = build(req.packs, {});
   const going = req.choose?.(built);
   const only = (all: ExportedPack[]) =>
     going ? all.map((p) => ({ ...p, documents: p.documents.filter((d) => going.has(keyOf(p, d))) })) : all;
@@ -642,7 +650,7 @@ export async function buildForWorld(
     const documents = packs.flatMap((p) => p.documents);
     usePictures(documents, new Set(documents.flatMap((d) => d.picture?.path ?? [])));
   }
-  return { packs, unedited, aside, saved, warnings };
+  return { packs, unedited, aside, on, warnings };
 }
 
 /** Two writes to one compendium. */
@@ -746,6 +754,10 @@ export async function runFoundryExport(
     if (warning) warnings.push(warning);
   }
 
+  const written = new Set(sending.flatMap((p) => (opened.has(p.key) ? p.documents.map((d) => keyOf(p, d)) : [])));
+  const unused = asideNote(built.aside.filter((e) => written.has(e.doc)), [...built.aside, ...built.on.map((o) => o.edit)]);
+  if (unused) warnings.push(unused);
+
   // Brought along by what was sent (a feature's items, a deck whose card the
   // text names), but of a type that isn't part of this send.
   for (const p of sending)
@@ -842,7 +854,7 @@ export async function runFoundryExport(
       notRemoved.push(...(result.notRemoved ?? []));
       done += batch.length;
       const stayed = new Set(result.notRemoved?.map((n) => n.id));
-      await merged?.landed(batch.map((d) => d.data._id), removing.filter((id) => !stayed.has(id)), result.failed.map((f) => f.name));
+      await merged?.landed(batch.map((d) => d.data._id), removing.filter((id) => !stayed.has(id)), result.failed);
     }
     if (merged) outcome.failed.unshift(...merged.skipped);
     if (notRemoved.length) outcome.notRemoved = notRemoved.map(({ name, error }) => ({ name, error }));
@@ -851,9 +863,9 @@ export async function runFoundryExport(
         key: exported.key,
         pack: pack.pack,
         emptied: exported.documents.length > 0 && emptied.has(exported.key),
-        // An edit can be of its name, and Foundry tells of one it refused by that.
+        // An edit can be of its name, and an older bridge tells of one it refused by that.
         documents: exported.documents.map((d) => ({ id: d.data._id, name: String(d.data.name ?? d.name), data: d.data })),
-        refused: outcome.failed.map((f) => f.name),
+        refused: outcome.failed,
         ...(merged && { merged, notRemoved: notRemoved.map((n) => n.id) }),
       })
       .catch(() => (unnoted = true));
@@ -865,7 +877,7 @@ export async function runFoundryExport(
     if (first < 0) packs.push(outcome);
     else packs[first] = joined(packs[first], outcome);
   }
-  if (unnoted) warnings.push("What was sent couldn't be noted, so this page may still say it wasn't.");
+  if (unnoted) warnings.push("What was sent couldn't be noted, so the app may still say it wasn't.");
   let manualSteps = false;
   if (req.manualSteps?.length)
     try {
@@ -882,10 +894,10 @@ export async function runFoundryExport(
       const exported = { key: STEPS_KEY, label: MANUAL_STEPS, documentName: 'JournalEntry', documents: [document] } as unknown as ExportedPack;
       // `merge` of the rest knows nothing of it.
       const { failed } = await writeInto(exported, pack, merge ?? (async () => undefined));
-      for (const f of failed) warnings.push(`The ${MANUAL_STEPS} journal wasn't written. ${f.error}`);
+      for (const f of failed) warnings.push(`The ${MANUAL_STEPS} journal couldn't be written; the notes are on the Send to Foundry page. ${f.error}`);
       manualSteps = !failed.length;
     } catch {
-      warnings.push(`The ${MANUAL_STEPS} journal couldn't be written; the notes are on this page.`);
+      warnings.push(`The ${MANUAL_STEPS} journal couldn't be written; the notes are on the Send to Foundry page.`);
     }
   progress('Done', done, total);
   return {

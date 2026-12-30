@@ -118,6 +118,10 @@ function realWeapon(weapon: Item, name: string): void {
     value: `${cat}${RANGED.has(base) ? 'R' : 'M'}`,
     baseItem: baseItemId('weapon', base),
   };
+  // "Melee or Ranged Weapon Attack": dnd5e offers a natural weapon's throw by
+  // its range, but a real melee weapon's only when it has the property.
+  if (!RANGED.has(base) && sys.range?.value)
+    sys.properties = [...new Set([...(sys.properties ?? []), 'thr'])];
   const attacks = Object.values(sys.activities ?? {}).filter(
     (a: any) => a.type === 'attack',
   ) as any[];

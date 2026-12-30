@@ -11,7 +11,7 @@ import {
   hasAction,
   isDisabled,
 } from '#lib/__tests__/actions.ts';
-import type { Difference } from '#lib/engine/foundry/doc-merge.ts';
+import type { Added, Difference } from '#lib/engine/foundry/doc-merge.ts';
 import type { InWorld } from '#lib/engine/foundry/send-log.ts';
 import type { SendRow } from '#lib/engine/foundry/send-rows.ts';
 import {
@@ -94,7 +94,7 @@ const diff = (id: string, more: Partial<Difference> = {}): Difference => ({
   what: 'Damage',
   under: 'file',
   pick: 'file',
-  paths: ['x'],
+  paths: [id],
   foundry: '2d6 fire',
   file: '3d6 fire',
   prose: false,
@@ -115,11 +115,16 @@ const docsOf = (...has: [id: string, there: boolean][]) =>
       { sent: {}, stored: {}, file: {}, foundry: there ? {} : null },
     ]),
   );
+/** The world and entry a comparison is of. */
+const TARGET = {
+  row: 'fury',
+  world: { key: 'greyhollow', name: 'greyhollow' },
+} as unknown as EntryTarget;
 const compared = (
   differences: Difference[],
   more: Partial<EntryComparison> = {},
 ): EntryComparison => ({
-  target: {} as EntryTarget,
+  target: TARGET,
   differences,
   added: [],
   edits: [],
@@ -131,6 +136,7 @@ const compared = (
   docs: docsOf(['fury', true]),
   unedited: {},
   aligned: {},
+  since: {},
   ...more,
 });
 const wrote = (more: object = {}) => ({
@@ -148,6 +154,7 @@ let parts: RowPart[];
 let version: string;
 let extra: Record<string, unknown>;
 const checkWorld = vi.fn();
+const changeEdits = vi.fn();
 const sendOnly = vi.fn();
 
 function pageOf(): SendPage {
@@ -157,6 +164,13 @@ function pageOf(): SendPage {
     rows: ROWS,
     entries: [],
     loadError: '',
+    edits: [] as { id: string }[],
+    editsOf: () => [],
+    /** As the app does it, but for what several become together. */
+    async changeEdits(change: { add?: { id: string }[] }) {
+      await changeEdits(change);
+      page.edits = [...page.edits, ...(change.add ?? [])];
+    },
     phase: '',
     running: null,
     problem: '',
@@ -176,6 +190,7 @@ function pageOf(): SendPage {
     documentOf: () => undefined,
     copyNeedsBuild: () => false,
     lineOf: () => undefined,
+    hasPrepared: () => true,
     versionOf: () => version,
     prepared: () => stand,
     inWorld: () => there,
@@ -244,6 +259,7 @@ beforeEach(() => {
   version = 'v1';
   extra = {};
   checkWorld.mockReset();
+  changeEdits.mockReset().mockResolvedValue(undefined);
   sendOnly.mockReset().mockResolvedValue(wrote().outcome);
   lib.compareEntry.mockReset().mockResolvedValue(compared([]));
   lib.updateEntry.mockReset().mockResolvedValue(wrote());
@@ -268,11 +284,11 @@ describe("Update's line", () => {
     expect(lib.compareEntry).not.toHaveBeenCalled();
   });
 
-  it('"Send it first" for one that is gone from Foundry, unless an update lost it', async () => {
+  it('says one is gone from Foundry, unless an update lost it', async () => {
     there = { is: 'removed', at: '' } as InWorld;
     const docs = docsOf(['fury', false]);
     expect((await after(compared([inFoundry('a')], { docs }))).line).toBe(
-      'Send it first',
+      'Not in greyhollow any more',
     );
     const lost = compared([], {
       docs: {},
@@ -307,7 +323,7 @@ describe("Update's line", () => {
       }),
     );
     const tab = await tabOf('update');
-    expect(cardLine(tab).line).toBe('Send it first');
+    expect(cardLine(tab).line).toBe('Not in greyhollow any more');
     const body = card(tab);
     expect(body).toMatch(/gone from Foundry/);
     expect(body).not.toContain('latest version');
@@ -350,7 +366,7 @@ describe("Update's line", () => {
         }),
       );
       const tab = await tabOf('update');
-      expect(cardLine(tab).line).not.toBe('Send it first');
+      expect(cardLine(tab).line).not.toContain('any more');
       expect(card(tab)).not.toMatch(/gone from Foundry/);
     },
   );
@@ -370,18 +386,92 @@ describe("Update's line", () => {
     expect(hasAction(sendCard(tab), 'replace')).toBe(true);
   });
 
-  it.each(['new', 'changed', 'look'] as const)(
-    '"Prepare the new text first" while a part is %s, with Update off',
-    async (at) => {
+  it.each([
+    ['new', 'Prepare the new text first'],
+    ['changed', 'Prepare the new text first'],
+    ['look', 'Look over the new text first'],
+  ] as const)(
+    'asks for the new text first while a part is %s, with Update off',
+    async (at, line) => {
       stand = at;
       const tab = await tabOf('update');
       await rest(tab);
-      expect(cardLine(tab).line).toBe('Prepare the new text first');
+      expect(cardLine(tab).line).toBe(line);
       expect(tab.updating.canUpdate).toBe(false);
       expect(hasAction(card(tab), 'update-entry')).toBe(false);
       expect(lib.compareEntry).not.toHaveBeenCalled();
     },
   );
+
+  it('with nothing prepared before, it compares the text as it was sent, and says so', async () => {
+    stand = 'new';
+    extra = { hasPrepared: () => false };
+    lib.compareEntry.mockResolvedValue(compared([diff('a')]));
+    const tab = await tabOf('update');
+    expect(card(tab)).toMatch(/isn't prepared, so .* text and fields only/);
+    stand = 'look';
+    expect(card(await tabOf('update'))).toMatch(
+      /needs a look, so for now .* text and fields only/,
+    );
+    expect(isDisabled(actionTag(card(tab), 'update-entry'))).toBe(false);
+    await tab.update();
+    expect(lib.updateEntry).toHaveBeenCalledTimes(1);
+    const line = { at: '', hash: 'v1', docs: [], prepared: false };
+    extra = { ...extra, lineOf: () => line };
+    expect(card(await tabOf('update'))).toMatch(
+      /needs a look, so for now\s+it goes as text\./,
+    );
+  });
+
+  it('one of which nothing is left goes to what can bring it back', async () => {
+    there = { is: 'removed', at: '2026-12-20T10:00:00Z' };
+    const docs = ['Compendium.world.classes.Item.fury'];
+    extra = {
+      lineOf: () => ({ at: '', hash: 'v1', docs }),
+      present: { uuids: new Set() },
+    };
+    const key = 'class|fury';
+    const said = async (more: Partial<EntryComparison>) => {
+      const is = { docs: docsOf(['fury', false]), ...more };
+      lib.compareEntry.mockResolvedValue(compared([], is));
+      return sendCard(await tabOf('send'));
+    };
+    const lost = { key, name: 'Fury' };
+    expect(await said({ lost: [lost] })).toContain('Update can put it back');
+    const other = await said({ lost: [{ ...lost, row: 'ember' }] });
+    expect(other).toContain('Undo last update for Guild of Embers');
+    expect(other).not.toContain('Update can put it back');
+    const gone = await said({ lost: [{ ...lost, row: 'gone' }] });
+    expect(gone).toContain('Only sending it again');
+    const unsure = await said({ unsure: [{ ...lost, files: ['a.json'] }] });
+    expect(unsure).toContain('None of it is left in');
+    expect(unsure).not.toMatch(/already in|keeps edits/);
+  });
+
+  it('one last sent to a module goes to Send, and has nothing to try again', async () => {
+    const docs = ['Compendium.tallow-road.classes.Item.fury'];
+    extra = {
+      lineOf: () => ({ at: '', hash: 'v1', docs }),
+      present: { uuids: new Set(docs) },
+    };
+    const tab = await tabOf('update');
+    expect(hasAction(card(tab), 'go-to-send')).toBe(true);
+    expect(hasAction(card(tab), 'compare-again')).toBe(false);
+    expect(lib.compareEntry).not.toHaveBeenCalled();
+  });
+
+  it("isn't called the latest version while a gone one is checked again", async () => {
+    several();
+    lib.compareEntry.mockResolvedValue(
+      compared([], { docs: docsOf(['fury', false]) }),
+    );
+    const tab = await tabOf('update');
+    expect(card(tab)).toMatch(/gone from Foundry/);
+    lib.compareEntry.mockReturnValue(new Promise(() => {}));
+    void tab.compare();
+    expect(card(tab)).toContain('Checking again…');
+    expect(card(tab)).not.toContain('latest version');
+  });
 
   it('nor can an earlier list be updated from once a part needs a look', async () => {
     lib.compareEntry.mockResolvedValue(compared([diff('a')]));
@@ -421,7 +511,7 @@ describe("Update's line", () => {
     expect(await after(compared([inFoundry('a')]))).toMatchObject(upToDate);
   });
 
-  it('is off with no world, and with a module that is too old, and asks nothing', async () => {
+  it('is off with no world, says what to do about a module that is too old, and asks nothing', async () => {
     bridge.clients = [];
     let tab = await tabOf();
     await rest(tab);
@@ -441,8 +531,8 @@ describe("Update's line", () => {
     await rest(tab);
     await tab.compare();
     expect(cardLine(tab)).toMatchObject({
-      line: 'The module in this world needs updating',
-      off: true,
+      line: "Update this world's module in Settings",
+      off: false,
     });
     expect(card(tab)).toContain('too old');
     expect(lib.compareEntry).not.toHaveBeenCalled();
@@ -703,6 +793,17 @@ describe('The list', () => {
     expect(button(card(tab))).toBe('Update 1 change');
   });
 
+  it('something new that was left out has a section of its own, and Update once it is picked', async () => {
+    const tab = await listed([
+      diff('a', { what: 'New feature', pick: 'foundry', foundry: null }),
+    ]);
+    expect(card(tab)).toContain('Left out before');
+    expect(card(tab)).toContain('latest version, without what was left out');
+    expect(button(card(tab))).toBe('');
+    tab.updating.pick('a', 'file');
+    expect(button(card(tab))).toBe('Update 1 change');
+  });
+
   it('moving the cursor leaves the open list and its picks', async () => {
     const tab = await listed([diff('a')]);
     tab.updating.pick('a', 'foundry');
@@ -711,6 +812,220 @@ describe('The list', () => {
     expect(card(tab)).toContain('Heading a');
     expect(tab.picks).toEqual({ a: 'foundry' });
     expect(lib.compareEntry).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Saving an edit in the app too', () => {
+  const BURN = { kind: 'activities', id: 'gmBurn0000000000' } as const;
+  const BLAST: Added = {
+    id: 'blast',
+    doc: 'class|fury',
+    part: [BURN],
+    heading: 'Hot Wax › Blast',
+    foundry: 'Saving throw, DC 15',
+  };
+  /** With what `BLAST` is of, in Foundry. */
+  const withBlast = (differences: Difference[] = []) => {
+    const blast = { _id: BURN.id, type: 'save', name: 'Blast' };
+    const foundry = { system: { activities: { [BURN.id]: blast } } };
+    const c = compared(differences, { added: [BLAST] });
+    c.docs['class|fury'].foundry = foundry;
+    return c;
+  };
+  const open = async (c: EntryComparison) => {
+    lib.compareEntry.mockResolvedValue(c);
+    return tabOf('update');
+  };
+  const tick = (tab: FoundryTab, ...ids: string[]) => {
+    for (const id of ids) tab.updating.keepInApp(id, true);
+  };
+  /** What is under a heading of the list. */
+  const under = (body: string, heading: string) =>
+    body.split(`>${heading}</h3>`)[1]?.split('</section>')[0] ?? '';
+
+  it("the checkbox shows only on a difference picked as Foundry's", async () => {
+    const tab = await open(compared([diff('a'), inFoundry('b')]));
+    const tags = () => actionTags(card(tab), 'save-edit');
+    expect(tags()).toHaveLength(1);
+    expect(under(card(tab), 'Edited in Foundry')).toContain('save-edit');
+    expect(tags()[0]).not.toMatch(/ checked| disabled/);
+    tab.updating.pick('b', 'file');
+    expect(tags()).toEqual([]);
+    tab.updating.pick('a', 'foundry');
+    expect(under(card(tab), 'Changed in this file')).toContain('save-edit');
+    tick(tab, 'a');
+    expect(tags()[0]).toMatch(/ checked/);
+    // The file's is to be sent after all.
+    tab.updating.pick('a', 'file');
+    expect(tab.keep).toEqual({});
+  });
+
+  it("is off with the reason when it can't be saved", async () => {
+    const tab = await open(compared([inFoundry('a', { prose: true })]));
+    tick(tab, 'a');
+    expect(tab.keep).toEqual({});
+    const body = card(tab);
+    expect(isDisabled(actionTag(body, 'save-edit'))).toBe(true);
+    const note = /aria-describedby="([^"]*)"/.exec(
+      actionTag(body, 'save-edit'),
+    )![1];
+    expect(body).toMatch(
+      new RegExp(
+        `id="${note}"[^>]*>Description text can't be saved in the app`,
+      ),
+    );
+    // Nothing can be ticked, so nothing explains it.
+    expect(body).not.toContain('every later send');
+  });
+
+  it('the button says what goes, and is there with only edits to save', async () => {
+    const tab = await open(
+      compared([diff('a'), inFoundry('b'), inFoundry('c')]),
+    );
+    tick(tab, 'b');
+    expect(button(card(tab))).toBe('Update 1 change, save 1 edit');
+    tab.updating.pick('a', 'foundry');
+    tick(tab, 'c');
+    expect(button(card(tab))).toBe('Save 2 edits');
+    lib.updateEntry.mockResolvedValue({
+      outcome: { ...wrote().outcome, packs: [] },
+    });
+    await tab.update();
+    // Saved before Foundry was told, which is told also with nothing to write.
+    expect(changeEdits.mock.calls[0][0].add).toHaveLength(2);
+    expect(changeEdits.mock.invocationCallOrder[0]).toBeLessThan(
+      lib.updateEntry.mock.invocationCallOrder[0],
+    );
+    expect(card(tab)).toContain('2 edits are saved in the app');
+    expect(card(tab)).not.toContain('Nothing was sent');
+    expect(tab.keep).toEqual({});
+  });
+
+  it('lists what was added in Foundry last, with nothing to pick', async () => {
+    const tab = await open(withBlast([inFoundry('a')]));
+    const body = card(tab);
+    expect([...body.matchAll(/<h3[^>]*>([^<]*)</g)].map((m) => m[1])).toEqual([
+      'Edited in Foundry',
+      'Added in Foundry',
+    ]);
+    const added = under(body, 'Added in Foundry');
+    expect(added).toMatch(/<caption.*Hot Wax › Blast.*<\/caption>/);
+    expect(added).toContain('Saving throw, DC 15');
+    expect(added).toContain('leaves this in Foundry');
+    expect(added).not.toContain('type="radio"');
+    expect(body).toContain('latest version, with the edits made there');
+    expect(button(body)).toBe('');
+    tick(tab, BLAST.id);
+    expect(button(card(tab))).toBe('Save 1 edit');
+  });
+
+  it("says the edits are saved when the update stops after that, and that nothing changed when they aren't", async () => {
+    const tab = await open(compared([inFoundry('a')]));
+    tick(tab, 'a');
+    lib.updateEntry.mockRejectedValue(new Error('The world went away.'));
+    await tab.update();
+    expect(card(tab)).toContain('The world went away.');
+    expect(card(tab)).toContain('1 edit is saved in the app all the same');
+
+    const other = await open(compared([inFoundry('a')]));
+    tick(other, 'a');
+    changeEdits.mockRejectedValue(new Error('The disk is full.'));
+    await other.update();
+    expect(card(other)).toMatch(/nothing was changed in Foundry.*disk is full/);
+    expect(card(other)).not.toContain('saved in the app all the same');
+    expect(lib.updateEntry).toHaveBeenCalledTimes(1);
+  });
+
+  it('says so when saving them made the list another, so nothing was updated', async () => {
+    const tab = await open(compared([diff('a'), inFoundry('b')]));
+    tick(tab, 'b');
+    lib.updateEntry.mockResolvedValue({ changed: compared([diff('c')]) });
+    await tab.update();
+    expect(card(tab)).toMatch(
+      /1 edit is saved in the app\. After that, what differs isn't what was listed, so nothing was updated yet\./,
+    );
+    expect(card(tab)).not.toContain('The file changed');
+    expect(card(tab)).toContain('Heading c');
+    // Someone changed it there meanwhile.
+    tab.updating.pick('c', 'foundry');
+    tick(tab, 'c');
+    lib.compareEntry.mockResolvedValue(compared([diff('c')]));
+    lib.updateEntry.mockResolvedValue({
+      changed: compared([diff('d')], { foundry: 'edited since' }),
+    });
+    await tab.update();
+    expect(card(tab)).toMatch(
+      /Foundry changed since this list was made, so nothing was updated\. 1 edit is saved in the app\./,
+    );
+  });
+
+  it('one that only took an earlier one out is told as that, not as saved', async () => {
+    const TAKEN = `1 edit was taken out of the app, as Foundry has this file's own value again.`;
+    const range = { id: 'range' };
+    extra = { edits: [range] };
+    const opened = async () => {
+      const tab = await open(compared([inFoundry('a')]));
+      const page = tab.page!;
+      page.changeEdits = async () => void (page.edits = []);
+      tick(tab, 'a');
+      return tab;
+    };
+    let tab = await opened();
+    await tab.update();
+    expect(tab.updating.result).toMatchObject({ saved: 0, taken: 1 });
+    expect(card(tab)).toContain(TAKEN);
+    expect(card(tab)).not.toMatch(/saved in the app|Nothing was sent/);
+
+    tab = await opened();
+    lib.updateEntry.mockResolvedValue({ changed: compared([diff('c')]) });
+    await tab.update();
+    expect(card(tab)).toContain(`${TAKEN} After that, what differs`);
+
+    tab = await opened();
+    lib.updateEntry.mockRejectedValue(new Error('The world went away.'));
+    await tab.update();
+    expect(card(tab)).toMatch(/The world went away\..*1 edit was taken out/);
+  });
+
+  it('one is set aside as this world has it, whose ids can tell more than the file', async () => {
+    const [range, uses] = ['range', 'uses'].map((id) => ({ id }));
+    extra = {
+      edits: [range, uses],
+      editsOf: () => [
+        { edit: range, aside: true },
+        { edit: uses, aside: false },
+      ],
+    };
+    lib.compareEntry.mockResolvedValue(
+      compared([], { edits: [range], aside: [uses] } as object),
+    );
+    const tab = await tabOf('prepare');
+    const asides = () => tab.savedEdits.map(({ aside }) => aside);
+    expect(asides()).toEqual([true, false]);
+    await rest(tab);
+    expect(asides()).toEqual([false, true]);
+  });
+
+  it('no tick changes while something else goes on', async () => {
+    const tab = await open(compared([inFoundry('a')]));
+    (tab.page as { sending: string | null }).sending = 'fury';
+    expect(isDisabled(actionTag(card(tab), 'save-edit'))).toBe(true);
+    tick(tab, 'a');
+    expect(tab.keep).toEqual({});
+  });
+
+  it('Replace names what was added there, as that is lost too', async () => {
+    lib.compareEntry.mockResolvedValue(withBlast());
+    const tab = await tabOf('send');
+    tab.replacing = true;
+    await settle();
+    expect(sendCard(tab)).toContain('Hot Wax › Blast: Added, Saving throw');
+    expect(sendCard(tab)).not.toContain('No changes made in Foundry');
+    lib.compareEntry.mockResolvedValue(compared([diff('a')]));
+    const none = await tabOf('send');
+    none.replacing = true;
+    await settle();
+    expect(sendCard(none)).toContain('No changes made in Foundry were found');
   });
 });
 
@@ -752,7 +1067,10 @@ describe('What nothing can say for sure', () => {
           diff('a'),
           inFoundry('b', { doc: 'class|hot', pick: null, foundry: null }),
         ],
-        { unsure: [{ key: 'class|hot', name: 'Hot Wax', files }] },
+        {
+          docs: docsOf(['fury', true], ['hot', false]),
+          unsure: [{ key: 'class|hot', name: 'Hot Wax', files }],
+        },
       ),
     );
     const tab = await tabOf('update');
@@ -871,6 +1189,17 @@ describe('Updating', () => {
     expect(tab.picks.a).toBe('foundry');
   });
 
+  it('nor a tick', async () => {
+    const { tab, finish } = await pressed(diff('a'), diff('b'));
+    tab.updating.keepInApp('a', true);
+    await finish();
+    expect(changeEdits).not.toHaveBeenCalled();
+    lib.compareEntry.mockResolvedValue(compared([inFoundry('c')]));
+    await rest(tab);
+    tab.updating.keepInApp('c', true);
+    expect(tab.keep).toEqual({ c: true });
+  });
+
   it('nor by the buttons for a whole section', async () => {
     const { tab, finish } = await pressed(untold('a'), untold('b'));
     tab.updating.pickAll('foundry');
@@ -927,6 +1256,14 @@ describe('Updating', () => {
     expect(tab.picks).toEqual({ a: 'file', b: 'foundry' });
   });
 
+  it('still says what came of it once the world is closed, and that none is open', async () => {
+    const tab = await ready(diff('a'));
+    await tab.update();
+    bridge.clients = [];
+    expect(card(tab)).toContain('Updated in greyhollow.');
+    expect(card(tab)).toContain('No world is open.');
+  });
+
   it('keeps what came of it for a card that was closed, until it was seen', async () => {
     const tab = await ready(diff('a'));
     const run = tab.update();
@@ -971,7 +1308,7 @@ describe('Undo', () => {
     expect(lib.undoUpdate.mock.calls[0][1]).toEqual({ evenIfChanged: false });
     const body = card(tab);
     expect(body).toMatch(
-      /Something the update added is removed, even if it was edited in Foundry since/,
+      /Something the update added is removed, even if it was edited in Foundry since, unless another entry goes with it/,
     );
     expect(hasAction(body, 'confirm-undo')).toBe(true);
     expect(hasAction(body, 'undo-update')).toBe(false);
@@ -983,6 +1320,42 @@ describe('Undo', () => {
     expect(lib.undoUpdate.mock.calls[2][1]).toEqual({ evenIfChanged: true });
     expect(card(tab)).toContain('The last update was undone');
     expect(hasAction(card(tab), 'confirm-undo')).toBe(false);
+  });
+
+  it('says which file it could not read, when that is why it left something', async () => {
+    const tab = await undoable();
+    lib.undoUpdate.mockResolvedValue({
+      kept: ['Hot Wax'],
+      unread: ['Tallow.json: No such file.'],
+    });
+    await tab.undo();
+    expect(card(tab)).toMatch(/couldn't read.*Tallow\.json: No such file\./);
+    lib.undoUpdate.mockResolvedValue({ kept: ['Hot Wax'] });
+    await tab.undo();
+    expect(card(tab)).toContain('Hot Wax');
+    expect(card(tab)).not.toContain("couldn't read");
+  });
+
+  it('says before and after that edits saved with the update stay in the app', async () => {
+    const STAY = 'The edits it saved in the app stay there';
+    let tab = await undoable();
+    expect(card(tab)).not.toContain(STAY);
+    lib.undoOf.mockResolvedValue({ at: AT, saved: ['range', 'gone'] });
+    extra = { edits: [{ id: 'range' }] };
+    tab = await tabOf('update');
+    await tab.updating.readUndo();
+    expect(card(tab)).toContain(STAY);
+    lib.undoUpdate.mockResolvedValue('changed');
+    await tab.undo();
+    expect(card(tab)).toMatch(/Undo anyway/);
+    expect(card(tab)).toContain(STAY);
+    lib.undoUpdate.mockResolvedValue('done');
+    lib.undoOf.mockResolvedValue(null);
+    await tab.updating.undo({ evenIfChanged: true });
+    await tab.updating.readUndo();
+    expect(card(tab)).toMatch(
+      /was undone\. The edits it saved in the app stay/,
+    );
   });
 
   it('drops the question when its card is left', async () => {
@@ -1041,7 +1414,7 @@ describe('Send, for one that is there', () => {
     tab.replacing = true;
     await settle();
     expect(isDisabled(actionTag(sendCard(tab), 'confirm-replace'))).toBe(true);
-    expect(sendCard(tab)).not.toContain('Nothing that came from this file');
+    expect(sendCard(tab)).not.toContain('No changes made in Foundry');
     answer(compared(EDITS));
     await settle();
     expect(sendCard(tab)).toContain('Long Wick: Range, 60 ft');
@@ -1072,7 +1445,7 @@ describe('Send, for one that is there', () => {
     tab.replacing = true;
     await settle();
     expect(sendCard(tab)).toContain('No answer from it.');
-    expect(sendCard(tab)).not.toContain('Nothing that came from this file');
+    expect(sendCard(tab)).not.toContain('No changes made in Foundry');
   });
 
   it('names them before the new text is prepared too, and waits for them', async () => {

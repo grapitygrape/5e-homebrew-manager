@@ -1,0 +1,1061 @@
+/**
+ * The Foundry tab over the real Send to Foundry page, the app's files, the real
+ * comparison and a made-up world: what Update may change of an entry once
+ * nothing that was prepared for it is left, what the send noted of that, and an
+ * edit made in Foundry on its way into the app and out again.
+ */
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { emptyOverlay } from '../engine/intake/overlay.ts';
+import {
+  emptyIntakeState,
+  recordHash,
+  recordKeyId,
+} from '../engine/intake/state.ts';
+import { SIDE_ARRAY } from '../engine/intake/families.ts';
+import type { IntakeOverlay, IntakeState } from '../engine/intake/index.ts';
+import {
+  BRIDGE_FEATURES,
+  type BridgeClientInfo,
+} from '../engine/foundry/types.ts';
+import type { Obj } from '../util.ts';
+import { disk, fakeApi, readableWorld, resetDisk } from './fake-world.ts';
+
+const GREYHOLLOW = {
+  clientId: 'c',
+  world: 'Greyhollow',
+  worldId: 'greyhollow',
+  origin: 'http://localhost:30000',
+  features: Object.values(BRIDGE_FEATURES),
+} as BridgeClientInfo;
+
+vi.mock('#lib/state/foundry.svelte.ts', () => ({
+  foundry: {
+    status: {
+      connected: true,
+      clients: [GREYHOLLOW],
+      allowedOrigins: [],
+      refused: [],
+    },
+  },
+}));
+
+const intake = vi.hoisted(() => ({
+  overlay: null as unknown,
+  state: null as unknown,
+  results: {} as Record<string, unknown>,
+  calls: [] as unknown[],
+}));
+vi.mock('#lib/api/index.ts', async (original) => {
+  const { fakeApi: api } = await import('./fake-world.ts');
+  return {
+    ...(await original<object>()),
+    ...api,
+    isTauri: () => false,
+    getCapabilities: async () => null,
+    TAURI_CAPABILITIES: {},
+    getIntakeFiles: async () =>
+      structuredClone({
+        ...intake,
+        problems: [],
+        replied: Object.keys(intake.results),
+        canUndo: false,
+      }),
+    getIntakeOverlay: async () => structuredClone(intake.overlay),
+    applyIntakeDecisions: async (
+      _f: string,
+      overlay: unknown,
+      state: unknown,
+    ) => Object.assign(intake, { overlay, state }),
+    getSettings: async () => ({ app: {} }),
+    getPreviewData: async () => ({ indexes: {} }),
+    getPreviewSiteFiles: async () => ({}),
+    findFoundryCopies: async () => ({ copies: [], unread: [] }),
+  };
+});
+
+const { updateEntry } = await import('../foundry-update.ts');
+const { FoundryTab } = await import('./foundry-tab.svelte.ts');
+const { SendPage } = await import('./send-page.svelte.ts');
+
+const AT = '2026-12-20T12:00:00Z';
+const SPARK = { prop: 'spell', name: 'Tallow Spark', source: 'TTR' };
+const CANDLE = { prop: 'item', name: 'Cinderwax Candle', source: 'TTR' };
+type Key = typeof SPARK;
+/** Its two features are what's prepared of it. */
+const CHANDLER = { prop: 'class', name: 'Chandler', source: 'TTR' };
+const FEATURES = ['Hot Wax', 'Snuff'].map((name, i) => ({
+  prop: 'classFeature',
+  name,
+  source: 'TTR',
+  className: CHANDLER.name,
+  classSource: 'TTR',
+  level: i + 1,
+}));
+/** A subclass can add spells to its class's list, in the Spell Lists journal. */
+const FURY = {
+  prop: 'subclass',
+  name: 'Guild of Fury',
+  source: 'TTR',
+  className: CHANDLER.name,
+  classSource: 'TTR',
+};
+const RAGE = {
+  prop: 'subclassFeature',
+  name: 'Waxen Rage',
+  source: 'TTR',
+  className: CHANDLER.name,
+  classSource: 'TTR',
+  subclassShortName: 'Fury',
+  subclassSource: 'TTR',
+  level: 3,
+};
+/** What is asked about of an entry, when that isn't the entry alone. */
+const PARTS = new Map<Key, Key[]>([
+  [CHANDLER, FEATURES],
+  [FURY, [FURY, RAGE]],
+]);
+
+const spark = (text: string, more: Obj = {}): Obj => ({
+  name: SPARK.name,
+  source: 'TTR',
+  level: 1,
+  school: 'V',
+  time: [{ number: 1, unit: 'action' }],
+  range: { type: 'point', distance: { type: 'feet', amount: 30 } },
+  components: { v: true },
+  duration: [{ type: 'instant' }],
+  entries: [text],
+  ...more,
+});
+/** The exporter makes a save of this by itself. */
+const burning = (start: string) =>
+  spark(
+    `${start} The target makes a Dexterity saving throw, taking {@damage 2d6} fire damage on a failed save.`,
+    { savingThrow: ['dexterity'], damageInflict: ['fire'] },
+  );
+const candle = (text: string, more: Obj = {}): Obj => ({
+  name: CANDLE.name,
+  source: 'TTR',
+  rarity: 'uncommon',
+  wondrous: true,
+  entries: [text],
+  ...more,
+});
+
+let w: ReturnType<typeof readableWorld>;
+beforeEach(() => {
+  resetDisk();
+  w = readableWorld({
+    _meta: {
+      sources: [{ json: 'TTR', abbreviation: 'TTR', full: 'The Tallow Road' }],
+    },
+  });
+  const { io } = w;
+  fakeApi.readHomebrewFile.mockImplementation(io.read);
+  fakeApi.getItemPrices.mockResolvedValue({ rows: [] });
+  fakeApi.getFoundryWorldInfo.mockImplementation(io.worldInfo);
+  fakeApi.openFoundryPack.mockImplementation(io.openPack);
+  fakeApi.writeFoundryPack.mockImplementation(io.writePack);
+  fakeApi.readFoundryPack.mockImplementation(io.readPack!);
+  Object.assign(intake, {
+    overlay: emptyOverlay(),
+    state: emptyIntakeState(),
+    results: {},
+    calls: [],
+  });
+});
+
+/** The one entry the file has. */
+let key: Key;
+const write = (of: Key, record: Obj): void => {
+  key = of;
+  w.file.brew[of.prop] = [record];
+};
+const record = () => (w.file.brew[key.prop] as Obj[])[0];
+/** The class, each feature with this text. */
+const writeClass = (text: string): void => {
+  write(CHANDLER, {
+    name: CHANDLER.name,
+    source: 'TTR',
+    hd: { number: 1, faces: 8 },
+    proficiency: ['con', 'wis'],
+    startingProficiencies: {},
+    classFeatures: FEATURES.map((f) => `${f.name}|Chandler|TTR|${f.level}`),
+  });
+  w.file.brew.classFeature = FEATURES.map(({ prop: _, ...f }) => ({
+    ...f,
+    entries: [text],
+  }));
+};
+
+/** What of the entry is asked about, with its text as it is now. */
+const asked = () =>
+  (PARTS.get(key) ?? [key]).map((k) => {
+    const all = w.file.brew[k.prop] as Obj[];
+    const hash = recordHash(all.find((r) => r.name === k.name)!);
+    return { id: recordKeyId(k), key: k, hash };
+  });
+
+/** How the last request about it went. */
+function answered(status: 'accepted' | 'invalid'): void {
+  const records = asked();
+  const ids = records.map((r) => r.id);
+  intake.state = {
+    ...emptyIntakeState(),
+    records: Object.fromEntries(
+      records.map((r) => [r.id, { ...r, status, call: 'c1', at: AT }]),
+    ),
+    calls: { c1: { id: 'c1', records: ids, sentAt: AT, repliedAt: AT } },
+  } as unknown as IntakeState;
+  intake.calls = [
+    { id: 'c1', kind: key.prop, label: 'All', families: [], records },
+  ];
+  const verdict = status === 'invalid' ? 'invalid' : 'change';
+  const none = {
+    errors: [],
+    warnings: [],
+    flags: [],
+    leftOut: [],
+    quotes: [],
+    proposed: {},
+  };
+  intake.results = {
+    c1: {
+      call: 'c1',
+      checkedAt: AT,
+      errors: [],
+      records: records.map((r) => ({
+        id: r.id,
+        key: r.key,
+        verdict,
+        why: '',
+        ...none,
+      })),
+    },
+  };
+}
+/** It was prepared, with this for Foundry in each part. */
+function prepared(data: Obj): void {
+  answered('accepted');
+  const made = { call: 'c1', dnd5e: '6.1.2', acceptedAt: AT, why: '' };
+  const records = asked().map((r) => {
+    const { prop, ...named } = r.key;
+    const side = { array: SIDE_ARRAY[prop], entry: { ...named, ...data } };
+    return [r.id, { ...r, ...made, side }];
+  });
+  intake.overlay = {
+    ...emptyOverlay(),
+    records: Object.fromEntries(records),
+  } as IntakeOverlay;
+}
+const COLD_SAVE = {
+  type: 'save',
+  foundryId: 'drip',
+  save: { ability: ['con'], dc: { calculation: 'spellcasting' } },
+  damage: {
+    onSave: 'half',
+    parts: [{ number: 4, denomination: 6, types: ['cold'] }],
+  },
+};
+const DRIP = { activities: [{ ...COLD_SAVE, name: 'Drip' }] };
+/** Only its values tell it from the save the exporter makes. */
+const NAMELESS = { activities: [COLD_SAVE] };
+
+const settle = () => new Promise((r) => setTimeout(r, 5));
+/** The tab with the cursor in the entry, and the world read. */
+async function resting() {
+  const page = new SendPage('Tallow.json');
+  const tab = new FoundryTab({ page, saveFirst: async () => '' });
+  await tab.read(1);
+  await page.checkWorld(GREYHOLLOW);
+  tab.follow({ prop: key.prop, entity: record(), dirty: false });
+  return tab;
+}
+/** The same with its Update card open, compared. */
+async function opened() {
+  const tab = await resting();
+  tab.open = 'update';
+  await tab.updating.compareOnce();
+  expect(tab.updating.problem).toBe('');
+  return tab;
+}
+type Tab = Awaited<ReturnType<typeof opened>>;
+/** All of it, whatever is there. `says`: why it stops. */
+async function send(says = '') {
+  const tab = await opened();
+  tab.open = 'send';
+  await tab.send([], { replace: true });
+  await settle();
+  expect(tab.sendError).toContain(says);
+  if (!says) expect(tab.sendError).toBe('');
+}
+async function update(says = '') {
+  const tab = await opened();
+  expect(tab.updating.canUpdate).toBe(true);
+  await tab.updating.update();
+  await settle();
+  expect(tab.updating.result?.error).toContain(says);
+  if (!says) expect(tab.updating.result?.error).toBe('');
+}
+const updateLine = (tab: Tab) => tab.cards.find((c) => c.id === 'update')!.line;
+const system = () => w.named(key.name)[0].system as Obj;
+const buttons = () =>
+  Object.values((system().activities ?? {}) as Obj) as Obj[];
+const line = () => Object.values(Object.values(disk.log.worlds)[0].rows)[0];
+
+/** Update waits for Prepare, and pressed all the same it writes nothing. */
+async function isHeld() {
+  const before = structuredClone([...w.docs]);
+  const tab = await opened();
+  // The page itself dropped what was prepared.
+  expect((intake.overlay as IntakeOverlay).records).toEqual({});
+  expect(updateLine(tab)).toBe('Look over the new text first');
+  expect(tab.updating.canUpdate).toBe(false);
+  await tab.updating.update();
+  expect([...w.docs]).toEqual(before);
+  return tab;
+}
+
+describe('an entry sent with what was prepared, once the answer to its new text failed', () => {
+  it.each([
+    {
+      // The exporter makes its own version of it, so nothing would go missing.
+      what: 'its save and damage',
+      of: SPARK,
+      data: NAMELESS as Obj,
+      texts: [burning('Wax drips.'), burning('Hot wax drips.')],
+      sent: {
+        activities: { dripxxxxxxxxxxxx: { save: { ability: ['con'] } } },
+      },
+      lists: ['Save', 'Damage'],
+    },
+    {
+      what: 'its uses',
+      of: CANDLE,
+      data: {
+        system: {
+          uses: { max: '3', recovery: [{ period: 'lr', type: 'recoverAll' }] },
+        },
+      } as Obj,
+      texts: [candle('It burns.'), candle('It burns hot.')],
+      sent: { uses: { max: '3' } },
+      lists: ['Charges'],
+    },
+    {
+      what: 'its type',
+      of: CANDLE,
+      data: { system: { type: { value: 'trinket' } } } as Obj,
+      texts: [candle('It burns.'), candle('It burns hot.')],
+      sent: { type: { value: 'trinket' } },
+      lists: ['Type'],
+    },
+  ])('keeps $what until it is to go as text', async (c) => {
+    write(c.of, c.texts[0]);
+    prepared(c.data);
+    await send();
+    expect(system()).toMatchObject(c.sent);
+    write(c.of, c.texts[1]);
+    answered('invalid');
+    const tab = await isHeld();
+
+    await tab.asTextOnly(recordKeyId(key));
+    await tab.updating.compareOnce();
+    expect(updateLine(tab)).toMatch(/changes to send/);
+    expect(tab.updating.comparison!.differences.map((d) => d.what)).toEqual(
+      expect.arrayContaining(c.lists),
+    );
+    await update();
+    expect(system()).not.toMatchObject(c.sent);
+  });
+});
+
+describe('an entry sent as text, then prepared, of which not all was noted', () => {
+  const burns = (start: string) =>
+    `${start} A creature makes a DC 13 Dexterity saving throw, taking {@damage 2d6} fire damage on a failed save.`;
+  /** Sent as text, then prepared; the line it has. */
+  const ready = async () => {
+    writeClass(burns('Wax drips.'));
+    await send();
+    prepared({
+      system: { uses: { max: '3' } },
+      activities: [
+        {
+          ...COLD_SAVE,
+          save: { ability: ['con'], dc: { calculation: '', formula: '15' } },
+        },
+      ],
+    });
+    expect(line().prepared).toBe(false);
+    return structuredClone(line());
+  };
+  const refused = () => void w.refuse.add('Snuff');
+  /** Foundry goes away once it has written, before it says so. */
+  const lost = () =>
+    void (w.hooks.written = () => void (w.state.closed = true));
+  const AWAY = 'Foundry went away.';
+  it.each([
+    { what: 'a send Foundry took part of', go: send, fails: refused },
+    { what: 'an update Foundry took part of', go: update, fails: refused },
+    {
+      what: "an update whose copies couldn't be saved",
+      go: update,
+      fails: () => void (disk.noCopies = true),
+    },
+    { what: 'a send without an answer', go: send, fails: lost, says: AWAY },
+    { what: 'an update without one', go: update, fails: lost, says: AWAY },
+  ])('$what: only the mark on its line is new', async (c) => {
+    const before = await ready();
+    c.fails();
+    await c.go(c.says);
+    w.refuse.clear();
+    disk.noCopies = false;
+    w.hooks.written = () => undefined;
+    w.state.closed = false;
+    expect(w.named('Hot Wax')[0].system).toMatchObject({ uses: { max: '3' } });
+    expect(line()).toStrictEqual({ ...before, prepared: true });
+
+    writeClass(burns('Hot wax drips.'));
+    answered('invalid');
+    await isHeld();
+  });
+
+  it.each([
+    { what: 'a send', go: send },
+    { what: 'an update', go: update },
+  ])("$what writes nothing when that can't be noted", async ({ go }) => {
+    const before = await ready();
+    const docs = structuredClone([...w.docs]);
+    disk.noLog = true;
+    await go('The disk is full.');
+    expect([...w.docs]).toEqual(docs);
+    expect(line()).toStrictEqual(before);
+  });
+
+  it('an update that leaves everything as it is adds no mark', async () => {
+    await ready();
+    const { comparison } = (await opened()).updating;
+    const none = comparison!.differences.map((d) => [d.id, 'foundry']);
+    await updateEntry(comparison!, Object.fromEntries(none));
+    expect(line().prepared).toBe(false);
+  });
+});
+
+describe('an update that writes only the spells a subclass adds', () => {
+  const adds = (...names: string[]) => [
+    { expanded: { s1: names.map((n) => `${n}|TTR`) } },
+  ];
+  const writeFury = (text: string, more: Obj = {}): void => {
+    const { prop: _, ...named } = FURY;
+    const { prop: __, ...feature } = RAGE;
+    write(FURY, {
+      ...named,
+      shortName: 'Fury',
+      subclassFeatures: ['Waxen Rage|Chandler|TTR|Fury|TTR|3'],
+      ...more,
+    });
+    w.file.brew.subclassFeature = [{ ...feature, entries: [text] }];
+    w.file.brew.spell = ['Tallow Spark', 'Snuff Out'].map((name) => ({
+      ...spark('Wax drips.'),
+      name,
+    }));
+  };
+  const USES = { uses: { max: '3' } };
+  /** How many spells the journal adds. */
+  const added = () => {
+    const pages = w.named('Spell Lists').flatMap((d) => d.pages as Obj[]);
+    return pages.flatMap((p) => (p.system as Obj).spells).length;
+  };
+  /** What it wrote, by compendium. */
+  async function updated(): Promise<string[]> {
+    w.log.length = 0;
+    await update();
+    return w.log.filter((l) => l.action === 'write').map((l) => l.pack);
+  }
+  async function isSent(): Promise<void> {
+    const { page, updating, row } = await opened();
+    expect(page!.inWorld(row!).is).toBe('sent');
+    expect(updating.comparison!.differences).toEqual([]);
+  }
+
+  it.each([
+    {
+      what: 'no mark',
+      ready: async () => {
+        prepared({ system: USES });
+        await send();
+        delete line().prepared;
+      },
+    },
+    {
+      what: 'the mark of text',
+      ready: async () => {
+        await send();
+        expect(line().prepared).toBe(false);
+        // The GM had made by hand what is prepared now, so nothing of it is left to write.
+        for (const { name } of [FURY, RAGE])
+          w.edit(name, ({ system: s }) => {
+            const its = s as Obj;
+            its.uses = { ...(its.uses as Obj), ...USES.uses };
+          });
+        prepared({ system: USES });
+      },
+    },
+  ])('keeps its new line, which had $what', async ({ ready }) => {
+    writeFury('It burns.', { additionalSpells: adds('Tallow Spark') });
+    await ready();
+    const before = structuredClone(line());
+    writeFury('It burns.', {
+      additionalSpells: adds('Tallow Spark', 'Snuff Out'),
+    });
+    // Spells written by hand are asked about first, as an answer could go over them.
+    expect((await opened()).updating.canUpdate).toBe(false);
+    prepared({ system: USES });
+    expect(await updated()).toEqual(['world.spellList']);
+    expect(added()).toBe(2);
+    expect(line().hash).not.toBe(before.hash);
+    expect(line().at > before.at).toBe(true);
+    expect(line().prepared).toBe(true);
+    await isSent();
+  });
+
+  it('marks the new line too: the spells can be what was prepared', async () => {
+    writeFury('It burns.');
+    await send();
+    prepared({});
+    const { records } = intake.overlay as IntakeOverlay;
+    const value = adds('Tallow Spark');
+    Object.assign(records[recordKeyId(FURY)], {
+      native: [{ field: 'additionalSpells', value, quote: '' }],
+    });
+    expect(await updated()).toEqual(['world.spellList']);
+    expect(added()).toBe(1);
+    await isSent();
+
+    writeFury('It burns hot.');
+    answered('invalid');
+    await isHeld();
+    expect(added()).toBe(1);
+  });
+});
+
+describe('an entry sent as text', () => {
+  const types = () => buttons().map((a) => a.type);
+  it.each([
+    {
+      what: 'a spell whose damage is gone',
+      of: SPARK,
+      sent: [burning('Wax drips.'), ['save']] as const,
+      now: [spark('Wax drips.'), ['utility']] as const,
+    },
+    {
+      what: 'an item whose spells are gone',
+      of: CANDLE,
+      sent: [
+        candle('You can cast a spell.', { attachedSpells: ['light'] }),
+        ['utility'],
+      ] as const,
+      now: [candle('It is just wax.'), []] as const,
+    },
+  ])('can be updated as text: $what', async ({ of, sent, now }) => {
+    write(of, sent[0]);
+    await send();
+    expect(types()).toEqual(sent[1]);
+    write(of, now[0]);
+    const tab = await opened();
+    expect(updateLine(tab)).toMatch(/changes to send/);
+    expect(tab.updating.wentAsText).toBe(true);
+    await update();
+    expect(types()).toEqual(now[1]);
+  });
+});
+
+it('a line from before sends noted it: only what would go for good is kept', async () => {
+  const unmarked = () => delete line().prepared;
+  write(SPARK, spark('Wax drips.'));
+  prepared(DRIP);
+  await send();
+  unmarked();
+  write(SPARK, spark('Hot wax drips.'));
+  answered('invalid');
+  const held = await isHeld();
+  expect(held.updating.wentAsText).toBe(false);
+
+  write(SPARK, burning('Wax drips.'));
+  prepared(NAMELESS);
+  await send();
+  unmarked();
+  write(SPARK, burning('Hot wax drips.'));
+  answered('invalid');
+  await update();
+  expect(line()).not.toHaveProperty('prepared');
+});
+
+it('the note outlasts an update, comes with one that takes what was prepared, and is made anew by a send', async () => {
+  write(SPARK, spark('Wax drips.'));
+  await send();
+  expect(line().prepared).toBe(false);
+  write(SPARK, spark('Hot wax drips.'));
+  await update();
+  expect(line().prepared).toBe(false);
+
+  prepared(DRIP);
+  await update();
+  expect(line().prepared).toBe(true);
+  const { updating } = await opened();
+  await updating.readUndo();
+  await updating.undo();
+  expect(line().prepared).toBe(false);
+  await update();
+  expect(line().prepared).toBe(true);
+  write(SPARK, spark('Cold wax drips.'));
+  intake.overlay = emptyOverlay();
+  intake.state = emptyIntakeState();
+  intake.results = {};
+  intake.calls = [];
+  expect((await opened()).updating.canUpdate).toBe(false);
+  await send();
+  expect(line().prepared).toBe(false);
+});
+
+describe('an edit made in Foundry', () => {
+  beforeEach(() => write(SPARK, spark('Wax drips on a creature.')));
+  const doc = () => w.named(SPARK.name)[0];
+  const range = () => ((doc().system as Obj).range as Obj).value;
+  const reach = (feet: string) =>
+    w.edit(
+      SPARK.name,
+      (d) => void (((d.system as Obj).range as Obj).value = feet),
+    );
+  /** Sent, then its range changed in Foundry. */
+  async function edited() {
+    await send();
+    reach('60');
+    return opened();
+  }
+  const listed = (tab: Tab) =>
+    tab.comparison!.differences.map((d) => [d.what, d.under, d.pick]);
+  const tick = (tab: Tab, what: string) =>
+    tab.updating.keepInApp(
+      tab.comparison!.differences.find((d) => d.what === what)!.id,
+      true,
+    );
+  const update = async (tab: Tab) => {
+    await tab.update();
+    await settle();
+    await tab.updating.compareOnce();
+  };
+
+  it('is saved in the app, goes with every later update, and leaves with Remove', async () => {
+    const tab = await edited();
+    expect(listed(tab)).toEqual([['Range', 'foundry', 'foundry']]);
+    expect([tab.keep, tab.updating.canUpdate]).toEqual([{}, false]);
+    tick(tab, 'Range');
+    expect(Object.values(tab.keep)).toEqual([true]);
+    w.log.length = 0;
+    await update(tab);
+    expect(tab.updating.result).toMatchObject({ error: '', saved: 1 });
+    expect(disk.edits).toHaveLength(1);
+    // Foundry has it already.
+    expect(w.log).toEqual([]);
+    expect(tab.page!.inWorld(tab.row!).is).toBe('sent');
+    // Not an edit any more: the file has it too.
+    expect(listed(tab)).toEqual([]);
+    expect(updateLine(tab)).toBe('Up to date');
+
+    write(SPARK, spark('Hot wax drips on a creature.'));
+    const later = await opened();
+    expect(listed(later).map(([what]) => what)).toEqual(['Description']);
+    await update(later);
+    expect(JSON.stringify(doc())).toContain('Hot wax');
+    expect(range()).toBe('60');
+
+    expect(later.savedEdits).toMatchObject([
+      { edit: { what: 'Range' }, aside: false },
+    ]);
+    await later.removeEdit(later.savedEdits[0].edit.id);
+    expect([later.savedEdits, disk.edits]).toEqual([[], []]);
+    // The last update had it, so now it's the file that differs.
+    await later.updating.compareOnce();
+    expect(listed(later)).toEqual([['Range', 'file', 'file']]);
+    expect(updateLine(later)).toBe('1 change to send');
+    await update(later);
+    expect(range()).toBe('30');
+    expect(updateLine(later)).toBe('Up to date');
+  });
+
+  it("stays saved when the update stops after that, and is Foundry's again once removed", async () => {
+    const tab = await edited();
+    tick(tab, 'Range');
+    w.hooks.before = () => {
+      if (disk.edits.length) throw new Error('Foundry went away.');
+    };
+    await tab.update();
+    expect(tab.updating.result).toMatchObject({
+      error: 'Foundry went away.',
+      saved: 1,
+    });
+    expect(disk.edits).toHaveLength(1);
+    w.hooks.before = () => undefined;
+    await tab.removeEdit(disk.edits[0].id);
+    await tab.updating.compareOnce();
+    expect(listed(tab)).toEqual([['Range', 'foundry', 'foundry']]);
+    expect(updateLine(tab)).toBe('Up to date');
+  });
+
+  /** Nothing is left to press, and nothing says there is. */
+  const isSettled = (tab: Tab) => {
+    expect(tab.page!.inWorld(tab.row!).is).toBe('sent');
+    expect(updateLine(tab)).toBe('Up to date');
+    expect(tab.updating.canUpdate).toBe(false);
+  };
+
+  describe('needs no press once the file has nothing left to send', () => {
+    it('when Foundry went away after it was saved', async () => {
+      const tab = await edited();
+      const { at } = tab.page!.inWorld(tab.row!);
+      tick(tab, 'Range');
+      w.hooks.before = () => {
+        if (disk.edits.length) throw new Error('Foundry went away.');
+      };
+      await tab.update();
+      await settle();
+      w.hooks.before = () => undefined;
+      w.log.length = 0;
+      await tab.updating.compareOnce();
+      isSettled(tab);
+      expect(w.log).toEqual([]);
+      // It wasn't sent again.
+      expect(tab.page!.inWorld(tab.row!).at).toBe(at);
+      // What the update came to is still told.
+      expect(tab.updating.result).toMatchObject({ saved: 1 });
+      expect(range()).toBe('60');
+    });
+
+    it('when something else was edited in Foundry between the save and the write', async () => {
+      const tab = await edited();
+      tick(tab, 'Range');
+      w.hooks.before = () => {
+        if (disk.edits.length && (doc().system as Obj).level !== 2)
+          w.edit(SPARK.name, (d) => void ((d.system as Obj).level = 2));
+      };
+      await tab.update();
+      await settle();
+      w.hooks.before = () => undefined;
+      expect(tab.updating.moved).toBe('foundry');
+      const were = listed(tab);
+      expect(were).toEqual([['Level', 'foundry', 'foundry']]);
+      w.log.length = 0;
+      // And once more while that is noted: then that is listed first.
+      w.hooks.before = () => {
+        if (tab.page!.sending !== null)
+          w.edit(SPARK.name, (d) => void ((d.system as Obj).level = 3));
+        w.hooks.before = () => undefined;
+      };
+      const asked = tab.updating.toCompare;
+      await tab.updating.compareOnce();
+      expect(tab.page!.inWorld(tab.row!).is).toBe('changed');
+      expect(tab.comparison!.differences[0].foundry).toContain('3');
+      expect([tab.updating.moved, tab.updating.movedAfterSaving]).toEqual([
+        'foundry',
+        1,
+      ]);
+      expect(tab.updating.toCompare).toBe(asked);
+      await tab.updating.compareOnce();
+      isSettled(tab);
+      expect(w.log).toEqual([]);
+      expect(tab.updating.moved).toBe('foundry');
+      expect(listed(tab)).toEqual(were);
+      // The same when it's looked at again.
+      expect(listed(await opened())).toEqual(were);
+    });
+
+    it('when an edit that was no longer used is removed', async () => {
+      const tab = await edited();
+      tick(tab, 'Range');
+      await update(tab);
+      const range45 = { type: 'point', distance: { type: 'feet', amount: 45 } };
+      write(SPARK, spark('Wax drips on a creature.', { range: range45 }));
+      const later = await opened();
+      later.updating.pick(later.comparison!.differences[0].id, 'file');
+      await update(later);
+      expect(range()).toBe('45');
+      expect(later.page!.inWorld(later.row!).is).toBe('sent');
+      await later.removeEdit(later.savedEdits[0].edit.id);
+      w.log.length = 0;
+      await later.updating.compareOnce();
+      isSettled(later);
+      expect(w.log).toEqual([]);
+      // Undo is still of the update before, and has nothing to ask.
+      await later.updating.readUndo();
+      await later.undo();
+      expect(later.updating.asksUndo).toBe(false);
+      expect(range()).toBe('60');
+    });
+  });
+
+  describe('and the version the log has of the entry is another', () => {
+    /** Sent and edited, in a log that has an older version of it. */
+    const outdated = async () => {
+      await send();
+      reach('60');
+      line().hash = 'older';
+    };
+    const standsAs = (tab: Tab) => tab.page!.inWorld(tab.row!).is;
+
+    it("says nothing else when that can't be noted, and tries at the next comparison", async () => {
+      await outdated();
+      for (const no of ['noLog', 'noCopies', 'noUndo'] as const) {
+        disk[no] = true;
+        const tab = await opened();
+        expect([standsAs(tab), updateLine(tab)]).toEqual([
+          'changed',
+          'Up to date',
+        ]);
+        expect([tab.problem, tab.updating.result]).toEqual(['', null]);
+        disk[no] = false;
+        // Not over and over.
+        const asked = tab.updating.toCompare;
+        await tab.updating.compareOnce();
+        expect([standsAs(tab), tab.updating.toCompare]).toEqual([
+          'changed',
+          asked,
+        ]);
+        await tab.compare();
+        isSettled(tab);
+        line().hash = 'older';
+      }
+    });
+
+    it('waits for what runs in the book', async () => {
+      await outdated();
+      const tab = await resting();
+      const page = tab.page!;
+      page.phase = 'translating';
+      await tab.updating.compareOnce();
+      expect([standsAs(tab), updateLine(tab)]).toEqual([
+        'changed',
+        'Up to date',
+      ]);
+      const asked = tab.updating.toCompare;
+      page.phase = '';
+      // The pane follows this.
+      expect(tab.updating.toCompare).not.toBe(asked);
+      await tab.updating.compareOnce();
+      isSettled(tab);
+    });
+
+    it('has the world read again when a part of it was removed meanwhile', async () => {
+      writeClass('Wax drips.');
+      await send();
+      line().hash = 'older';
+      const before = structuredClone(line());
+      const tab = await resting();
+      expect(standsAs(tab)).toBe('changed');
+      w.remove('Snuff');
+      await tab.updating.compareOnce();
+      expect(line()).toEqual(before);
+      expect(standsAs(tab)).toBe('removed');
+    });
+  });
+
+  describe('counts what the app has after it', () => {
+    it('none when Foundry has the value of the file again', async () => {
+      const tab = await edited();
+      tick(tab, 'Range');
+      await update(tab);
+      reach('30');
+      await tab.compare();
+      tick(tab, 'Range');
+      await update(tab);
+      expect(disk.edits).toEqual([]);
+      expect(tab.updating.result).toMatchObject({ saved: 0, taken: 1 });
+      isSettled(tab);
+    });
+
+    it('as Prepare lists them when several go into one', async () => {
+      const button = 'gmDrip0000000000';
+      write(SPARK, burning('Wax drips.'));
+      await send();
+      const buttonsOf = (d: Obj) => (d.system as Obj).activities as Obj;
+      w.edit(SPARK.name, (d) => {
+        buttonsOf(d)[button] = { _id: button, type: 'utility', name: 'Drip' };
+      });
+      const tab = await opened();
+      tab.updating.keepInApp(tab.comparison!.added[0].id, true);
+      await update(tab);
+      expect(tab.savedEdits).toHaveLength(1);
+
+      w.edit(SPARK.name, (d) => {
+        const all = buttonsOf(d);
+        for (const id of Object.keys(all)) if (id !== button) delete all[id];
+        const range = { override: true, value: '90', units: 'ft' };
+        Object.assign(all[button] as Obj, {
+          name: 'Splash',
+          img: 'icons/magic/fire/orb-small-red.webp',
+          range,
+        });
+      });
+      write(SPARK, burning('Hot wax drips.'));
+      await tab.read(2);
+      await tab.updating.compareOnce();
+      for (const d of tab.comparison!.differences)
+        if (d.under === 'foundry') tick(tab, d.what);
+      expect(tab.updating.toSave).toBe(4);
+      await update(tab);
+      expect(tab.savedEdits).toHaveLength(2);
+      expect(tab.updating.result).toMatchObject({ error: '', saved: 2 });
+      await tab.updating.readUndo();
+      await tab.undo();
+      expect(tab.updating.result).toMatchObject({ did: 'undo', saved: 2 });
+    });
+  });
+
+  it("isn't written to Foundry nor called saved when the app can't save it", async () => {
+    const tab = await edited();
+    write(SPARK, spark('Hot wax drips on a creature.'));
+    await tab.read(2);
+    await tab.updating.compareOnce();
+    tick(tab, 'Range');
+    disk.noEditSaves = true;
+    w.log.length = 0;
+    await tab.update();
+    expect(tab.updating.result!.error).toContain('The disk is full.');
+    expect(tab.updating.result!.saved).toBe(0);
+    expect(w.log).toEqual([]);
+    expect(JSON.stringify(doc())).not.toContain('Hot wax');
+  });
+
+  it('is saved as it was shown: changed since, nothing is, and the new one is listed', async () => {
+    const tab = await edited();
+    tick(tab, 'Range');
+    reach('90');
+    await tab.update();
+    expect(disk.edits).toEqual([]);
+    expect(tab.updating.moved).toBe('foundry');
+    expect(tab.comparison!.differences[0].foundry).toContain('90');
+    // What was ticked had another value.
+    expect(tab.keep).toEqual({});
+  });
+
+  it('that the file has moved on from is not used, and says so', async () => {
+    const tab = await edited();
+    tick(tab, 'Range');
+    await update(tab);
+    w.file.brew.spell = [
+      {
+        ...spark('Wax drips on a creature.'),
+        range: { type: 'point', distance: { type: 'feet', amount: 45 } },
+      },
+    ];
+    const later = await opened();
+    expect(later.savedEdits).toMatchObject([{ aside: true }]);
+    expect(listed(later)).toEqual([['Range', 'both', 'foundry']]);
+    expect(updateLine(later)).toBe('1 to pick');
+  });
+
+  it('that adds a button takes the effect it applies with it', async () => {
+    await send();
+    const [button, effect] = ['gmDrip0000000000', 'gmBurned00000000'];
+    w.edit(SPARK.name, (d) => {
+      d.effects = [
+        { _id: effect, type: 'base', name: 'Burned', disabled: false },
+      ];
+      (d.system as Obj).activities = {
+        [button]: {
+          _id: button,
+          type: 'utility',
+          name: 'Drip',
+          effects: [{ _id: effect }],
+        },
+      };
+    });
+    const tab = await opened();
+    const [drip, burned] = [button, effect].map(
+      (id) => tab.comparison!.added.find((a) => a.part[0].id === id)!.id,
+    );
+    expect(tab.updating.savings[drip].takes).toHaveLength(1);
+    tab.updating.keepInApp(drip, true);
+    expect(tab.keep).toEqual({ [drip]: true, [burned]: true });
+    tab.updating.keepInApp(burned, false);
+    expect(tab.keep).toEqual({});
+    // Nor does the button come back with the effect.
+    tab.updating.keepInApp(burned, true);
+    expect(tab.keep).toEqual({ [burned]: true });
+    tab.updating.keepInApp(drip, true);
+    await update(tab);
+    expect(tab.savedEdits.map(({ aside }) => aside)).toEqual([false, false]);
+    expect(tab.comparison!.added).toEqual([]);
+
+    // Without the effect, the button isn't used either.
+    const { edit } = tab.savedEdits.find(
+      (e) => e.edit.part[0].kind === 'effects',
+    )!;
+    await tab.removeEdit(edit.id);
+    expect(tab.savedEdits).toMatchObject([{ aside: true }]);
+    // And that is what the update says too: the file is as it was.
+    await tab.updating.compareOnce();
+    await update(tab);
+    const { warnings } = tab.updating.result!.outcome!;
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toMatch(/isn't saved in the app any more.*Drip/);
+  });
+
+  it("can't be read: nothing is prepared, sent or updated, and it says so once, with the file", async () => {
+    const tab = await edited();
+    disk.noEdits = true;
+    w.log.length = 0;
+    await tab.send([], { replace: true });
+    await tab.update();
+    await tab.prepare();
+    expect(w.log).toEqual([]);
+    expect(tab.open).toBeNull();
+    expect(tab.nothing).toBe("foundry-edits.json couldn't be read.");
+    expect(tab.cards.map((c) => c.id)).toEqual(['image']);
+    // The same while it's read again.
+    const again = tab.page!.load();
+    expect(tab.nothing).toBe("foundry-edits.json couldn't be read.");
+    await again;
+    disk.noEdits = false;
+    await tab.page!.load();
+    expect(tab.nothing).toBe('');
+  });
+
+  it("is told as saved also when the edits can't be read back after it", async () => {
+    const tab = await edited();
+    tick(tab, 'Range');
+    const noEdits = { configurable: true, enumerable: true };
+    Object.defineProperty(disk, 'noEdits', {
+      ...noEdits,
+      get: () => disk.edits.length > 0,
+    });
+    await tab.update();
+    Object.defineProperty(disk, 'noEdits', {
+      ...noEdits,
+      value: false,
+      writable: true,
+    });
+    expect(tab.updating.result).toMatchObject({
+      error: "foundry-edits.json couldn't be read.",
+      saved: 1,
+    });
+  });
+
+  it('and Undo leaves it saved, which it knows of the update that saved it', async () => {
+    write(SPARK, spark('Hot wax drips on a creature.'));
+    const tab = await edited();
+    write(SPARK, spark('Cold wax drips on a creature.'));
+    await tab.read(2);
+    await tab.updating.compareOnce();
+    tick(tab, 'Range');
+    await update(tab);
+    await tab.updating.readUndo();
+    expect(tab.updating.undoLeavesEdits).toBe(true);
+    await tab.undo();
+    expect(disk.edits).toHaveLength(1);
+    expect(tab.updating.result).toMatchObject({ did: 'undo', saved: 1 });
+    // An update that saved none.
+    await update(tab);
+    await tab.updating.readUndo();
+    expect(tab.updating.undoLeavesEdits).toBe(false);
+  });
+});

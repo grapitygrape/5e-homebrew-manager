@@ -267,17 +267,17 @@ export function applyIntakeOverlay(
 
 // ---- the file ------------------------------------------------------------------
 
-/** Read an overlay file; unreadable records are dropped with a problem each. */
-export function parseIntakeOverlay(text: string): { overlay: IntakeOverlay; problems: string[] } {
+/** Read an overlay file; unreadable records are dropped with a problem each. `unread`: nothing of it could be read. */
+export function parseIntakeOverlay(text: string): { overlay: IntakeOverlay; problems: string[]; unread?: true } {
   const problems: string[] = [];
   let raw: unknown;
   try {
     raw = JSON.parse(text);
   } catch (e) {
-    return { overlay: emptyOverlay(), problems: [`not JSON: ${(e as Error).message}`] };
+    return { overlay: emptyOverlay(), problems: [`not JSON: ${(e as Error).message}`], unread: true };
   }
   if (!isObj(raw) || raw.version !== INTAKE_OVERLAY_VERSION)
-    return { overlay: emptyOverlay(), problems: ['not an intake overlay this app reads'] };
+    return { overlay: emptyOverlay(), problems: ['not an intake overlay this app reads'], unread: true };
   const overlay = emptyOverlay();
   for (const r of Array.isArray(raw.records) ? raw.records : []) {
     if (!isObj(r) || !isObj(r.key) || typeof r.key.prop !== 'string' || typeof r.key.name !== 'string') {

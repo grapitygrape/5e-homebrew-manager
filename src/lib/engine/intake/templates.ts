@@ -9,7 +9,7 @@
  * it is part of every call's id, so a new version asks again.
  */
 
-export const TEMPLATE_VERSION = 'intake-24';
+export const TEMPLATE_VERSION = 'intake-27';
 
 export const RULES = `You turn a homebrew creator's rules text into Foundry VTT data for the dnd5e system ({{DND5E_VERSION}}, Foundry {{FOUNDRY_VERSION}}). A converter has already read each record's 5etools fields, and for most kinds some regular phrasing (the KIND guide says what); you get its reading. Your job is only what it missed: actions, saves, damage, healing, uses and conditions that the rules text states in the creator's own words. Aim for the document that plays best in dnd5e for what the text says: what a player would otherwise roll, count or remember by hand, each part on the activity that causes it. Another module's way of doing a similar thing is no guide.
 
@@ -58,7 +58,7 @@ Every activity
                  spellSlot: false }                             // only for spells, see rule 7
   uses: { max: "formula", recovery: [ { period: ENUM recovery, type: "recoverAll" | "loseAll" | "formula", formula: "1" } ] }  // uses of this activity alone; loseAll: they are gone then
   range: { value: "60", units: "ft" | "self" | "touch" | "spec" | "any", special: "" }   // "self" when left out, so a distance needs its "ft"
-  target: { affects: { type: ENUM target, count: "1", choice: false, special: "" }, template: { type: ENUM area, size: "15", width: "5" (a line's, always), count: "1" } }
+  target: { affects: { type: ENUM target, count: "1", choice: false, special: "" }, template: { type: ENUM area, size: "15", width: "5" (a line's, always; a wall's thickness), height: "40" (a cylinder's or a wall's, always), count: "1" } }
   visibility: { level: { min: 5 }, identifier: "" }   // the button is there from this character level on ("starting at 5th level"); with a class's identifier, from this level of that class. For a record that comes earlier than what the button does
   duration: { value: "1", units: "inst" | "round" | "minute" | "hour" | "day" | "perm" | "spec", concentration: true }
   effects: [ { foundryId: "<an effect's foundryId>", onSave: false, level: { min: 3, max: 4 } } ]   // the effects this activity applies; level: only at these levels, the slot's for a spell, else the character's ("8 hours with a slot of 3rd or 4th level": an effect for each duration, each with its levels)
@@ -67,6 +67,7 @@ Every activity
 attack   attack: { ability: ENUM ability | "spellcasting" | "" (the item's own), type: { value: "melee" | "ranged", classification: "weapon" | "spell" | "unarmed" }, bonus: "formula", flat: false, critical: { threshold: 19 } }
                  // a weapon's attack, a feature's, a feat's, a creature's and a spell's add the proficiency bonus by themselves: "@prof" there counts it twice. Only a ring's, a wand's or another wonder's lacks it: "bonus": "@prof"
                  // damage from anything but a weapon adds no ability modifier by itself: "bonus": "@mod" in the part when the text adds it, and also, as the rules have it, for an unarmed strike, claws or a weapon that is only in the text ("your unarmed strikes deal 1d6", quills you throw for 1d12). Not for a spell attack, for dice added to another weapon's hit, for a hit whose whole damage the text gives ("on a hit, the target takes 6d10 lightning damage"), or for a number a creature's text gives
+                 // finesse, or a choice of Strength or Dexterity, for an attack that isn't a weapon document's: "ability": "none" with "bonus": "max(@abilities.str.mod, @abilities.dex.mod)", and the same "bonus" in its damage part in place of "@mod" (a choice the text gives for the damage alone goes in that part alone). Left "" it takes Strength for melee, Dexterity for ranged. On a weapon document it is the property "fin"
          damage: { includeBase: true (the weapon's own damage, the default; false for a hit that deals none of it: a grapple, a trip, a roll that only decides something), critical: { bonus: "formula" } (more damage on a critical hit only), parts: [DAMAGE] }
 save     save: { ability: [ENUM ability, ...], dc: { calculation: "spellcasting" | ENUM ability | "", formula: "13" } }   // calculation "" means formula
          damage: { onSave: "half" | "none" | "full", parts: [DAMAGE] }    // "half" only when the text says half on a success
@@ -158,20 +159,30 @@ export const NATIVE_FIELDS: Readonly<Record<string, readonly string[]>> = {
     'armorProficiencies', 'languageProficiencies', 'savingThrowProficiencies',
     'expertise', 'resist', 'immune', 'vulnerable', 'conditionImmune',
   ],
-  class: ['multiclassing.proficienciesGained'],
-  subclass: ['additionalSpells'],
+  class: [
+    'optionalfeatureProgression', 'casterProgression', 'spellcastingAbility',
+    'startingProficiencies.skills', 'startingProficiencies.toolProficiencies',
+    'startingEquipment', 'startingEquipment.defaultData', 'multiclassing.proficienciesGained',
+  ],
+  subclass: ['additionalSpells', 'optionalfeatureProgression', 'casterProgression', 'spellcastingAbility'],
   feat: ['additionalSpells'],
   optionalfeature: ['additionalSpells'],
 };
 
-const SPELLS_HOW = `"additionalSpells" holds the spells a record teaches or always prepares, which are then cast with slots: [{ "ability": "cha" (only when the text names one; a choice is {"choose": ["int", "wis", "cha"]}), "prepared": { "3": ["bless|phb", "shield|phb"], "5": [...] } }], each spell as its tag names it ("name|source"), by the level it comes at ("_" for from the start), "known" instead of "prepared" for spells learned; { "daily": { "1": ["bless|phb"] } } in place of the list when the text also gives a casting without a slot each Long Rest ("rest" for a Short or Long one). A spell the player picks ("one cantrip from the bard spell list") is { "choose": "level=0|class=Bard", "count": 1 } in place of its name (add "|school=E" when the text limits the school). They are granted from it, so write no button for them.`;
+const SPELLS_HOW = `"additionalSpells" holds the spells a record teaches or always prepares, which are then cast with slots: [{ "ability": "cha" (only when the text names one; a choice is {"choose": ["int", "wis", "cha"]}), "prepared": { "3": ["bless|phb", "shield|phb"], "5": [...] } }], each spell as its tag names it ("name|source"), by the level it comes at ("_" for from the start), "known" instead of "prepared" for spells learned; { "daily": { "1": ["bless|phb"] } } in place of the list when the text also gives a casting without a slot each Long Rest ("rest" for a Short or Long one). A spell the player picks ("one cantrip from the bard spell list") is { "choose": "level=0|class=Bard", "count": 1 } in place of its name (add "|school=E" when the text limits the school). A leveled spell in a plain list, also under "innate", takes a slot each time, so one the text gives without a slot needs its "daily" or "rest", or { "will": [...] } for one cast at will: { "innate": { "1": { "will": ["detect magic|phb"] }, "3": { "daily": { "1": ["sleep|phb"] } } } }. They are granted from it, so write no button for them.`;
 
-const NATIVE_HOW = `NATIVE FIELDS: where a record's text grants something a 5etools field holds but the record lacks the field, propose the field in "native": { "field", "value" (in the 5etools brew schema's shape, as other records use it), "quote" }. The converter turns these fields into advancements; never write the advancement yourself. Only these fields, and never one the record already has unless the text contradicts it:`;
+const NATIVE_HOW = `NATIVE FIELDS: where a record's text grants something a 5etools field holds but the record lacks the field, propose the field in "native": { "field", "value" (in the 5etools brew schema's shape, as other records use it), "quote" }. The converter turns these fields into advancements; never write the advancement yourself. Only these fields, and never one the record already has unless the text contradicts it. "value": [] takes away one the text gives nothing of, or only at times (then it is an effect to turn on):`;
+
+const LANGUAGES_HOW = `"languageProficiencies" is [{ "common": true, "any": 1 }]: a language the player picks is "any": 1, or "anyStandard": 1 when the text says a standard one. One the text names and 5etools doesn't know goes in by its name in lower case and the record's source, "umbral|SRC": true, and is put on the sheet by that name. "other": true puts nothing there: where the record has it, give the whole field again with what the text says.`;
+
+const CLASS_HOW = `"optionalfeatureProgression" is what a player picks from a list as the class grows, and the only thing that asks them: [{ "name": "Wicks" (the feature that brings it), "featureType": ["WK"], "progression": { "1": 2, "5": 3, "11": 4 } }], each level where the number grows with how many the character has by then in all, from the table or the text. A list whose better options open at a later level is an entry for each step, of the same name and with all the types open by then, its progression counting only the picks from that step on. The types are those under OPTIONS TO PICK in the CONTEXT, one the feature's own link names ("optionalfeatures|feature type=FS:X", also when this file has none of it), and the rule books' own: "FS:F" a fighting style, "EI" an eldritch invocation, "MM" metamagic, "MV:B" a maneuver. "casterProgression" is for one who casts with spell slots: "full", "1/2", "1/3", "pact" or "artificer" (half, from 1st level), the nearest to the slots its table or text gives, with its "spellcastingAbility" ("int"). One who pays for spells with something else has no slots: "value": [] takes "casterProgression" away. "startingProficiencies.skills" is [{ "choose": { "from": ["arcana", "history"], "count": 2 } }], "startingProficiencies.toolProficiencies" [{ "smith's tools": true }] or [{ "any": 2 }]. "startingEquipment.defaultData" is the whole list, [{ "_": [{ "item": "javelin|phb", "quantity": 5 }, "explorer's pack|phb"] }, { "a": ["chain mail|phb"], "b": [{ "equipmentType": "weaponMartial" }] }], "special" in place of "item" only for what is no item; a record with no "startingEquipment" at all takes that field instead, { "entries": [the text's lines], "defaultData": [...] }.`;
+
+const FEATURE_HOW = `On a feature, a proficiency that becomes Expertise for who has it already is "skillProficiencies": [{ "stealth": true }] with "expertise": [{ "stealth": true }, {}].`;
 
 const SCALES_HOW = `SCALES: a number that grows with class level in the feature's prose and isn't a CONTEXT scale value ("10 feet, 15 feet at 14th level"): give "scales": [{ "identifier": "kebab-case", "type": "number" | "dice" | "distance", "scale": { "<level>": value, ... }, "quote" }], and use it in formulas as @scale.<the feature's identifier from its reading>.<identifier>. A distance scale's value is a number of feet; a dice scale's is "1d6".`;
 
 const native = (props: string[]) =>
-  `${NATIVE_HOW}\n${props.map((p) => `  ${p}: ${NATIVE_FIELDS[p].join(', ')}`).join('\n')}${props.some((p) => ['subclass', 'feat', 'race', 'background'].includes(p)) ? `\n${SPELLS_HOW}` : ''}`;
+  `${NATIVE_HOW}\n${props.map((p) => `  ${p}: ${NATIVE_FIELDS[p].join(', ')}`).join('\n')}${props.some((p) => ['subclass', 'feat', 'race', 'background'].includes(p)) ? `\n${SPELLS_HOW}` : ''}${props.some((p) => ['race', 'background'].includes(p)) ? `\n${LANGUAGES_HOW}` : ''}${props.includes('class') ? `\n${CLASS_HOW}\n${FEATURE_HOW}` : ''}`;
 
 export const KIND_GUIDES: Readonly<Record<string, string>> = {
   spell: `KIND: spells
@@ -242,8 +253,12 @@ Look for:
 - a number or die that grows with level in the class table: use the CONTEXT's @scale value, or CLASS SCALES for one of dnd5e's own classes (its Martial Arts die, Sneak Attack dice), never a new one; one that grows only in the prose: "scales";
 - what the feature gives all the time (an Armor Class, a resistance, a doubled proficiency): an effect with "transfer": true;
 - conditions and lasting penalties: effects;
-- spells the subclass gives, a list by level (domain, oath, patron spells) or one a feature's sentence teaches or always prepares ("you have the shield spell prepared"): "additionalSpells" on the subclass's own record (prop "subclass") when it is among the records and lacks the field, with every such spell of its features, each at the level the text gives it, else its feature's. A spell a feature only casts by itself is a cast there, not on this list. A subclass record has nothing else to answer;
-- a class record itself (prop "class") is only asked about its multiclassing: propose "multiclassing.proficienciesGained" from the prose, nothing else.
+- spells the subclass gives, a list by level (domain, oath, patron spells) or one a feature's sentence teaches or always prepares ("you have the shield spell prepared"): "additionalSpells" on the subclass's own record (prop "subclass") when it is among the records and lacks the field, with every such spell of its features, each at the level the text gives it, else its feature's. A spell a feature only casts by itself is a cast there, not on this list.
+The class's or subclass's own record (prop "class", "subclass") holds native fields only, never an activity or effect. Compare its fields and the converter's advancements with its table and with what its features say, and put right what differs:
+- a list to pick from whose options are records of their own, named by a feature ("choose two from the list at the end of this class", a link to a page of options) or counted in a column, and that no progression of the record offers: "optionalfeatureProgression". Options written out in the feature's own text are held by that feature: its buttons and effects, no progression;
+- spell slots in its table or text without a "casterProgression", or that field on one who casts without slots;
+- starting skills, tools and equipment its text gives and the fields lack or count wrong;
+- multiclassing that is only prose: "multiclassing.proficienciesGained".
 {{NATIVE}}
 {{SCALES}}`,
   species: `KIND: a species and its traits
@@ -253,14 +268,14 @@ For each trait, look for:
 - something always true (a resistance, an immunity, a speed): an effect with "transfer": true;
 - extra damage or healing under a condition: a damage or heal activity whose "condition" says when;
 - a rule dnd5e has no field for (sleeping, eating, reach on your own turn): leftOut.
-On the species record (prop "race") only: native fields its traits' text grants.
+On the species record (prop "race") only: native fields its traits' text grants. A trait shown there whole has no item of its own, so what it gives has to be in the species' fields: compare each with them. Compare "additionalSpells" with the text too: how often each spell is cast without a slot. What that field can't say (cast without components, at a level of its own, one use for several spells) is a cast activity on the trait, with its uses, and that spell then goes out of the field.
 {{NATIVE}}`,
   background: `KIND: backgrounds
 Each background comes with its feature (prop "backgroundFeature"). The converter writes its proficiencies, languages, starting equipment, ability scores and origin feat from 5etools fields, and the feature as an item.
 Look for:
 - a feature that does something with a roll, a use or a save: an activity, with system "uses" for a limited use;
 - most background features are things a DM rules on (lodging, contacts, a reputation): answer "keep"; no activity is right for them;
-- on the background record (prop "background"), native fields only, never an activity or effect: each thing its text or its feature grants that its fields lack or get wrong. Go through its lists one by one: skills, tools, languages (one the book made up is "other": true), weapons ("weaponProficiencies": [{ "martial": true, "longbow|phb": true }]), Expertise ("expertise": [{ "history": true }], or { "anyProficientSkill": 1 }), equipment. A choice is { "choose": { "from": [...], "count": 1 } }, never one of its options granted. A feat, also one its feature gives or offers: "feats": [{ "alert|phb": true }], a pick of several as [{ "alert|phb": true }, { "skilled|phb": true }], any one as [{ "any": 1 }];
+- on the background record (prop "background"), native fields only, never an activity or effect: each thing its text or its feature grants that its fields lack or get wrong. Go through its lists one by one: skills, tools, languages, weapons ("weaponProficiencies": [{ "martial": true, "longbow|phb": true }]), Expertise ("expertise": [{ "history": true }], or { "anyProficientSkill": 1 }), equipment. A choice is { "choose": { "from": [...], "count": 1 } }, never one of its options granted. A feat, also one its feature gives or offers: "feats": [{ "alert|phb": true }], a pick of several as [{ "alert|phb": true }, { "skilled|phb": true }], any one as [{ "any": 1 }];
 - its "startingEquipment" when it lacks things or coins the text lists, or has them in words only: the whole field again, [{ "_": ["common clothes|phb", { "item": "pouch|phb", "containsValue": 1000 }, { "special": "a letter from your mentor" }] }, { "a": ["dagger|phb"], "b": [{ "equipmentType": "weaponSimple" }] }]: a thing by its item's name and source, coins in copper pieces, "special" only for what is no item, "a" and "b" for a choice.
 {{NATIVE}}`,
   feat: `KIND: feats and optional features

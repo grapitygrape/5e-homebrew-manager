@@ -209,7 +209,8 @@ export function sendRows(brew: Obj, families: IntakeFamily[], packs: BuiltPack[]
 
   /** The species a subrace is merged into, when the file has it: its traits are translated there. */
   const baseOf = (name: string): IntakeFamily | undefined => {
-    const sub = list(brew, 'subrace').find((s) => low(`${String(s.raceName)} (${String(s.name)})`) === low(name));
+    // Named as the exporter merges them: "Elf (Sun)" and "Old" make "Elf (Sun; Old)".
+    const sub = list(brew, 'subrace').find((s) => low(subraceName(String(s.raceName), s.name as string | undefined)) === low(name));
     return sub && byId.get(`species:${low(sub.raceName)}|${low(sub.raceSource)}`);
   };
 

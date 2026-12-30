@@ -24,8 +24,10 @@ import {
   mayBeLost,
   stampOf,
 } from '#lib/engine/foundry/entry-undo.ts';
+import { SENDS } from '#lib/engine/foundry/held-docs.ts';
 import type { Present, WorldLog } from '#lib/engine/foundry/send-log.ts';
 import { docKey } from '#lib/engine/foundry/send-rows.ts';
+import { idsSince } from '#lib/engine/foundry/sent-copies.ts';
 import { brewSource } from '#lib/engine/json-renderer/foundry/index.ts';
 import { fileForm, readPack, type LookedRows } from '#lib/foundry-compare.ts';
 import {
@@ -36,7 +38,7 @@ import {
   type LeftEntry,
   type ManualSteps,
 } from '#lib/foundry-export.ts';
-import { SENDS, type Holder } from '#lib/foundry-hold.ts';
+import type { Holder } from '#lib/foundry-hold.ts';
 import {
   ALONG_NO_COPY,
   ALONG_NO_READ,
@@ -106,7 +108,7 @@ export async function lookSteps(
   const asked = [copy?.sent, copy?.stored, journal].filter(
     (d) => d !== undefined,
   );
-  const read = await readPack(io, clientId, pack, [id], asked);
+  const read = await readPack(io, clientId, pack, [id], asked, () => name);
   const forms = [...read.forms];
   const sent = copy?.sent ? (forms.shift() ?? null) : null;
   const stored = copy?.stored ? (forms.shift() ?? null) : null;
@@ -153,6 +155,7 @@ export async function lookSteps(
       copies: { [key]: copy ?? null },
       counts: { [key]: copy ?? null },
       went: { [key]: lastWent(copy, []) },
+      since: { [key]: idsSince(copy) },
       log,
     },
   };

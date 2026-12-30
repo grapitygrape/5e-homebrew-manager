@@ -139,6 +139,7 @@ const spellConfig = (
   ability: string[],
   use: FeatureSpell['use'],
   prepared = 2,
+  method: 'spell' | 'atwill' = 'spell',
 ) => {
   const uses = usesOf(use);
   return {
@@ -149,7 +150,7 @@ const spellConfig = (
       requireSlot: false,
     },
     prepared,
-    method: 'spell',
+    method,
   };
 };
 
@@ -224,7 +225,8 @@ export function learnedSpells(
  * A species' or lineage's spells as dnd5e grants them: one ItemGrant per
  * character level (and kind of use), the spells always prepared, with the
  * uses a day or per rest the site gives, in the ability the site names or
- * lets the player choose. dnd5e's 2024 lineages are written this way.
+ * lets the player choose. dnd5e's 2024 lineages are written this way. A spell
+ * the data gives at will takes no slot (dnd5e's "atwill"); a cantrip never does.
  */
 export function featureSpellGrants(
   ownerId: string,
@@ -235,7 +237,12 @@ export function featureSpellGrants(
   const notes = [...reading.notes];
   const groups = new Map<
     string,
-    { level: number; use: FeatureSpell['use']; uuids: string[] }
+    {
+      level: number;
+      use: FeatureSpell['use'];
+      free: boolean;
+      uuids: string[];
+    }
   >();
   for (const s of reading.spells) {
     const linked = linkSpell(ctx, s);
@@ -245,8 +252,9 @@ export function featureSpellGrants(
       );
       continue;
     }
-    const k = `${s.level}:${JSON.stringify(s.use)}`;
-    const g = groups.get(k) ?? { level: s.level, use: s.use, uuids: [] };
+    const free = s.use.kind === 'atWill' && !!s.use.said && !!linked.level;
+    const k = `${s.level}:${s.use.kind === 'atWill' ? `atWill:${free}` : JSON.stringify(s.use)}`;
+    const g = groups.get(k) ?? { level: s.level, use: s.use, free, uuids: [] };
     if (!g.uuids.includes(linked.uuid)) g.uuids.push(linked.uuid);
     groups.set(k, g);
   }
@@ -262,7 +270,12 @@ export function featureSpellGrants(
       _id: advId(ownerId, `grant:spell:${i}`, g.level),
       configuration: {
         ...(grant.configuration as object),
-        spell: spellConfig(reading.ability, g.use),
+        spell: spellConfig(
+          reading.ability,
+          g.use,
+          2,
+          g.free ? 'atwill' : 'spell',
+        ),
       },
     };
   });

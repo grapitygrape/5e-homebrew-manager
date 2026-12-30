@@ -131,13 +131,58 @@ refuses, as an old `packWrite` would ignore `remove` without a word.
 - `packRead` returns documents of one compendium by id (`stored`, with the ones
   it lacks in `missing`), and the documents it's handed in the form Foundry has
   them (`forms`, null for one it won't take). It writes nothing, and a locked
-  compendium stays locked.
+  compendium stays locked. One the compendium lists but Foundry can't load is in
+  `unreadable`, not `missing`: a comparison or an undo stops there and names it.
+  `packWrite` won't replace such a document either, as it couldn't put the old
+  one back: it's in `failed`, and the old one stays.
 - `packWrite`'s `remove` deletes documents after the write: only ids the
   compendium has, and none that the same call also hands it. `removed` counts
   them, and `notRemoved` lists the ones still there, by id, name and reason.
-  `failed` is only for documents and folders it was refused. A compendium
+  `failed` is only for documents and folders it was refused. A document there
+  has its `id`, so of two by one name it's clear which, and `lost: true` when the
+  one it was to replace is gone: deleted, and Foundry wouldn't take it back.
+  When it can't look whether the old one is still there, the reason says that
+  isn't known, and there's no `lost`. A delete that ends in an error may have
+  gone through: what it left in place is in `failed`, the rest is written. A
+  folder has no `id`, nor has a document without a usable one of its own, and an
+  older bridge gives none: then the manager goes by name. A compendium
   `packWrite` finds locked is locked again when it's done; an export's was
   unlocked by `packOpen` and stays unlocked.
+
+**Which world it is** (module 1.20.0, `scripts/world-uid.js`). A world's id is
+its folder's name, so two installs can each have a "test". The bridge keeps a
+random id in a world setting that isn't shown (`world-uid`) and says it when it
+connects (`worldUid`). Any GM's client makes it before it connects, when the
+server has none. The setting has a fixed document id, so of two clients at once
+the server refuses the second (that one shows Foundry's red message, once), and
+each reads the id back from the server. A GM who connected without it connects
+again, once nothing has run for ten seconds: a send is several commands to one
+connection. What the manager keeps of a world (the log of what was sent, the
+copies, the undo files) is under the world's id with that (`worldKey` in
+`state/world-pick.svelte.ts`), so it's the same at any address. An older bridge doesn't say it, and the world is told by its address.
+What was kept under the address is merged into the new key when a book is
+opened, compared, undone or sent there: the newer line of each entry, the newer
+copy of each document, and the newer undo with the lost documents only the older
+one holds (`engine/foundry/world-merge.ts`). What was kept at another address
+stays there until the world is opened at that one, as it could be another
+install's. The old folder is kept as `foundry-sent/merged-...`, which nothing
+reads. If a step fails, that's said, the world's records can't be used, and the
+next try finishes it. A damaged file is named, to be mended or moved out. An
+update that's at work meanwhile keeps its own undo, with what was lost elsewhere
+added; an undo at work stops, and can be tried again. A world copied to another
+folder name is another world; one copied to another install under the same name
+counts as the same one.
+
+Going back:
+
+- To a module before 1.20.0: the world is told by its address again, where
+  nothing is kept now. Its entries read "In Foundry, version unknown", an update
+  can't tell a GM's edits, and an earlier update can't be undone. Nothing is
+  deleted: with the newer module back, the records are there, and what was sent
+  in between is merged into them.
+- To a Foundry backup from before the id: the world gets a new id, so what was
+  kept under the old one isn't found, and nothing brings it over. It stays in the
+  app's data folder. A backup from after the id has the same id, and its records.
 
 `forms` and `stored` compare field by field. Both are `toObject()` of a document
 built by the compendium's class for that compendium, which fills in defaults,

@@ -42,16 +42,19 @@ import {
   DEFAULT_CALL_TOKENS,
   FIX_KIND,
   fixStep,
-  gateAll,
+  gatedRecords,
+  gateForPlan,
   entryState,
   markReplied,
   lastAnswers,
   markSecondRead,
   planFileWrite,
+  planRun,
   overlayExport,
   planStep,
   prepareIntake,
   readSecondReply,
+  recordKeyId,
   redoUnseenCasts,
   requestFresh,
   secondReadBatches,
@@ -60,8 +63,10 @@ import {
   unreadDocuments,
   unreadItems,
   staleCalls,
+  textMoved,
   withCreatorNotes,
   withoutCalls,
+  withParts,
   reportText,
   type Applied,
   type CreatorNote,
@@ -166,9 +171,11 @@ export async function readIntakeContext(file: string, io: IntakeIo = apiIntakeIo
   const exporter = (b: Obj) =>
     exportForFoundry(b, { source: brewSource(b), rules: brewRules(b), packs: {}, world: { everySpell: true } }, { siteFiles, folders: false }) as unknown as ExportLike;
   // With the tables its text shows by name in the text: the model has only what it's given.
-  const lib = resolveFile(showTables(brew, { siteFiles }), { siteFiles });
+  const shown = showTables(brew, { siteFiles });
+  const lib = resolveFile(shown, { siteFiles });
   return prepareIntake(brew, {
     resolved: (prop) => lib.records(prop) as Obj[],
+    shown,
     exporter,
     refs: intakeReference(),
   });
@@ -448,17 +455,29 @@ export interface FileEntry {
   name: string;
   /** families.ts `IntakeKind`. */
   kind: string;
-  /** `new`: never asked about. `changed`: its text is another than the one answered. */
+  /**
+   * `new`: never asked about, or without any answer since. `changed`: its text is another than the one answered,
+   * or its last request was left out with an earlier answer in use. Either way a plan would ask.
+   */
   is: 'new' | 'changed' | 'same';
 }
 
-/** Every entry of the file that becomes something in Foundry, and what's new or changed since the run. */
-export function fileEntries(ctx: IntakeContext, state: IntakeState): FileEntry[] {
-  const picked = [...gateAll(ctx, { all: new Set(ctx.families.map((f) => f.id)) }).values()].flat();
-  return picked.map(({ record: { id, hash, key } }) => {
-    const was = state.records[id]?.hash;
-    const kind = ctx.family.get(ctx.familyOfRecord.get(id) ?? '')?.kind ?? 'item';
-    return { id, name: key.name, kind, is: !was ? 'new' : was === hash ? 'same' : 'changed' };
+/**
+ * Every entry of the file that becomes something in Foundry, and what's new or changed since the run.
+ * New and changed are what a plan would ask about: a record that only goes along (engine/intake/state.ts
+ * `planRun`) stays the same when nothing would, and isn't listed when nobody ever did.
+ */
+export function fileEntries(ctx: IntakeContext, saved: IntakeState): FileEntry[] {
+  const state = withParts(ctx, saved);
+  const gated = gatedRecords(ctx, gateForPlan(ctx, state));
+  const asked = new Set(planRun(state, gated).send.map((g) => recordKeyId(g.key)));
+  return gated.flatMap((g): FileEntry[] => {
+    const id = recordKeyId(g.key);
+    const was = state.records[id];
+    if (g.along && !was && !asked.has(id)) return [];
+    const kind = ctx.family.get(g.family!)?.kind ?? 'item';
+    const is = !was || (!was.hash && !was.applied) ? 'new' : asked.has(id) && textMoved(was, g) ? 'changed' : 'same';
+    return [{ id, name: g.key.name, kind, is }];
   });
 }
 

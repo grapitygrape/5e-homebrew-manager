@@ -3,7 +3,9 @@ import { describe, it, expect } from 'vitest';
 import {
   callId,
   decide,
+  dropCall,
   emptyIntakeState,
+  freshOf,
   intakeStateText,
   markQueued,
   markReplied,
@@ -300,6 +302,84 @@ describe('intake state: translated again from scratch', () => {
   it('is still a new request after its file is read again', () => {
     const s = markQueued(requestFresh(answered(), [ember1], T2), recs, T2);
     expect(parseIntakeState(intakeStateText(s)).state.records[ember1].fresh).toBe(T2);
+  });
+});
+
+describe('intake state: a request given up on', () => {
+  const ember1 = recordKeyId(emberKey);
+  const edited = [gated(emberKey, { ...ember, entries: ['A whip of ash.'] })];
+
+  it('keeps asking about it, and knows of an earlier answer in use', () => {
+    const never = dropCall(markSent(emptyIntakeState(), { id: 'c1', sentAt: T0 }, edited), 'c1', T1);
+    expect(never.records[ember1]).toEqual({ key: emberKey, hash: '', status: 'queued', at: T1 });
+    expect(planRun(never, [{ ...edited[0], family: 'f', along: true }]).send).toHaveLength(1);
+    const used = markSent(decide(answered(), ember1, 'accepted', T1, { applied: 'f00d' }), { id: 'c2', sentAt: T1 }, edited);
+    const s = dropCall(used, 'c2', T2);
+    expect(s.records[ember1]).toEqual({ key: emberKey, hash: '', status: 'queued', at: T2, applied: 'f00d' });
+    // Also when it is only there for the rest of its family.
+    expect(planRun(s, [{ ...edited[0], family: 'f', along: true }]).send).toHaveLength(1);
+  });
+});
+
+describe('intake state: an answer made from other parts too', () => {
+  const ember1 = recordKeyId(emberKey);
+  const own = (part: string) => ({ ...gated(emberKey, ember), parts: { p: part }, family: 'f', along: true });
+  const accepted = () =>
+    decide(markReplied(markSent(emptyIntakeState(), { id: 'c1', sentAt: T0 }, [own('1')]), 'c1', [{ id: ember1, outcome: 'change' }], T1), ember1, 'accepted', T1, { applied: 'f00d' });
+
+  it('is asked about again when a part changed, as another request than the last, also after the file is read again', () => {
+    const s = parseIntakeState(intakeStateText(accepted())).state;
+    expect(planRun(s, [own('1')]).send).toHaveLength(0);
+    expect(planRun(s, [own('2')]).send).toHaveLength(1);
+    expect(freshOf(s.records[ember1], own('1'))).toBeUndefined();
+    const id = freshOf(s.records[ember1], own('2'));
+    expect(id).toBeTruthy();
+    // The same id while it waits, or its answer would be for another request.
+    const sent = markSent(s, { id: 'c2', sentAt: T2 }, [own('2')]);
+    expect(freshOf(sent.records[ember1], own('2'))).toBe(id);
+  });
+
+  it('is the same request when planned again before its answer, whatever was edited', () => {
+    const edited = { hash: recordHash({ ...ember, level: 2 }) };
+    const again = markReplied(markSent(accepted(), { id: 'c2', sentAt: T2 }, [own('2')]), 'c2', [{ id: ember1, outcome: 'change' }], T2);
+    const { parts: _, ...plain } = own('1');
+    const spell = markReplied(markSent(emptyIntakeState(), { id: 'c1', sentAt: T0 }, [plain]), 'c1', [{ id: ember1, outcome: 'keep' }], T1);
+    const cases: [IntakeState, GatedRecord][] = [
+      [again, { ...own('2'), ...edited }],
+      [requestFresh(accepted(), [ember1], T2), { ...own('1'), ...edited }],
+      [requestFresh(spell, [ember1], T2), { ...plain, ...edited }],
+    ];
+    for (const [s, now] of cases) {
+      const first = freshOf(s.records[ember1], now);
+      expect(freshOf(markSent(s, { id: 'c3', sentAt: T2 }, [now]).records[ember1], now)).toBe(first);
+    }
+  });
+
+  it('is a request of its own after an edit there and back', () => {
+    const there = markSent(accepted(), { id: 'c2', sentAt: T2 }, [own('2')]);
+    const ids = [freshOf(there.records[ember1], own('2')), freshOf(there.records[ember1], own('1'))];
+    // Its own text there and back, with a part changed since: not the first request, which had the part's old text.
+    const edited = markSent(accepted(), { id: 'c2', sentAt: T2 }, [{ ...own('1'), hash: 'other' }]);
+    ids.push(freshOf(edited.records[ember1], own('3')));
+    expect(ids.every(Boolean)).toBe(true);
+    expect(new Set(ids).size).toBe(3);
+  });
+
+  it.each(['keep', 'rejected'])('goes along with a part it was not made from after "%s", and is never asked by itself for it', (last) => {
+    const sent = markSent(emptyIntakeState(), { id: 'c1', sentAt: T0 }, [own('1')]);
+    const kept = markReplied(sent, 'c1', [{ id: ember1, outcome: last === 'keep' ? 'keep' : 'change' }], T1);
+    const s = last === 'keep' ? kept : decide(kept, ember1, 'rejected', T1);
+    const part: GatedRecord = { ...gated(wardKey, ward), family: 'f' };
+    expect(planRun(s, [own('2'), part]).send).toEqual([own('2'), part]);
+    expect(planRun(s, [own('1'), part]).send).toEqual([part]);
+    expect(planRun(s, [own('2')]).send).toEqual([]);
+  });
+
+  it('drops the tries at the text before, and keeps its parts when it starts over', () => {
+    const s = requestRedo(accepted(), ember1, 'Make it a save.', T1);
+    expect(markSent(s, { id: 'c2', sentAt: T2 }, [own('1')]).records[ember1].first).toBeTruthy();
+    expect(markSent(s, { id: 'c2', sentAt: T2 }, [own('2')]).records[ember1].first).toBeUndefined();
+    expect(requestFresh(accepted(), [ember1], T2).records[ember1].parts).toEqual({ p: '1' });
   });
 });
 

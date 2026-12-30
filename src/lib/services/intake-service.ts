@@ -12,12 +12,19 @@
  *                         "apply to file" (`writeIntakeToFile`).
  *   foundry-send.json     what Send to Foundry has ticked, and what went to
  *                         which world (engine/foundry/send-log.ts). Undo
- *                         leaves it alone.
+ *                         leaves it alone. A world is kept under its own
+ *                         id, or its address with a bridge older than 1.20.0;
+ *                         `loadSendLog` merges what's under the address into
+ *                         what's under the id.
  *   foundry-sent/<world>/<pack>.json  each document as it last went to a
  *                         world (engine/foundry/sent-copies.ts). Undo leaves
  *                         these alone too.
  *   foundry-sent/<world>/undo/<row>.json  what an entry's last update in
- *                         Foundry replaced there (engine/foundry/entry-undo.ts)
+ *                         Foundry replaced there (engine/foundry/entry-undo.ts),
+ *                         and one with what sends were replacing (held-docs.ts)
+ *   foundry-sent/merged-<world>-<time>/  what was under a world's address,
+ *                         once it's all under its id. Nothing reads it; lib/fs
+ *                         can't delete.
  *   foundry-edits.json    values taken from Foundry that every build of the
  *                         book has (engine/foundry/saved-edits.ts). Undo
  *                         leaves these alone too: neither an entry's in
@@ -47,9 +54,11 @@
  * in the webview, the web app through /api/homebrew/files/[file]/intake.
  */
 import { fs, isMissing, path, type DirEntry } from '#lib/fs/index.ts';
-import { emptySendLog, parseSendLog, sendLogText, withSent, type SendLog, type SentUpdate } from '#lib/engine/foundry/send-log.ts';
+import { emptySendLog, parseSendLog, sendLogText, withSent, type SendLog, type SentUpdate, type WorldRef } from '#lib/engine/foundry/send-log.ts';
 import { parseCopies, withCopies, type CopiesUpdate, type PackCopies } from '#lib/engine/foundry/sent-copies.ts';
-import { lostByRow, parseUndo, withUndo, type EntryUndo, type UndoUpdate, type WorldLosses } from '#lib/engine/foundry/entry-undo.ts';
+import { savedUndo, type HeldUpdate } from '#lib/engine/foundry/held-docs.ts';
+import { lostByRow, parseUndo, type EntryUndo, type UndoUpdate, type WorldLosses } from '#lib/engine/foundry/entry-undo.ts';
+import { mergeNewest, mergeUndo, withEditsMoved, withMoved } from '#lib/engine/foundry/world-merge.ts';
 import { changedEdits, editsText, parseEdits, type SavedEdit } from '#lib/engine/foundry/saved-edits.ts';
 import { isBuildKind, lossWaiting, type BuildListing, type BuildResult, type BuildSourceStored } from '#lib/engine/build/index.ts';
 import {
@@ -102,6 +111,7 @@ export async function writeAtomic(file: string, text: string): Promise<void> {
   await fs().rename(tmp, file);
 }
 
+/** A file's text; null when it can't be read. Not for one that's changed and written back: see `readKept`. */
 async function readOr(file: string): Promise<string | null> {
   try {
     return (await fs().readText(file)).replace(/^﻿/, '');
@@ -109,6 +119,29 @@ async function readOr(file: string): Promise<string | null> {
     return null;
   }
 }
+
+/**
+ * A file that's changed and written back: null only when there is none.
+ * Anything else throws: taken for empty, the next save would write it so.
+ */
+async function readKept<T = string>(file: string, what: string, parse: (text: string) => T = (text) => text as T): Promise<T | null> {
+  try {
+    return parse((await fs().readText(file)).replace(/^\uFEFF/, ''));
+  } catch (e) {
+    if (isMissing(e)) return null;
+    throw new Error(`${what} couldn't be read. ${file}: ${errorText(e)}`);
+  }
+}
+
+const RUN = "This book's Send to Foundry run";
+const RESULTS = 'The accepted Send to Foundry results';
+
+/** `parse`d, unless nothing of it could be. */
+const whole = <T extends { problems: string[]; unread?: true }>(parse: (text: string) => T) => (text: string): T => {
+  const parsed = parse(text);
+  if (parsed.unread) throw new Error(parsed.problems.join('; '));
+  return parsed;
+};
 
 /** Call ids are `kind-hash`: nothing that could leave the folder. */
 const safeId = (id: string): string => {
@@ -118,36 +151,43 @@ const safeId = (id: string): string => {
 
 // ---- state and overlay --------------------------------------------------------
 
+/** The run's state; a new one when there's no file. Throws when that can't be read. */
 export async function loadIntakeState(
   brewFile: string,
 ): Promise<{ state: IntakeState; problems: string[] }> {
-  const text = await readOr(path.join(intakeDir(brewFile), 'state.json'));
-  return text == null ? { state: emptyIntakeState(), problems: [] } : parseIntakeState(text);
+  const read = await readKept(path.join(intakeDir(brewFile), 'state.json'), RUN, whole(parseIntakeState));
+  return read ?? { state: emptyIntakeState(), problems: [] };
 }
 
 export async function saveIntakeState(brewFile: string, state: IntakeState): Promise<void> {
   await writeAtomic(path.join(intakeDir(brewFile), 'state.json'), intakeStateText(state));
 }
 
+/** The accepted results; none when there's no file. Throws when that can't be read. */
 export async function loadIntakeOverlay(
   brewFile: string,
 ): Promise<{ overlay: IntakeOverlay; problems: string[]; exists: boolean }> {
-  const text = await readOr(path.join(intakeDir(brewFile), 'overlay.json'));
-  return text == null
-    ? { overlay: emptyOverlay(), problems: [], exists: false }
-    : { ...parseIntakeOverlay(text), exists: true };
+  const read = await readKept(path.join(intakeDir(brewFile), 'overlay.json'), RESULTS, whole(parseIntakeOverlay));
+  return read ? { ...read, exists: true } : { overlay: emptyOverlay(), problems: [], exists: false };
 }
 
 // ---- what was sent ------------------------------------------------------------
 
 const sendLogPath = (brewFile: string): string => path.join(intakeDir(brewFile), 'foundry-send.json');
 
-export async function loadSendLog(brewFile: string): Promise<SendLog> {
-  const text = await readOr(sendLogPath(brewFile));
-  return text == null ? emptySendLog() : parseSendLog(text);
+/**
+ * What was sent; nothing when there's no file. Throws when that can't be read.
+ * `world`: the one about to be read, compared or sent to; what
+ * was kept of it under its address is kept under its own id from then on. Ask
+ * with it first: the copies and undo files are only read under its key. Throws
+ * when that can't be moved.
+ */
+export async function loadSendLog(brewFile: string, world?: Pick<WorldRef, 'key' | 'was'>): Promise<SendLog> {
+  if (world?.was !== undefined && world.was !== world.key) await moveWorld(brewFile, world.key, world.was);
+  return (await readKept(sendLogPath(brewFile), 'The record of what was sent to Foundry', parseSendLog)) ?? emptySendLog();
 }
 
-/** Saves of one file wait their turn: each changes its part of what is there. */
+/** Saves of one file, or in one world's folder, wait their turn: each changes its part of what is there. */
 const turns = new Map<string, Promise<unknown>>();
 
 function inTurn(file: string, save: () => Promise<void>): Promise<void> {
@@ -176,17 +216,94 @@ function copiesPath(brewFile: string, world: string, pack: string): string {
   return path.join(sentDir(brewFile, world), `${pack}.json`);
 }
 
-const readCopies = async (file: string): Promise<PackCopies> => parseCopies((await readOr(file)) ?? '');
+const readCopies = async (file: string): Promise<PackCopies> => (await readKept(file, 'The copies of what was sent to Foundry', parseCopies)) ?? {};
 
-/** One compendium's documents as they last went to a world, by id. */
+/** One compendium's documents as they last went to a world, by id; none when there's no file. Throws when that can't be read. */
 export const getSentCopies = async (brewFile: string, world: string, pack: string): Promise<PackCopies> =>
   readCopies(copiesPath(brewFile, world, pack));
 
 /** Keep what a send put in a compendium. */
 export async function saveSentCopies(brewFile: string, update: CopiesUpdate): Promise<void> {
   const file = copiesPath(brewFile, update.world, update.pack);
-  await inTurn(file, async () => writeAtomic(file, JSON.stringify(withCopies(await readCopies(file), update))));
+  await inTurn(sentDir(brewFile, update.world), async () => writeAtomic(file, JSON.stringify(withCopies(await readCopies(file), update))));
 }
+
+/** The names of a folder's JSON files; null when there's no folder. */
+async function jsonIn(dir: string): Promise<string[] | null> {
+  try {
+    return (await fs().readDir(dir)).filter((e) => e.isFile && e.name.endsWith('.json')).map((e) => e.name);
+  } catch (e) {
+    if (isMissing(e)) return null;
+    throw e;
+  }
+}
+
+/** What a file of `moveWorld` holds. The one that's damaged is the only one named: the other is whole, and may be all there is. */
+function whatIn<T>(file: string, text: string, parse: (text: string) => T): T {
+  try {
+    return parse(text.replace(/^\uFEFF/, ''));
+  } catch (e) {
+    throw new Error(`A record of earlier sends to this world is damaged, so they can't be used now. Mend it, or move it out of that folder, then try again. ${file}: ${errorText(e)}`);
+  }
+}
+
+/** Do it; failing, say which file it was. */
+async function moving<T>(file: string, move: () => Promise<T>): Promise<T> {
+  try {
+    return await move();
+  } catch (e) {
+    throw new Error(`The record of earlier sends to this world couldn't be moved, so it can't be used now. ${file}: ${errorText(e)}`);
+  }
+}
+
+/** The same for the note each saved edit has of the world. When they can't be read, no book is built or sent, so it waits for the next time. */
+const moveEdits = (brewFile: string, key: string, was: string): Promise<void> =>
+  inTurn(editsPath(brewFile), async () => {
+    const edits = await getSavedEdits(brewFile).catch(() => []);
+    const moved = withEditsMoved(edits, { key, was });
+    if (moved !== edits) await moving(editsPath(brewFile), () => writeAtomic(editsPath(brewFile), editsText(moved)));
+  });
+
+/**
+ * What's under a world's address (`was`), merged into what's under its id: the
+ * copies and undo files, what the saved edits note of it, then the log, and only
+ * then the address's folder goes.
+ * Merging twice is the same as once, so stopped at any step, the next time
+ * finishes it. That throws, and so does a file of both that can't be read:
+ * nothing may change under the id while newer records wait under the address.
+ * An update may be at work in the world, so nothing is saved in either folder
+ * meanwhile.
+ */
+const moveWorld = (brewFile: string, key: string, was: string): Promise<void> => {
+  const [from, to] = [sentDir(brewFile, was), sentDir(brewFile, key)];
+  return inTurn(sendLogPath(brewFile), () => inTurn(from, () => inTurn(to, move)));
+
+  async function move(): Promise<void> {
+    const log = await loadSendLog(brewFile);
+    const merge = async <T>(name: string, parse: (text: string) => T, both: (mine: T, other: T) => T) => {
+      const [other, mine] = [path.join(from, name), path.join(to, name)];
+      const text = await moving(other, () => fs().readText(other));
+      const own = await moving(mine, () => fs().readText(mine).catch((e) => (isMissing(e) ? null : Promise.reject(e))));
+      // With none there it goes as it is: a damaged one may still be mended.
+      const merged = own === null ? text : JSON.stringify(both(whatIn(mine, own, parse), whatIn(other, text, parse)));
+      await moving(mine, () => writeAtomic(mine, merged));
+    };
+    const copies = await moving(from, () => jsonIn(from));
+    let left = copies !== null;
+    if (left && !(await fs().exists(to))) {
+      await moving(from, () => fs().rename(from, to));
+      left = false;
+    }
+    if (left) {
+      for (const name of copies ?? []) await merge(name, parseCopies, mergeNewest);
+      for (const name of (await moving(from, () => jsonIn(path.join(from, 'undo')))) ?? []) await merge(path.join('undo', name), parseUndo, mergeUndo);
+    }
+    await moveEdits(brewFile, key, was);
+    const moved = withMoved(log, { key, was });
+    if (moved !== log) await moving(sendLogPath(brewFile), () => writeAtomic(sendLogPath(brewFile), sendLogText(moved)));
+    if (left) await moving(from, () => fs().rename(from, path.join(path.dirname(from), `merged-${textHash(was)}-${Date.now().toString(36)}`)));
+  }
+};
 
 const undoDir = (brewFile: string, world: string): string => path.join(sentDir(brewFile, world), 'undo');
 const undoPath = (brewFile: string, world: string, row: string): string => path.join(undoDir(brewFile, world), `${textHash(row)}.json`);
@@ -228,9 +345,9 @@ export async function getLostDocs(brewFile: string, world: string): Promise<Worl
 }
 
 /** Keep it, or add to it. Throws, and leaves the file alone, when what's there can't be read. */
-export async function saveEntryUndo(brewFile: string, update: UndoUpdate): Promise<void> {
+export async function saveEntryUndo(brewFile: string, update: UndoUpdate | HeldUpdate): Promise<void> {
   const file = undoPath(brewFile, update.world, update.row);
-  await inTurn(file, async () => writeAtomic(file, JSON.stringify(withUndo(await readUndo(file), update))));
+  await inTurn(sentDir(brewFile, update.world), async () => writeAtomic(file, JSON.stringify(savedUndo(await readUndo(file), update))));
 }
 
 const editsPath = (brewFile: string): string => path.join(intakeDir(brewFile), 'foundry-edits.json');
@@ -256,14 +373,9 @@ export const changeSavedEdits = (brewFile: string, change: { add?: SavedEdit[]; 
  * accepted results would replace the documents that have them.
  */
 export async function intakeOverlayFor(brewFile: string): Promise<IntakeOverlay | null> {
-  const dir = intakeDir(brewFile);
-  const { overlay, exists, problems } = await loadIntakeOverlay(brewFile);
-  if (!exists) {
-    const entries = await fs().readDir(dir).catch(() => []);
-    if (entries.some((e) => e.name === 'overlay.json')) problems.push("it couldn't be opened");
-  }
+  const { overlay, problems } = await loadIntakeOverlay(brewFile);
   if (problems.length)
-    throw new Error(`The accepted Send to Foundry results can't be read. ${path.join(dir, 'overlay.json')}: ${problems.join('; ')}`);
+    throw new Error(`${RESULTS} couldn't be read. ${path.join(intakeDir(brewFile), 'overlay.json')}: ${problems.join('; ')}`);
   return Object.keys(overlay.records).length ? overlay : null;
 }
 
@@ -271,7 +383,8 @@ const stamp = (now: Date) => now.toISOString().replace(/[:.]/g, '-');
 
 /**
  * Save the overlay and state together (an accept, a reject, an undo),
- * backing up both as they were first, so "undo" can restore them.
+ * backing up both as they were first, so "undo" can restore them. Throws, with
+ * nothing written, when one of them can't be read to back it up.
  */
 export async function saveDecision(
   brewFile: string,
@@ -281,8 +394,8 @@ export async function saveDecision(
 ): Promise<{ backup: string }> {
   const dir = intakeDir(brewFile);
   const backup = stamp(now);
-  const prevOverlay = await readOr(path.join(dir, 'overlay.json'));
-  const prevState = await readOr(path.join(dir, 'state.json'));
+  const prevOverlay = await readKept(path.join(dir, 'overlay.json'), RESULTS);
+  const prevState = await readKept(path.join(dir, 'state.json'), RUN);
   await writeAtomic(path.join(dir, 'backups', `${backup}-overlay.json`), prevOverlay ?? intakeOverlayText(emptyOverlay()));
   await writeAtomic(path.join(dir, 'backups', `${backup}-state.json`), prevState ?? intakeStateText(emptyIntakeState()));
   await writeAtomic(path.join(dir, 'overlay.json'), intakeOverlayText(overlay));
@@ -325,7 +438,8 @@ function withCurrentBuild(backup: string, current: string | null): string {
  * a write into the homebrew file (2026-12-15): the overlay and state,
  * and the file too, but only if it is still what the write left
  * (`written.json`'s hash); otherwise it is left alone and `file.edited` says
- * so, with the backup's path. A build in the state stays as it is now.
+ * so, with the backup's path. A build in the state stays as it is now. Throws,
+ * with nothing written, when the state or a backup can't be read.
  */
 export async function undoLastDecision(
   brewFile: string,
@@ -339,10 +453,11 @@ export async function undoLastDecision(
   }
   if (!last) return { restored: null };
   const root = intakeDir(brewFile);
-  const current = await readOr(path.join(root, 'state.json'));
+  const BACKUP = 'The backup';
+  const current = await readKept(path.join(root, 'state.json'), RUN);
   if (last.kind === 'decision') {
-    const overlay = await readOr(path.join(dir, `${last.stamp}-overlay.json`));
-    const saved = await readOr(path.join(dir, `${last.stamp}-state.json`));
+    const overlay = await readKept(path.join(dir, `${last.stamp}-overlay.json`), BACKUP);
+    const saved = await readKept(path.join(dir, `${last.stamp}-state.json`), BACKUP);
     const state = saved == null ? null : withCurrentBuild(saved, current);
     if (overlay != null) await writeAtomic(path.join(root, 'overlay.json'), overlay);
     if (state != null) await writeAtomic(path.join(root, 'state.json'), state);
@@ -353,11 +468,11 @@ export async function undoLastDecision(
     return { restored: last.stamp };
   }
   const folder = path.join(dir, last.name);
-  const overlay = await readOr(path.join(folder, 'overlay.json'));
-  const saved = await readOr(path.join(folder, 'state.json'));
+  const overlay = await readKept(path.join(folder, 'overlay.json'), BACKUP);
+  const saved = await readKept(path.join(folder, 'state.json'), BACKUP);
   const state = saved == null ? null : withCurrentBuild(saved, current);
   let file: FileUndone | undefined;
-  const record = await readOr(path.join(folder, 'written.json'));
+  const record = await readKept(path.join(folder, 'written.json'), BACKUP);
   if (record != null) {
     const written = JSON.parse(record) as WrittenRecord;
     const backup = path.join(folder, path.basename(written.path));
@@ -762,7 +877,8 @@ export async function writeIntakeFixes(
  * overlay and state that mark them written. The brew is checked to be as
  * it was when the plan was made (`expected`), then the brew, overlay and
  * state are backed up to `backups/<time>-to-file/` in the app data, never
- * beside the brew.
+ * beside the brew. Throws, with nothing written, when the overlay or state
+ * can't be read to back it up.
  */
 export async function writeIntakeToFile(
   brewFile: string,
@@ -780,8 +896,8 @@ export async function writeIntakeToFile(
     throw new Error('The file changed since this was worked out. Look at the changes again, then apply.');
   const dir = intakeDir(brewFile);
   const backup = path.join(dir, 'backups', `${stamp(now)}${TO_FILE_SUFFIX}`);
-  const prevOverlay = await readOr(path.join(dir, 'overlay.json'));
-  const prevState = await readOr(path.join(dir, 'state.json'));
+  const prevOverlay = await readKept(path.join(dir, 'overlay.json'), RESULTS);
+  const prevState = await readKept(path.join(dir, 'state.json'), RUN);
   await writeAtomic(path.join(backup, path.basename(brewPath)), current);
   await writeAtomic(path.join(backup, 'overlay.json'), prevOverlay ?? intakeOverlayText(emptyOverlay()));
   await writeAtomic(path.join(backup, 'state.json'), prevState ?? intakeStateText(emptyIntakeState()));

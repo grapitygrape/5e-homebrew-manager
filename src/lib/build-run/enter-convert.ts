@@ -4,10 +4,18 @@
  * section becomes a request.
  */
 import {
+  apartNote,
+  ASKED_PROP,
+  askedNote,
   convertCalls,
+  isAsked,
+  kindOf,
   outlineText,
   recordProblems,
+  restSections,
+  withBlockParts,
   sectionItems,
+  type AskedRecord,
   type BuildConverted,
   type BuildFailure,
   type BuildState,
@@ -29,13 +37,6 @@ import {
   pdfPagesOf,
   readGuides,
 } from './run-state.ts';
-
-/** A converted list's records as a request names them: "the creature Postal Knight". */
-const KIND_WORDS: Record<string, string> = {
-  monster: 'creature',
-  spell: 'spell',
-  background: 'background',
-};
 
 /** The brew lists a section of each type makes, for telling whether the converter made it. */
 const TYPE_PROPS: Partial<Record<SectionType, string[]>> = {
@@ -90,10 +91,10 @@ function spellRuns(outline: OutlineSection[], types: Record<string, SectionType>
 }
 
 /**
- * The sorted run's convert requests: the converter takes the stat blocks it
- * found and each run of spells the sort named;
- * everything else sorted (but `skip`) becomes requests, and so does every
- * magic item code found, whatever its section was sorted as. Saved with the
+ * The sorted run's convert requests: everything sorted (but `skip`) becomes
+ * requests, save the book text the converter holds, and so does every magic
+ * item, spell, background and creature code found, whatever its section was
+ * sorted as. Saved with the
  * state in one write, so a stop before it re-enters here.
  */
 export async function enterConvert(
@@ -104,7 +105,7 @@ export async function enterConvert(
   callTokens: number,
 ): Promise<string> {
   const build = state.build!;
-  const { source, types } = build;
+  const { source } = build;
   const src = await io.loadSource(file);
 
   let converted: BuildConverted = src.converted ?? { monster: [], spell: [] };
@@ -116,6 +117,7 @@ export async function enterConvert(
     await io.saveSource(file, { ...src, converted });
   }
   const lines = outlineText(src.markdown).split('\n');
+  const types = withBlockParts(outline, lines, build.types);
   const validate = (await io.validator?.().catch(() => null)) ?? undefined;
   /** The records of `list` that pass the schema check, and why the others don't. */
   const checked = (prop: string, list: Obj[]): { keep: Obj[]; rejected: NonNullable<BuildConverted['rejected']> } => {
@@ -243,6 +245,61 @@ export async function enterConvert(
     if (made.length && made.length >= tellTaleLines(lines, s.start, s.end).creature.length) handled.add(s.id);
   }
 
+  /** A section's heading, and those in it. */
+  const headingsOf = (s: OutlineSection): string[] => [
+    s.heading,
+    ...lines
+      .slice(s.start + 1, s.end)
+      .filter((l) => /^#+\s/.test(l.trim()))
+      .map((l) => l.trim().replace(/^#+\s*/, '').replace(/\*/g, '').trim()),
+  ];
+
+  // A request writes each spell, background and creature: what the converter read of a section only says which are in it.
+  const askedAt: NonNullable<BuildConverted['asked']> = {};
+  const askedNames = new Set<string>();
+  const ask = (s: OutlineSection, kind: 'spell' | 'background' | 'creature', names: string[]): AskedRecord[] => {
+    const prop = ASKED_PROP[kind]!;
+    const inIt = new Set(names.map(normName));
+    const found: AskedRecord[] = [];
+    for (const r of converted[prop] ?? []) {
+      const name = String(r.name);
+      const key = `${prop}:${normName(name)}`;
+      if (!inIt.has(normName(name)) || askedNames.has(key)) continue;
+      askedNames.add(key);
+      found.push({ prop, name });
+    }
+    if (found.length) askedAt[s.id] = [...(askedAt[s.id] ?? []), ...found];
+    return found;
+  };
+  for (const s of outline) {
+    const kind = types[s.id];
+    if (kind !== 'spell' && kind !== 'background' && kind !== 'creature') continue;
+    handled.delete(s.id);
+    const found = ask(s, kind, [...headingsOf(s), ...(kind === 'creature' ? creaturesIn(s) : [])]);
+    if (found.length) note(s.id, askedNote(found));
+  }
+  // One in a section sorted as something else is a request of its own, as a magic item there is. One the book
+  // builds from another creature has no stat block, only its heading: those come last.
+  const apartBy: Record<string, Record<string, string>> = {};
+  for (const how of ['block', 'heading'] as const)
+    for (const s of outline) {
+      const type = types[s.id];
+      if (!type || type === 'skip') continue;
+      const tells = tellTaleLines(lines, s.start, s.end);
+      for (const kind of ['spell', 'background', 'creature'] as const) {
+        if (kind === type) continue;
+        const names = how === 'heading' ? (kind === 'creature' ? [s.heading] : []) : kind === 'creature' ? creaturesIn(s) : tells[kind].length ? headingsOf(s) : [];
+        const found = names.length ? ask(s, kind, names) : [];
+        if (!found.length) continue;
+        (apartBy[kind] ??= {})[s.id] = apartNote(found);
+        if (type !== 'book') note(s.id, `Asked apart, leave out: ${found.map((a) => `the ${kindOf(a.prop)} ${a.name}`).join(', ')}`);
+      }
+    }
+  if (Object.keys(askedAt).length) {
+    converted = { ...converted, asked: askedAt };
+    await io.saveSource(file, { ...src, converted });
+  }
+
   // A record that failed the check goes back to its section (named by its heading, or its stat block's name line)
   // when that section makes its kind; otherwise it is listed as failed.
   const rejectFailed: BuildFailure[] = [];
@@ -265,21 +322,20 @@ export async function enterConvert(
   for (const [prop, list] of convertedLists(converted))
     if (!prop.endsWith('Fluff'))
       for (const r of list) {
+        if (isAsked(converted, prop, r)) continue;
         const k = normName(String(r.name));
-        madeNames.set(k, [...(madeNames.get(k) ?? []), `the ${KIND_WORDS[prop] ?? prop} ${String(r.name)}`]);
+        madeNames.set(k, [...(madeNames.get(k) ?? []), `the ${kindOf(prop)} ${String(r.name)}`]);
       }
   for (const s of outline) {
     const type = types[s.id];
     if (handled.has(s.id) || !type || type === 'book' || type === 'skip') continue;
-    const headings = [
-      s.heading,
-      ...lines
-        .slice(s.start + 1, s.end)
-        .filter((l) => /^#+\s/.test(l.trim()))
-        .map((l) => l.trim().replace(/^#+\s*/, '').replace(/\*/g, '').trim()),
-    ];
     const made = [
-      ...new Set([...headings.flatMap((h) => madeNames.get(normName(h)) ?? []), ...creaturesIn(s).map((n) => `the creature ${n}`)]),
+      ...new Set([
+        ...headingsOf(s).flatMap((h) => madeNames.get(normName(h)) ?? []),
+        ...creaturesIn(s)
+          .filter((name) => !isAsked(converted, 'monster', { name }))
+          .map((n) => `the creature ${n}`),
+      ]),
     ];
     if (made.length) note(s.id, `Converted already, leave out: ${made.join(', ')}`);
   }
@@ -302,7 +358,7 @@ export async function enterConvert(
   const todo = Object.fromEntries(Object.entries(types).filter(([id]) => !handled.has(id)));
   // The items in a section sorted as something else: a request of their own.
   const apart = Object.fromEntries(Object.entries(items).flatMap(([id, x]) => (x.only ? [[id, 'item' as const]] : [])));
-  const asked = [...Object.values(todo), ...Object.values(apart)];
+  const asked = [...Object.values(todo), ...Object.values(apart), ...(Object.keys(apartBy) as SectionType[])];
   const guides = await readGuides(new Set(asked), io);
   const base = {
     sections: outline,
@@ -314,17 +370,22 @@ export async function enterConvert(
     guides,
     callTokens,
     items,
+    rest: restSections(outline, lines, types),
     ...(asked.includes('item') ? { baseItems: (await converterData(io, source)).baseItems } : {}),
     now: nowIso(),
   };
   const calls = [
     ...convertCalls({ ...base, types: todo, notes: Object.fromEntries(Object.entries(notes).map(([id, n]) => [id, n.join('\n')])) }),
     ...convertCalls({ ...base, types: apart }),
+    ...Object.entries(apartBy).flatMap(([kind, said]) =>
+      convertCalls({ ...base, types: Object.fromEntries(Object.keys(said).map((id) => [id, kind as SectionType])), notes: said }),
+    ),
   ];
 
   const next: BuildState = {
     ...build,
     stage: 'convert',
+    types,
     handled: [...handled],
     failed: [...build.failed, ...rejectFailed],
     calls: { ...build.calls, ...Object.fromEntries(calls.map((c) => [c.meta.id, callState(c, 1)])) },

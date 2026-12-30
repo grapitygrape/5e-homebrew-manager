@@ -36,6 +36,7 @@ import type {
   ListTarget,
   PackFolderPlacement,
   PictureCopy,
+  RefusedDocument,
   RefusedOrigin,
   ScanHit,
   ScanRule,
@@ -372,7 +373,7 @@ export const openFoundryPack = async (
 export interface PackWriteResult {
   written: number;
   replaced: number;
-  failed: { name: string; error: string }[];
+  failed: RefusedDocument[];
   /** Folders inside the pack made and updated (module 1.15.0). */
   folders?: { created: number; updated: number };
   /** Documents deleted, and those of `remove` that couldn't be (module 1.20.0). `failed` never names one of these. */
@@ -418,7 +419,7 @@ export const getFoundryBridgeFeatures = async (
 /** Refuse what an older bridge can't do, or would do only part of. */
 async function needsFeature(clientId: string, feature: string): Promise<void> {
   if (!(await getFoundryBridgeFeatures(clientId)).includes(feature))
-    throw new Error("This world's bridge module is older than 1.20.0. Deploy the bridge, then reload the world.");
+    throw new Error('The module in this world is too old. Update it from Settings, then reload the world.');
 }
 
 /** Every document in the world with one of these names, and what each one is (module 1.20.0). */
@@ -441,6 +442,8 @@ export const readFoundryPack = async (
 ): Promise<{
   stored: Record<string, unknown>[];
   missing: string[];
+  /** The ids of those it has and can't read. */
+  unreadable: string[];
   forms: (Record<string, unknown> | null)[];
 }> => {
   await needsFeature(clientId, BRIDGE_FEATURES.packRead);
@@ -452,6 +455,7 @@ export const readFoundryPack = async (
   return {
     stored: result.stored ?? [],
     missing: result.missing ?? [],
+    unreadable: result.unreadable ?? [],
     forms: result.forms ?? [],
   };
 };

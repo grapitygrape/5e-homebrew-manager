@@ -126,6 +126,7 @@ function pageOf(): SendPage {
     get loadError() {
       return state.loadError;
     },
+    edits: [],
     get entries() {
       return state.entries;
     },
@@ -138,6 +139,7 @@ function pageOf(): SendPage {
     sending: null,
     world: new WorldPick(),
     lineOf: () => undefined,
+    hasPrepared: () => false,
     partsOf,
     prepared: (r: SendRow) =>
       STANDS.find((s) => partsOf(r).some((p) => p.stand === s)) ?? 'none',
@@ -571,11 +573,6 @@ describe('what the cards say', () => {
       'sent, another version now',
       { is: 'changed', at: SENT },
       ['Sent Dec 20', 'plain', false],
-    ],
-    [
-      'removed there',
-      { is: 'removed', at: SENT },
-      ['Removed in Foundry', 'warning', true],
     ],
   ])('Send: %s', async (_name, is, expected) => {
     there = is;

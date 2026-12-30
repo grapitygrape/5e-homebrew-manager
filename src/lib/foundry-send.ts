@@ -5,7 +5,8 @@
  * FLOW
  *   read the file, its accepted translation and the edits saved from Foundry, once → work out each entry's
  *   version from them → export (lib/foundry-export.ts) only the documents of
- *   the ticked entries → after each compendium, log the entries it took whole
+ *   the ticked entries → before the first write, note on the lines of those with something prepared that it
+ *   may be there → after each compendium, log the entries it took whole
  *   (engine/foundry/send-log.ts), then read back the documents it took (bridge
  *   1.20.0) and keep them as they went and as Foundry stored them
  *   (engine/foundry/sent-copies.ts).
@@ -57,6 +58,7 @@
 import { getFoundryCatalogPacks, getFoundryCatalogRows, getSendLog, getSentCopies, recordSent, saveSentCopies } from '#lib/api/index.ts';
 import {
   apiIo,
+  isRefused,
   loadSiteFilesChecked,
   readOnce,
   runFoundryExport,
@@ -74,12 +76,13 @@ import { countedCopy, Holder } from '#lib/foundry-hold.ts';
 import { canRead, editsLost, keepAlong, keepEdits, thereIn, type Kept } from '#lib/foundry-keep.ts';
 import { NOT_ASKED, NOT_HELD, SINCE_ASKED } from '#lib/foundry-merge.ts';
 import { planSteps } from '#lib/foundry-steps.ts';
-import type { Present, SentLine, WorldLog } from '#lib/engine/foundry/send-log.ts';
+import type { Present, SentLine, WorldLog, WorldRef } from '#lib/engine/foundry/send-log.ts';
 import { wentAt, type PackCopies, type SentCopy } from '#lib/engine/foundry/sent-copies.ts';
 import { stampOf } from '#lib/engine/foundry/entry-undo.ts';
-import { applyEdits, type SavedEdit } from '#lib/engine/foundry/saved-edits.ts';
+import { applyEdits } from '#lib/engine/foundry/apply-edits.ts';
+import type { SavedEdit } from '#lib/engine/foundry/saved-edits.ts';
 import { docKey, goingDocuments, listsSpells, missingLinks, ownDocuments, reachOf, sendRows, versionHash, type Reach, type SendRow } from '#lib/engine/foundry/send-rows.ts';
-import { BRIDGE_FEATURES, type BridgeClientInfo, type WantedCopy } from '#lib/engine/foundry/types.ts';
+import { BRIDGE_FEATURES, type BridgeClientInfo, type RefusedDocument, type WantedCopy } from '#lib/engine/foundry/types.ts';
 import { brewFamilies } from '#lib/engine/intake/families.ts';
 import { applyIntakeOverlay, emptyOverlay, type IntakeOverlay } from '#lib/engine/intake/overlay.ts';
 import { resolveFile } from '#lib/engine/json-renderer/api/index.ts';
@@ -241,8 +244,7 @@ export interface TickedSend extends Omit<ExportRequest, 'choose' | 'knownPacks' 
   packs?: Record<string, string>;
   /** Row ids, or the whole book. */
   ticked: ReadonlySet<string> | 'all';
-  /** `worldKey` and name. */
-  world: { key: string; name: string };
+  world: WorldRef;
   /** How it's written; the module export passes its own, and `module`. */
   run?: (req: ExportRequest, io: ExportIo) => Promise<ExportOutcome>;
   /**
@@ -322,7 +324,7 @@ function bySize(copies: CopyOf[], most: number): CopyOf[][] {
 }
 
 /** The documents a compendium took. */
-const takenBy = ({ documents, refused }: WrittenPack) => documents.filter((d) => !refused.includes(d.name));
+const takenBy = ({ documents, refused }: WrittenPack) => documents.filter((d) => !isRefused(refused, d));
 
 /**
  * What a compendium's documents are in Foundry now, by id, as many at a time as
@@ -372,11 +374,11 @@ async function keepCopies(file: string, world: string, { pack, emptied, merged }
 
 /**
  * What a compendium took of a merge, by id with what it has of each now. Refused
- * is one that's gone, or named and still as it was: another by the same name may
- * be the one that was refused. When it couldn't be read back, one that wasn't
+ * is one that's gone, or named and still as it was: an older bridge names no id,
+ * and another by the same name may be the one. When it couldn't be read back, one that wasn't
  * named is taken to be as it was written.
  */
-function settleMerge({ write, sent, absent, before, now }: MergedPack, refused: string[]): Map<string, Obj | null> {
+function settleMerge({ write, sent, absent, before, now }: MergedPack, refused: WrittenPack['refused']): Map<string, Obj | null> {
   const written = new Map(write.map((d) => [String(d._id), d]));
   const took = new Map<string, Obj | null>(absent.map((id) => [id, null]));
   for (const id of Object.keys(sent).filter((i) => !took.has(i))) {
@@ -385,7 +387,7 @@ function settleMerge({ write, sent, absent, before, now }: MergedPack, refused: 
       took.set(id, before[id]);
       continue;
     }
-    const named = refused.includes(String(doc.name));
+    const named = isRefused(refused, { id, name: String(doc.name) });
     const has = now.has(id) ? now.get(id) : named ? undefined : doc;
     if (has && !(named && stampOf(has) === stampOf(before[id]))) took.set(id, has);
   }
@@ -423,10 +425,28 @@ export async function sendTicked(req: TickedSend, io: ExportIo = apiIo): Promise
     }
   }
   if (guarded) io = readOnce(io);
-  const [brew, results, edits, log] = await Promise.all([io.read(req.file), io.intake?.(req.file) ?? null, io.edits?.(req.file) ?? [], getSendLog(req.file)]);
+  // First: it may have to move the world's other records, and what the edits note of it.
+  const log = await getSendLog(file, world);
+  const [brew, results, edits] = await Promise.all([io.read(file), io.intake?.(file) ?? null, io.edits?.(file) ?? []]);
   const overlay = results ?? emptyOverlay();
   const book = sendBook(brew, (await io.siteFiles?.(brew))?.files ?? [], true, edits);
   const logged = log.worlds[world.key];
+  // Everything from here on writes through this.
+  const { openPack: openIt, writePack: writeIt } = io;
+  io = {
+    ...io,
+    openPack: async (...ask) => {
+      // Emptying a compendium is a write too.
+      if (ask[3]) await marked();
+      const opened = await openIt(...ask);
+      typeIn.set(opened.pack, ask[5]?.key ?? '');
+      return opened;
+    },
+    writePack: async (...ask) => {
+      await marked(ask[1]);
+      return writeIt(...ask);
+    },
+  };
   const warnings: string[] = [];
   let known: Record<string, string> | undefined;
   let present: Present | undefined;
@@ -465,6 +485,41 @@ export async function sendTicked(req: TickedSend, io: ExportIo = apiIo): Promise
     }
     return owners.get(key) ?? [];
   });
+  /** The type of each compendium that was opened. */
+  const typeIn = new Map<string, string>();
+
+  // ---- before the first write ----
+  const withPrepared = new Set(book.rows.filter((r) => r.records.some((id) => overlay.records[id])).map((r) => r.id));
+  /** Those that can have a page in the Spell Lists journal, and whether that went. */
+  const listing = new Set(book.rows.filter(listsSpells).map((r) => r.id));
+  let listsWent = false;
+  /**
+   * Note on the lines of what goes that something prepared may be there from now on: Foundry can take
+   * only part of it, or its answer can be lost. When that can't be saved, nothing is written.
+   * It's the lines as they are now, and not one this send has written: nothing more goes of that entry.
+   * Only the Spell Lists journal may, and it can hold spells that were prepared: its entries get the note anyway.
+   */
+  const markPrepared = async (ids: string[]): Promise<void> => {
+    const now = (await getSendLog(file, world)).worlds[world.key];
+    const rows = Object.fromEntries(
+      ids.flatMap((id) => {
+        const line = now?.rows[id];
+        return line && !line.prepared && withPrepared.has(id) ? [[id, { ...line, prepared: true }]] : [];
+      }),
+    );
+    if (Object.keys(rows).length) await recordSent(file, { world: world.key, name: now.name, at: now.at, packs: {}, rows });
+  };
+  let marking: Promise<void> | undefined;
+  let markingLists: Promise<void> | undefined;
+  /** Before a write, into `pack`: once for the send, and once more for that journal. */
+  const marked = async (pack = ''): Promise<void> => {
+    await (marking ??= markPrepared([...reach.keys()].filter((id) => !done.has(id))));
+    const type = typeIn.get(pack) ?? Object.entries(known ?? {}).find(([, id]) => id === pack)?.[0];
+    if (type !== 'spellList') return;
+    listsWent = true;
+    await (markingLists ??= markPrepared([...reach.keys()].filter((id) => listing.has(id))));
+  };
+
   // One it can't read now can't be added to either: then nothing is written over.
   if (readable && present) await holder.prune(present).catch(() => undefined);
   const steps = await planSteps(req, {
@@ -532,6 +587,8 @@ export async function sendTicked(req: TickedSend, io: ExportIo = apiIo): Promise
   const byChoice = kept?.byChoice ?? new Set<string>();
   /** What a merge changed, by uuid. One can leave everything of an entry as it was: then that didn't go again. */
   const changed = new Set<string>();
+  /** The documents Foundry had that something was merged into, by `docKey`. */
+  const merged = new Set<string>();
   /** The documents of compendia whose copies a merge couldn't keep, by `docKey`. */
   const unkept = new Set<string>();
   let { readPack } = io;
@@ -547,7 +604,10 @@ export async function sendTicked(req: TickedSend, io: ExportIo = apiIo): Promise
       const unlinked = [...(all?.get(id)?.links ?? [])].filter((l) => !links.has(l));
       const uuids = [...docs.flatMap((d) => taken.get(d) ?? []), ...(before?.docs ?? []).filter((d) => stuck.includes(d))];
       const wrote = !merge || [...uuids, ...(before?.docs ?? [])].some((d) => changed.has(d));
-      lines[id] = { at, ...(!wrote && { written: wentAt(before) }), hash, docs: uuids, ...(unlinked.length && { unlinked }) };
+      // Written whole, a line says it anew; merged into what was there, it keeps what it said, also when that's nothing.
+      const isAnew = !docs.some((d) => merged.has(d));
+      const prepared = ((wrote || (listsWent && listing.has(id))) && withPrepared.has(id)) || (isAnew ? false : before?.prepared);
+      lines[id] = { at, ...(!wrote && { written: wentAt(before) }), hash, docs: uuids, ...(unlinked.length && { unlinked }), ...(prepared !== undefined && { prepared }) };
       done.add(id);
     }
     return recordSent(req.file, {
@@ -562,34 +622,37 @@ export async function sendTicked(req: TickedSend, io: ExportIo = apiIo): Promise
   const onWritten = async (w: WrittenPack): Promise<void> => {
     const type = w.key === STEPS_KEY ? 'JournalEntry' : FOUNDRY_TYPES.find((t) => t.key === w.key)?.documentName;
     const uuidOf = (id: string) => `Compendium.${w.pack}.${type}.${id}`;
-    const { merged } = w;
-    if (merged) {
-      const took = settleMerge(merged, w.refused);
+    const { merged: how } = w;
+    if (how) {
+      const took = settleMerge(how, w.refused);
       const { notRemoved = [] } = w;
-      const isSame = (id: string, now: Obj | null) => stampOf(now) === stampOf(merged.before[id]);
+      for (const id of Object.keys(how.before)) if (!kept?.whole) merged.add(docKey(w.key, id));
+      const isSame = (id: string, now: Obj | null) => stampOf(now) === stampOf(how.before[id]);
       const copies: CopyOf[] = [
         ...[...took].map(([id, now]): CopyOf => [
           id,
           {
             at,
-            ...(isSame(id, now) && { written: merged.went[id] }),
-            sent: merged.sent[id],
-            stored: merged.stored(id, now),
-            ...(merged.declined.includes(id) && { declined: true }),
+            ...(isSame(id, now) && { written: how.went[id] }),
+            // One that's new there went whole.
+            ...((!now || how.before[id]) && { whole: how.since[id] }),
+            sent: how.sent[id],
+            stored: how.stored(id, now),
+            ...(how.declined.includes(id) && { declined: true }),
           },
         ]),
-        ...merged.left.filter((id) => !notRemoved.includes(id)).map((id): CopyOf => [id, null]),
+        ...how.left.filter((id) => !notRemoved.includes(id)).map((id): CopyOf => [id, null]),
       ];
       for (const [id, now] of took) if (!isSame(id, now)) changed.add(uuidOf(id));
-      for (const id of merged.remove) if (!notRemoved.includes(id)) changed.add(uuidOf(id));
+      for (const id of how.remove) if (!notRemoved.includes(id)) changed.add(uuidOf(id));
       await keepCopies(req.file, world.key, w, copies, copySlice).catch(() => {
         uncopied = req.merge ? UNCOPIED_UPDATE : UNCOPIED_KEPT;
         for (const [id] of copies) unkept.add(docKey(w.key, id));
       });
       for (const [id, now] of took) taken.set(docKey(w.key, id), now && uuidOf(id));
-      for (const id of merged.stays) if (byChoice.has(docKey(w.key, id))) taken.set(docKey(w.key, id), uuidOf(id));
-      stuck.push(...[...notRemoved, ...merged.stays].filter((id) => !kept?.without.has(docKey(w.key, id))).map(uuidOf));
-      return logTaken(w, took.size > merged.absent.length);
+      for (const id of how.stays) if (byChoice.has(docKey(w.key, id))) taken.set(docKey(w.key, id), uuidOf(id));
+      stuck.push(...[...notRemoved, ...how.stays].filter((id) => !kept?.without.has(docKey(w.key, id))).map(uuidOf));
+      return logTaken(w, took.size > how.absent.length);
     }
     for (const d of takenBy(w)) {
       taken.set(docKey(w.key, d.id), uuidOf(d.id));
@@ -613,14 +676,13 @@ export async function sendTicked(req: TickedSend, io: ExportIo = apiIo): Promise
     await logging;
   };
 
-  /** The type each opened compendium is of. */
-  const typeIn = new Map<string, string>();
   /** Those that were emptied: nothing is there to look at. */
   const emptied = new Set<string>();
   const openPack: ExportIo['openPack'] = async (...ask) => {
     const [client, label, kind, clear, folder, o] = ask;
     const key = o?.key ?? '';
     if (clear) {
+      await marked();
       const [pack] = [...typeIn].find(([, type]) => type === key) ?? [];
       if (pack) {
         emptied.add(pack);
@@ -633,7 +695,6 @@ export async function sendTicked(req: TickedSend, io: ExportIo = apiIo): Promise
     // The merge of the entries knows nothing of the notes' journal.
     const merging = (key === STEPS_KEY ? steps.merge : kept)?.openPack;
     const opened = await (merging ? merging(...ask) : io.openPack(client, label, kind, clear, folder, id ? { ...o, id } : o));
-    typeIn.set(opened.pack, key);
     return opened;
   };
   /** The copies from before this send: one file for a compendium, so read once and not for each batch. */
@@ -664,14 +725,15 @@ export async function sendTicked(req: TickedSend, io: ExportIo = apiIo): Promise
     const isMerged = type === STEPS_KEY ? !!steps.merge : guarded || (!!kept?.merge && !documents.some((d) => kept.whole?.has(keyOf(d))));
     // What a merge writes was looked at by it.
     if (emptied.has(pack) || isMerged) return io.writePack(client, pack, documents, folders, remove);
-    const readNow = (docs: Obj[]) => readMost(io, client, pack, docs.map((d) => String(d._id)));
+    const names = new Map(documents.map((d) => [String(d._id), String(d.name)]));
+    const readNow = (docs: Obj[]) => readMost(io, client, pack, docs.map((d) => String(d._id)), (id) => names.get(id));
     const { has, unread } = await readNow(documents);
-    const failed: { name: string; error: string }[] = [];
+    const failed: RefusedDocument[] = [];
     /** Why the yes isn't for what's there; '' when it is. */
     const notCovered = (d: Obj): string => {
       const [id, key] = [String(d._id), keyOf(d)];
       const now = has.get(id);
-      if (unread.has(id)) return `Foundry couldn't open what it has of it, so it was left as it is. ${unread.get(id)}`;
+      if (unread.has(id)) return unread.get(id)!;
       if (!now) return '';
       // Along with one entry goes only what wasn't there.
       if (isOne && !own?.has(key)) return NOT_ASKED;
@@ -681,7 +743,7 @@ export async function sendTicked(req: TickedSend, io: ExportIo = apiIo): Promise
     };
     let go = documents.filter((d) => {
       const error = notCovered(d);
-      if (error) failed.push({ name: String(d.name), error });
+      if (error) failed.push({ id: String(d._id), name: String(d.name), error });
       return !error;
     });
     const over = go.filter((d) => has.has(String(d._id)));
@@ -695,15 +757,14 @@ export async function sendTicked(req: TickedSend, io: ExportIo = apiIo): Promise
         }),
       );
     } catch {
-      failed.push(...go.map((d) => ({ name: String(d.name), error: NOT_HELD })));
+      failed.push(...go.map((d) => ({ id: String(d._id), name: String(d.name), error: NOT_HELD })));
       go = [];
     }
     // The batches after it need its folders.
     if (!go.length && !folders?.length) return { written: 0, replaced: 0, failed };
     const result = await io.writePack(client, pack, go, folders, remove);
     // One it refused is put back, mostly.
-    const refused = new Set(result.failed.map((f) => f.name));
-    const asks = over.filter((d) => refused.has(String(d.name)));
+    const asks = over.filter((d) => isRefused(result.failed, { id: String(d._id), name: String(d.name) }));
     const there = asks.length ? await readNow(asks).then((r) => r.has, () => new Map<string, Obj>()) : new Map<string, Obj>();
     holder.settle(over.filter((d) => !asks.includes(d) || there.has(String(d._id))).map(keyOf));
     return { ...result, failed: [...failed, ...result.failed] };

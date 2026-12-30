@@ -353,6 +353,7 @@ describe('a plain Send from the editor', () => {
             .map((id) => inModule.get(`${pack}/${id}`))
             .filter((d) => d !== undefined),
           missing: [],
+          unreadable: [],
           forms: [],
         }),
       },
@@ -363,7 +364,7 @@ describe('a plain Send from the editor', () => {
     expect(texts('Bloom')).toEqual([EDIT]);
   });
 
-  it("writes nothing over a class's edited features when only the class itself was deleted, and asks", async () => {
+  it("writes nothing over a class's edited features when only the class itself was deleted: it can only be replaced", async () => {
     const { page, tab, go } = await appOf();
     go('class', 'Chandler');
     await tab.send();
@@ -371,10 +372,11 @@ describe('a plain Send from the editor', () => {
     edit('Glow');
     w.remove('Chandler');
     await page.checkWorld(client);
+    const sent = tab.outcome;
     await tab.send();
     expect(texts('Glow')).toEqual([EDIT]);
     expect(w.named('Chandler')).toEqual([]);
-    expect([tab.replacing, tab.outcome]).toEqual([true, null]);
+    expect([tab.stand, tab.outcome]).toEqual(['there', sent]);
   });
 
   it('a second Replace is for what the first one found, before the card has compared again', async () => {
@@ -511,7 +513,7 @@ describe('a plain Send from the editor', () => {
       disk.locked.add(`${WORLD.key} ${idOf('Chandler')}`);
       // Another window sent it: this one asks.
       const other = await appOf();
-      vi.spyOn(other.tab, 'there', 'get').mockReturnValue(false);
+      vi.spyOn(other.tab, 'stand', 'get').mockReturnValue('new');
       other.go('class', 'Chandler');
       await other.tab.send();
       expect(other.tab.replacing).toBe(true);

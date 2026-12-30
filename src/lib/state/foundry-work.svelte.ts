@@ -3,10 +3,11 @@
  * (foundry-tab.svelte.ts, entry-update.svelte.ts) share about work with a
  * world.
  *
- * - `Writes`: how far a send, update or undo of an entry is, and what the last
- *   one came to. Kept by page, so a tab made later shows it. It goes once it
- *   has been seen and its card is left or opened again, or when the entry has
- *   another version.
+ * - `Writes`: which send, update or undo of an entry is going and how far it
+ *   is, and what the last one came to. Kept by page, so a tab made later shows
+ *   it. It goes once it has been seen and its card is left or opened again, or
+ *   when the entry has another version. With no world open it's shown whichever
+ *   world it was in.
  * - `WorldQueue`: a world is asked one thing at a time, as a slow one can take
  *   minutes. What comes meanwhile waits, and then only what is still wanted is
  *   asked.
@@ -14,11 +15,15 @@
 import type { SendRow } from '#lib/engine/foundry/send-rows.ts';
 import type { BridgeClientInfo } from '#lib/engine/foundry/types.ts';
 import type { ExportOutcome, ExportProgress } from '#lib/foundry-export.ts';
-import type { SendPage } from '#lib/state/send-page.svelte.ts';
+import type { Prepared, SendPage } from '#lib/state/send-page.svelte.ts';
 import { worldKey } from '#lib/state/world-pick.svelte.ts';
 
 export const BUSY =
   "Send to Foundry is working on this book. Try again when it's done.";
+/** What View and Update say in a world whose module can't do it. */
+export const OLD_MODULE = "Update this world's module in Settings";
+/** Stands that leave Prepare something to do. */
+export const TODO: ReadonlySet<Prepared> = new Set(['look', 'changed', 'new']);
 /** How long the cursor rests in an entry before the world is asked about it. */
 export const REST_MS = 500;
 
@@ -29,8 +34,9 @@ export const targetOf = (row: SendRow, world: BridgeClientInfo): string =>
 /** What a write from the tab came to. */
 export interface Written {
   did: 'send' | 'update' | 'undo';
-  /** `targetOf` it. */
+  /** `targetOf` it, and the world's name. */
   target: string;
+  world: string;
   /** `versionOf` as it went. */
   version: string;
   /** A card has shown it. */
@@ -41,24 +47,39 @@ export interface Written {
   error: string;
   /** How many of the file's versions an update was to write. */
   picked?: number;
+  /** How many edits the app has from an update, also when it stopped after that; or how many of those an undo left there. */
+  saved?: number;
+  /** How many saved edits it took out of the app, as Foundry has the file's own value again. */
+  taken?: number;
   /** What an undo left as it was, by name. */
   kept?: string[];
+  /** What it couldn't read, so it can't be sure of those. */
+  unread?: string[];
   /** The time of the update an undo was of. */
   undid?: string;
 }
 
 export class Writes {
+  /** What the tab is doing to the entry that holds the book (`page.sending`); '' for nothing. 'note': its version, which changes nothing in Foundry and leaves `last`. */
+  doing = $state<Written['did'] | 'note' | ''>('');
   progress = $state.raw<ExportProgress | null>(null);
   last = $state.raw<Written | null>(null);
   /** How many writes of an entry to a world have ended, well or not, by `targetOf`. */
   ended = $state.raw<Record<string, number>>({});
 
+  start(did: Written['did'], progress: ExportProgress | null = null): void {
+    this.doing = did;
+    this.progress = progress;
+    this.last = null;
+  }
+
   end(target: string, last: Written | null): void {
+    this.doing = '';
     this.last = last;
     this.ended = { ...this.ended, [target]: (this.ended[target] ?? 0) + 1 };
   }
 
-  /** `last`, when it's of this entry as it is now, in this world. */
+  /** `last`, when it's of this entry as it is now, in this world; in any, with none open. */
   lastOf(
     page: SendPage,
     row: SendRow | undefined,
@@ -67,8 +88,9 @@ export class Writes {
     const { last } = this;
     return last &&
       row &&
-      world &&
-      last.target === targetOf(row, world) &&
+      (world
+        ? last.target === targetOf(row, world)
+        : last.target.startsWith(`${row.id}\n`)) &&
       last.version === page.versionOf(row)
       ? last
       : null;

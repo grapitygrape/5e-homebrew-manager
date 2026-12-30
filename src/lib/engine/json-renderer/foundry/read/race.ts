@@ -13,7 +13,8 @@
  *   - `size` as dnd5e's size keys; `sizeEntry`'s words as the hint.
  *   - `speed` (a number, or walk/fly/swim/climb/burrow; `true` is the
  *     walking speed); `darkvision` and `blindsight` in feet.
- *   - `creatureTypes` (the first; "humanoid" when none).
+ *   - `creatureTypes`: the first as the type ("humanoid" when none), the others
+ *     and `creatureTypeTags` as its subtype ("Humanoid (Plant)").
  *   - `ability` through `readAbilityImprovement`, proficiencies through
  *     `readProficiencies`, `feats` through `readFeatGrants`.
  *   - `resist`, `immune`, `vulnerable` and `conditionImmune` as trait keys
@@ -55,6 +56,8 @@ export interface RaceReading {
   speeds: Partial<Record<SpeedMode, number>>;
   senses: { darkvision?: number; blindsight?: number };
   creatureType: string;
+  /** Its other types and tags, in words. */
+  creatureSubtype: string;
   ability: AbilityImprovementReading | null;
   proficiencies: ProficiencyReading;
   /** Damage resistances, immunities and vulnerabilities and condition
@@ -102,12 +105,16 @@ const DEFENSE_KEYS: [string, string][] = [
 /** `resist: ["poison"]`, or `[{ choose: { from: [...] } }]`, as trait keys. */
 function readDefenses(rec: Entity, notes: string[]): RaceReading['defenses'] {
   const out: RaceReading['defenses'] = { grants: [], choices: [] };
+  const key = (prefix: string, v: unknown) => {
+    const name = String(v).toLowerCase();
+    // dnd5e's key for a disease is "diseased".
+    return `${prefix}:${prefix === 'ci' && name === 'disease' ? 'diseased' : name}`;
+  };
   for (const [field, prefix] of DEFENSE_KEYS)
     for (const v of Array.isArray(rec[field])
       ? (rec[field] as unknown[])
       : []) {
-      if (typeof v === 'string')
-        out.grants.push(`${prefix}:${v.toLowerCase()}`);
+      if (typeof v === 'string') out.grants.push(key(prefix, v));
       else if (
         v &&
         typeof v === 'object' &&
@@ -116,9 +123,7 @@ function readDefenses(rec: Entity, notes: string[]): RaceReading['defenses'] {
         const c = (v as Raw).choose as Raw;
         out.choices.push({
           count: typeof c.count === 'number' ? c.count : 1,
-          pool: (c.from as unknown[]).map(
-            (x) => `${prefix}:${String(x).toLowerCase()}`,
-          ),
+          pool: (c.from as unknown[]).map((x) => key(prefix, x)),
         });
       } else notes.push(`${field}: an entry that isn't a name or a choice`);
     }
@@ -213,6 +218,13 @@ export function readRace(rec: Entity): RaceReading {
     speeds: readSpeeds(rec.speed, notes),
     senses,
     creatureType: String(types[0] ?? 'humanoid'),
+    creatureSubtype: [
+      ...types.slice(1),
+      ...(Array.isArray(rec.creatureTypeTags) ? rec.creatureTypeTags : []),
+    ]
+      .filter((t): t is string => typeof t === 'string')
+      .map((t) => t.charAt(0).toUpperCase() + t.slice(1))
+      .join(', '),
     ability: readAbilityImprovement(rec.ability, notes),
     proficiencies,
     defenses: readDefenses(rec, notes),

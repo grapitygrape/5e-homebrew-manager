@@ -490,8 +490,9 @@ export interface PackWriteCommand {
 
 /**
  * Read a compendium's documents, writing nothing (module 1.20.0). Answers
- * `stored`, those of `ids` it has; `missing`, the others; and `forms`, one for
- * each of `documents`: as Foundry has it once it's in that compendium, or null
+ * `stored`, those of `ids` it has; `missing`, those it doesn't; `unreadable`,
+ * those it lists but can't load; and `forms`, one for each of `documents`: as
+ * Foundry has it once it's in that compendium, or null
  * when Foundry won't take it. What only happens on a write isn't in `forms`
  * (docs/FOUNDRY-BRIDGE.md).
  */
@@ -501,6 +502,18 @@ export interface PackReadCommand {
   pack: string;
   ids: string[];
   documents: Record<string, unknown>[];
+}
+
+/**
+ * What a packWrite didn't write. `id` is the document's; none from a module
+ * older than 1.20.0, for a folder, or for one with no id of its own. `lost`: the
+ * one it was to replace was deleted, and couldn't be put back.
+ */
+export interface RefusedDocument {
+  id?: string;
+  name: string;
+  error: string;
+  lost?: true;
 }
 
 export type PackDocument = 'Item' | 'Actor' | 'JournalEntry' | 'RollTable';
@@ -701,9 +714,9 @@ export interface BridgeResult {
   updated?: string[];
   /** A sendTargets: who could take the packets. */
   targets?: SendTarget[];
-  /** A send: how much landed, and what didn't. */
+  /** A send: how much landed, and what didn't. Only a packWrite says `id` and `lost`. */
   sent?: number;
-  failed?: { name: string; error: string }[];
+  failed?: RefusedDocument[];
   /** A listTargets: where the list could go. */
   listTargets?: ListTarget[];
   /** A listSend: what it would do (dry run) or did; `sent`/`failed` say how it went. */
@@ -739,6 +752,7 @@ export interface BridgeResult {
   /** A packRead (module 1.20.0): see PackReadCommand. */
   stored?: Record<string, unknown>[];
   missing?: string[];
+  unreadable?: string[];
   forms?: (Record<string, unknown> | null)[];
   /** A findCopies (module 1.20.0). */
   copies?: FoundCopy[];
@@ -774,6 +788,8 @@ export interface BridgeClientInfo {
   clientId: string;
   world: string;
   worldId: string;
+  /** The id the world keeps for itself, the same at every address; absent from modules before 1.20.0. */
+  worldUid?: string;
   system: string;
   systemVersion: string;
   foundryVersion: string;

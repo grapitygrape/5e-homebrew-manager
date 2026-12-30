@@ -6,6 +6,7 @@ import {
   enumBlock,
   applyIntakeOverlay,
   brewFamilies,
+  callSizeOptions,
   checkCall,
   checkReply,
   currentOverlay,
@@ -45,12 +46,14 @@ import {
   type RecordDoc,
   type ReplyInput,
 } from '../intake/index.ts';
+import { attackAsWritten, setPath } from '../intake/reply.ts';
 import type { CompendiumEntry } from '../json-renderer/foundry/dnd5e/types.ts';
 import { intakeReference } from '../json-renderer/foundry/intake/index.ts';
 import {
   brewRules,
   brewSource,
   exportForFoundry,
+  showTables,
 } from '../json-renderer/foundry/index.ts';
 
 const refs = intakeReference();
@@ -282,6 +285,29 @@ describe('reply checks', () => {
     expect(r.side?.array).toBe('foundrySpell');
     expect(r.side?.entry._merge).toEqual({ activities: true, effects: true });
     expect(res.dry.get(r.id)?.after.join('\n')).toContain('effect "Lashed"');
+  });
+
+  it("takes an effect without a quote on its button's, and none without either", () => {
+    const errs = (quote?: string) =>
+      checkCall(ctx, call, reply({
+        verdict: 'change',
+        why: 'x',
+        activities: [{ ...(quote && { quote }), foundryId: actId, effects: [{ foundryId: 'lashed' }] }],
+        effects: [{ foundryId: 'lashed', name: 'Lashed', statuses: ['burning'], duration: { value: 1, units: 'rounds' } }],
+      })).records[0].errors.join();
+    expect(errs('A whip of fire lashes one creature you can see within range.')).toBe('');
+    expect(errs()).toContain('effect Lashed: no quote');
+  });
+
+  it("takes a check with the caster's spellcasting ability", () => {
+    const errs = (ability: string) =>
+      checkCall(ctx, call, reply({
+        verdict: 'change',
+        why: 'x',
+        activities: [{ quote: 'A whip of fire lashes one creature', type: 'check', name: 'Hold on', activation: { type: 'special' }, check: { associated: [], ability, dc: { calculation: 'spellcasting', formula: '' } } }],
+      })).records[0].errors.join();
+    expect(errs('spellcasting')).not.toContain('check ability');
+    expect(errs('willpower')).toContain('check ability');
   });
 
   it('rejects invented dice, half without the word, unknown enums and keys, and unquoted mechanics', () => {
@@ -518,6 +544,63 @@ describe("a creature someone summons, and what a button's name doesn't do", () =
     expect(summon({ name: 'Shadow', uuid: '@creature[Shadow|MM]' })).toBe('');
   });
 
+  describe('a summon of a creature of the same file', () => {
+    const file = (spirit: Record<string, unknown>, spell: Record<string, unknown> = {}) => {
+      const own = prepareIntake(
+        {
+          ...parts,
+          spell: [{ ...(brew.spell as Record<string, unknown>[])[0], name: 'Call Tin', source: S, entries: ['You call forth a spirit of tin, which uses the tin spirit stat block.'], ...spell }],
+          monster: [{ ...parts.monster[0], ...spirit }],
+        },
+        { exporter, refs },
+      );
+      const spells = planIntake(own, emptyIntakeState(), gateAll(own, { all: new Set(own.families.map((f) => f.id)) })).find((c) => c.kind === 'spell')!;
+      const reply = (profile: Record<string, unknown>, more: Record<string, unknown> = {}, rest: Record<string, unknown> = {}) =>
+        checkCall(own, spells, `\`\`\`json\n${JSON.stringify({ records: [{ key: { prop: 'spell', name: 'Call Tin', source: S }, verdict: 'change', why: 'x', activities: [{ quote: 'You call forth a spirit of tin', type: 'summon', activation: { type: 'action' }, profiles: [{ count: '1', ...profile }], ...more }], ...rest }] })}\n\`\`\``).records[0];
+      const keep = () => checkCall(own, spells, `\`\`\`json\n${JSON.stringify({ records: [{ key: { prop: 'spell', name: 'Call Tin', source: S }, verdict: 'keep', why: 'x' }] })}\n\`\`\``).records[0];
+      return { text: promptForCall(own, spells).text, reply, keep };
+    };
+    const words = { ac: [{ special: "11 + the spell's level" }], hp: { special: '20 + 5 for each spell level above 2nd' }, dex: 14 };
+    const tag = `@creature[Tin Spirit|${S}]`;
+
+    it('tells the prompt which creature it is, and what its document lacks', () => {
+      const { text } = file(words);
+      expect(text).toContain(`${tag}: its document has Armor Class 12, its stat block says "11 + the spell's level"; and 0 hit points, its stat block says "20 + 5 for each spell level above 2nd"`);
+      expect(file({}).text).toContain(tag);
+      expect(file({}).text).not.toContain('its document has');
+      expect(file({ summonedBySpell: 'Other|X', name: 'Lead Hound' }).text).not.toContain('CREATURES of this file');
+    });
+
+    it('asks for the hit points and the Armor Class, unless the reply says why not', () => {
+      const { reply } = file(words);
+      const bare = reply({ uuid: tag }).errors.join();
+      expect(bare).toContain('has 0 hit points');
+      expect(bare).toContain('has Armor Class 12');
+      expect(reply({ uuid: tag }, { bonuses: { ac: '@item.level - 1', hp: '20 + 5 * (@item.level - 2)' } }).errors).toEqual([]);
+      expect(reply({ uuid: tag }, {}, { leftOut: [{ quote: 'stat block', reason: 'its Armor Class and hit points are the GM\'s to choose' }] }).errors).toEqual([]);
+      expect(file({}).reply({ uuid: tag }).errors).toEqual([]);
+    });
+
+    it('refuses to keep a spell whose creature would arrive without hit points', () => {
+      expect(file(words).keep().errors.join()).toContain('has 0 hit points');
+      expect(file({}).keep().errors).toEqual([]);
+    });
+
+    it('links the creature that says this spell summons it, and refuses a name the file lacks', () => {
+      const r = file({}).reply({ uuid: `@creature[Summoned Tin Spirit|${S}]` });
+      expect(r.errors).toEqual([]);
+      expect(JSON.stringify(r)).toContain(tag);
+      expect(file({ summonedBySpell: undefined }).reply({ uuid: `@creature[Summoned Tin Spirit|${S}]` }).errors.join()).toContain(`It has ${tag}`);
+      expect(file({}).reply({ uuid: '@creature[Shadow|MM]' }).errors).toEqual([]);
+    });
+  });
+
+  it("takes dice that explode after a count in brackets, and an attack quoted by its tag's letters", () => {
+    expect(check({ type: 'utility', name: 'Rust', roll: { formula: '(1 + @item.level)d6x' } }).errors.join()).not.toContain("isn't a number");
+    expect(attackAsWritten('{@atk ms,rs} {@hit 7} to hit')).toBe('ms,rs {@hit 7} to hit');
+    expect(untag('{@hitYourSpellAttack} to hit')).toBe('your spell attack modifier to hit');
+  });
+
   it('asks for a damage type, unless the reply says there is none', () => {
     const { types: _t, ...bare } = acid;
     const typeless = { ...save, damage: { onSave: 'half', parts: [bare] } };
@@ -687,9 +770,83 @@ describe('native fields and scales', () => {
       return [...gateAll(c, { all: new Set(c.families.map((f) => f.id)) }).values()].flat().map((g) => g.record.key.prop);
     };
     expect(picked({})).toEqual(['subclass', 'subclassFeature']);
-    expect(picked({ additionalSpells: [{ prepared: { 1: ['bless'] } }] })).toEqual(['subclassFeature']);
-    expect(picked({}, { type: 'table', rows: [['1st', 'a torch']] })).toEqual(['subclassFeature']);
+    // Its own record goes along whenever every record does.
+    expect(picked({ additionalSpells: [{ prepared: { 1: ['bless'] } }] })).toEqual(['subclass', 'subclassFeature']);
+    expect(picked({}, { type: 'table', rows: [['1st', 'a torch']] })).toEqual(['subclass', 'subclassFeature']);
     expect(picked({}, 'You always have {@spell shield} prepared.' as unknown as object)).toEqual(['subclass', 'subclassFeature']);
+  });
+  it("asks a class for what its player picks, and takes the answer's quote from a feature", () => {
+    const owned = { source: 'TestBrew', className: 'Lampwright', classSource: 'TestBrew' };
+    const b = {
+      _meta: brew._meta,
+      class: [{ name: 'Lampwright', source: 'TestBrew', hd: { number: 1, faces: 8 }, classFeatures: ['Wicks|Lampwright|TestBrew|1'], startingProficiencies: { skills: [{ choose: { from: ['arcana', 'history'], count: 2 } }] } }],
+      classFeature: [{ name: 'Wicks', level: 1, entries: ['You learn two wicks of your choice, and a third at 5th level.'], ...owned }],
+      optionalfeature: [{ name: 'Blue Wick', source: 'TestBrew', featureType: ['WK'], entries: ['It burns cold.'] }],
+    };
+    const c = prepareIntake(b, { exporter, refs });
+    const gated = gateAll(c, { all: new Set(c.families.map((f) => f.id)) });
+    const call = planIntake(c, emptyIntakeState(), gated).find((x) => x.records.some((r) => r.key.prop === 'class'))!;
+    expect(promptForCall(c, call).text).toContain('OPTIONS TO PICK in this file, by "featureType": "WK" (1): Blue Wick');
+    const value = [{ name: 'Wicks', featureType: ['WK'], progression: { 1: 2, 5: 3 } }];
+    const own = call.records.find((r) => r.key.prop === 'class')!;
+    const reply = { records: [{ key: own.key, verdict: 'change', why: 'x', native: [{ field: 'optionalfeatureProgression', value, quote: 'two wicks of your choice, and a third at 5th level' }] }] };
+    const done = checkCall(c, call, JSON.stringify(reply));
+    const r = done.records.find((x) => x.id === own.id)!;
+    expect(r.errors).toEqual([]);
+    expect(done.dry.get(own.id)!.after).toContain('  choice "Wicks": 2 @1, 1 @5 of 1');
+  });
+  it("asks about a subclass for each edition's class when a book has both", () => {
+    const sub = (classSource: string, level: number) => ({ name: 'Tide Domain', shortName: 'Tide', source: 'TestBrew', className: 'Cleric', classSource, subclassFeatures: [`Undertow|Cleric|${classSource}|Tide|TestBrew|${level}`] });
+    const feat = (classSource: string, level: number) => ({ name: 'Undertow', source: 'TestBrew', className: 'Cleric', classSource, subclassShortName: 'Tide', subclassSource: 'TestBrew', level, entries: ['As an action, you pull a creature 10 feet.'] });
+    const c = prepareIntake({ _meta: brew._meta, subclass: [sub('PHB', 1), sub('XPHB', 3)], subclassFeature: [feat('PHB', 1), feat('XPHB', 3)] }, { exporter, refs });
+    const picked = [...gateAll(c, { all: new Set(c.families.map((f) => f.id)) }).values()].flat().filter((g) => g.record.key.prop === 'subclassFeature');
+    expect(picked.map((g) => g.record.key.classSource)).toEqual(['PHB', 'XPHB']);
+  });
+  it('tells a feature which spells its subclass already gives', () => {
+    const owned = { source: 'TestBrew', className: 'Cleric', classSource: 'PHB' };
+    const text = (additionalSpells?: object[]) => {
+      const c = prepareIntake(
+        {
+          _meta: brew._meta,
+          subclass: [{ name: 'Tide Domain', shortName: 'Tide', subclassFeatures: ['Domain Spells|Cleric|PHB|Tide|TestBrew|1'], ...owned, ...(additionalSpells ? { additionalSpells } : {}) }],
+          subclassFeature: [{ name: 'Domain Spells', subclassShortName: 'Tide', subclassSource: 'TestBrew', level: 1, entries: ['You always have bless prepared.'], ...owned }],
+        },
+        { exporter, refs },
+      );
+      const call = planIntake(c, emptyIntakeState(), gateAll(c, { all: new Set(c.families.map((f) => f.id)) }))[0];
+      return promptForCall(c, call).text;
+    };
+    const given = text([{ prepared: { 1: ['bless'] }, innate: { 7: { rest: { 1: ['fear'] } } } }]);
+    expect(given).toContain('already puts on the sheet');
+    expect(given).toMatch(/level 1: bless/);
+    expect(given).toMatch(/level 7: fear, 1 free use per (?:short|long) rest/);
+    expect(text()).not.toContain('already puts on the sheet');
+  });
+  it('says nothing of an earlier answer to an own record that is first asked in a request by itself', () => {
+    const long = 'You shed a soft light that no wind puts out. '.repeat(120);
+    const b = { _meta: brew._meta, race: [{ name: 'Waxborn', source: 'TestBrew', entries: [{ type: 'entries', name: 'Glow', entries: [long] }] }] };
+    const c = prepareIntake(b, { exporter, refs });
+    const calls = planIntake(c, emptyIntakeState(), gateAll(c, { all: new Set(c.families.map((f) => f.id)) }), callSizeOptions(1000));
+    expect(calls.map((x) => x.records.map((r) => r.key.name))).toEqual([['Waxborn'], ['Glow']]);
+    const { text } = promptForCall(c, calls[0], emptyIntakeState());
+    expect(text).toContain('picked because: its traits are asked about');
+    expect(text).not.toContain('its other parts');
+  });
+  it("shows a species' own record the traits it isn't asked with, when its answer is replaced", () => {
+    const trait = (name: string, text: string) => ({ type: 'entries', name, entries: [text] });
+    const book = (glow: string) => ({ _meta: brew._meta, race: [{ name: 'Waxborn', source: 'TestBrew', entries: [trait('Glow', glow), trait('Tongue', 'You can speak Primordial.')] }] });
+    const all = (c: ReturnType<typeof prepareIntake>) => gateAll(c, { all: new Set(c.families.map((f) => f.id)) });
+    const was = prepareIntake(book('You shed dim light.'), { exporter, refs });
+    const [first] = planIntake(was, emptyIntakeState(), all(was));
+    expect(promptForCall(was, first).text).not.toContain('its other parts');
+    let state = markSent(emptyIntakeState(), { id: first.id, sentAt: 't0' }, first.records);
+    state = markReplied(state, first.id, first.records.map((r) => ({ id: r.id, outcome: r.key.prop === 'race' ? 'change' : 'keep' })), 't1');
+    const now = prepareIntake(book('You shed bright light.'), { exporter, refs });
+    const calls = planIntake(now, state, all(now));
+    expect(calls.map((c) => c.records.map((r) => r.key.name))).toEqual([['Waxborn', 'Glow']]);
+    const line = promptForCall(now, calls[0], state).text.split('\n').find((l) => l.startsWith('its other parts'));
+    expect(line).toContain('You can speak Primordial.');
+    expect(line).not.toContain('bright light');
   });
   it('asks about a background with no feature of its own', () => {
     const b = { _meta: brew._meta, background: [{ name: 'Ferrier', source: 'TestBrew', entries: ['You shod horses.'] }] };
@@ -765,6 +922,7 @@ describe('native fields and scales', () => {
     expect(change('flags.dnd5e.powerfulBuild', 'override', 'true')).toBe('');
     expect(change('flags.dnd5e.weaponCriticalThreshold', 'downgrade', '19')).toBe('');
     expect(change('system.skills.dec.roll.min', 'override', '10')).toBe('');
+    expect(change('system.tools.flute.roll.min', 'override', '10')).toBe('');
     expect(change('flags.dnd5e.strongBack', 'override', 'true')).toContain("isn't one dnd5e's own content uses");
     const prompt = enumBlock(refs);
     for (const key of ['flags.dnd5e.powerfulBuild', 'flags.dnd5e.weaponCriticalThreshold', 'system.skills.<skl>.roll.min']) expect(prompt).toContain(key);
@@ -820,7 +978,7 @@ describe('native fields and scales', () => {
   });
 
   it('gives a later button of a concentration spell a duration of its own, so using it does not end the spell', () => {
-    const tar = (properties: string[], casting: boolean, duration?: object) => {
+    const tar = (properties: string[], casting: boolean, duration?: object, own?: object) => {
       const spell: ReplyInput = {
         ...input,
         id: 'spell|tar pit|testbrew',
@@ -831,7 +989,7 @@ describe('native fields and scales', () => {
       };
       const { records } = checkReply(
         { records: [{ key: spell.key, verdict: 'change', why: 'x', activities: [
-          { quote: 'Your reach is 5 feet', type: 'utility', name: 'Later', consumption: { spellSlot: false }, ...(duration ? { duration } : {}) },
+          { quote: 'Your reach is 5 feet', type: 'utility', name: 'Later', consumption: { spellSlot: false }, ...(duration ? { duration } : {}), ...own },
           ...(casting ? [{ quote: 'Your reach is 5 feet', type: 'utility', name: 'Cast' }] : []),
         ] }] },
         [spell],
@@ -846,6 +1004,8 @@ describe('native fields and scales', () => {
     };
     // Nothing left that casts it.
     expect(tar(['concentration'], false).errors.join()).toContain('no button casts the spell');
+    // Uses of its own in place of a slot are a casting too.
+    expect(tar(['vocal'], false, undefined, { uses: { max: '@prof', recovery: [{ period: 'lr', type: 'recoverAll' }] } }).errors).toEqual([]);
     expect(cast(['vocal', 'concentration'])).toEqual({ units: 'inst', override: true });
     expect(cast(['vocal', 'concentration'], { value: '1', units: 'round' })).toEqual({ value: '1', units: 'round', override: true });
     expect(cast(['vocal'])).toBeUndefined();
@@ -1395,6 +1555,16 @@ describe('items beside side data, a world and the book\'s own rules', () => {
     const asked = { ...r, proposed: { activities: [{ foundryId: quake._id, range: { value: '', units: 'self' } }], effects: [{ foundryId: 'e'.repeat(16), drop: true }] } };
     expect(lostParts(before, d({ a: { ...quake, range: { units: 'self' } } }), asked)).toEqual([]);
     expect(lostParts(before, d({}), r)[0]).toBe('activity "Quake" is gone');
+    // Advancements come from the record's fields: a corrected field changes them (a free casting taken back).
+    const grants = (spell: object): RecordDoc => ({ pack: 'feat', notes: [], data: { type: 'feat', system: { advancement: { g: { type: 'ItemGrant', configuration: { spell } } } }, effects: [] } });
+    const [free, plain] = [grants({ uses: { max: '1', per: 'lr' } }), grants({ uses: { max: '', per: '' } })];
+    expect(lostParts(free, plain, r)).toHaveLength(2);
+    const native = [{ field: 'additionalSpells', value: [{ prepared: { _: ['moonstep'] } }], quote: 'x' }];
+    expect(lostParts(free, plain, { ...r, native })).toEqual([]);
+    // So do a species' senses (one that counts only at times is taken off the sheet).
+    const species = (blindsight?: number): RecordDoc => ({ pack: 'race', notes: [], data: { type: 'race', system: { senses: { ranges: { darkvision: 60, ...(blindsight && { blindsight }) } } }, effects: [] } });
+    expect(lostParts(species(10), species(), r)).toEqual(['it lost its senses.ranges.blindsight']);
+    expect(lostParts(species(10), species(), { ...r, native: [{ field: 'blindsight', value: [], quote: 'x' }] })).toEqual([]);
   });
 
   it("keeps a potion's own Use when a reply adds what comes later", () => {
@@ -1898,6 +2068,22 @@ describe('changing another item, and Armor Class', () => {
     expect(cast.errs).toBe('');
     const made = Object.values(cast.data.system.activities as Record<string, { type: string }>).find((a) => a.type === 'cast');
     expect(made).toMatchObject({ activation: { type: 'minute', override: true }, duration: { units: 'hour', override: true }, spell: { properties: ['vocal', 'somatic', 'material', 'concentration'] } });
+    // One effect per level holds the whole bonus, so only one of them may apply at a level.
+    const rings = (first: object | undefined, second = '2') => check('Oil of the Bright Edge', {
+      activities: [{ quote, type: 'utility', name: 'Ring', activation: { type: 'action' }, effects: [{ foundryId: 'one', ...(first && { level: first }) }, { foundryId: 'two', level: { min: 2 } }] }],
+      effects: [['one', '1'], ['two', second]].map(([foundryId, value]) => ({ quote, foundryId, name: foundryId, transfer: false, changes: [{ key: 'system.attributes.ac.bonus', mode: 'add', value }] })),
+    }).errs;
+    expect(rings(undefined)).toContain('"one" and "two" both apply at level 2');
+    expect(rings({ min: 1, max: 1 })).toBe('');
+    // The same step again at each level adds up on purpose.
+    expect(rings(undefined, '1')).toBe('');
+    const column = (type: string, height?: string) => act({ type: 'utility', name: 'Streak', activation: { type: 'action' }, target: { template: { type, size: '30', ...(height != null && { height }) } } }).errs;
+    expect(column('cylinder')).toContain('a cylinder needs its "height"');
+    expect(column('wall')).toContain('a wall needs its "height"');
+    expect(column('cylinder', '30')).toBe('');
+    // The text may give none.
+    expect(column('cylinder', '')).toBe('');
+    expect(column('sphere')).toBe('');
     const line = (width?: string) => act({ type: 'utility', name: 'Streak', activation: { type: 'action' }, target: { template: { type: 'line', size: '30', ...(width && { width }) } } }).errs;
     expect(line()).toContain('a line needs its "width"');
     expect(line('10')).toBe('');
@@ -2066,5 +2252,135 @@ describe('a feature printed inside another', () => {
     edited.classFeature[1].entries = ['You have five Gambit Dice.'];
     expect(setUp(edited).rec('Gambits').hash).not.toBe(setUp().rec('Gambits').hash);
     expect(setUp(edited).rec('Quick Hands').hash).toBe(setUp().rec('Quick Hands').hash);
+  });
+});
+
+describe('tables a text shows by name', () => {
+  const S = 'TestBrew';
+  const quirks = (what: string) => ({ name: 'Quirks', source: S, colLabels: ['d2', 'Quirk'], rows: [['1', what], ['2', 'Humming']] });
+  const show = { type: 'statblock', tag: 'table', name: 'Quirks', source: S };
+  const file = (what = 'Sparks') => ({
+    _meta: brew._meta,
+    table: [quirks(what)],
+    class: brew.class,
+    classFeature: [{ ...brew.classFeature[0], entries: ['Roll on the table.', show] }, ...brew.classFeature.slice(1)],
+    subclass: [{ name: 'Coil', shortName: 'Coil', source: S, className: 'Tinker', classSource: S, subclassFeatures: ['Hum|Tinker|TestBrew|Coil|TestBrew|1'] }],
+    subclassFeature: [{ name: 'Hum', source: S, className: 'Tinker', classSource: S, subclassShortName: 'Coil', subclassSource: S, level: 1, entries: ['Roll.', show] }],
+    race: [{ name: 'Gearling', source: S, entries: [{ type: 'entries', name: 'Odd', entries: ['Roll.', show] }, show] }],
+    background: [{ name: 'Fixer', source: S, entries: [{ type: 'entries', name: 'Feature: Odd Jobs', entries: ['Roll.', show] }] }],
+  });
+  const read = (b: Record<string, unknown>) => prepareIntake(b, { shown: showTables(b), exporter: (x) => exportForFoundry(x, { source: brewSource(x), rules: brewRules(x), packs: {} }, { folders: false }) as unknown as ExportLike, refs });
+
+  it('are in the text of features, species traits and backgrounds', () => {
+    const records = [...read(file()).record.values()];
+    for (const prop of ['classFeature', 'subclassFeature', 'race', 'raceFeature', 'background', 'backgroundFeature'])
+      expect(JSON.stringify(records.find((r) => r.key.prop === prop)!.text)).toContain('Sparks');
+    // The table itself is no trait.
+    expect(records.filter((r) => r.key.prop === 'raceFeature').map((r) => r.key.name)).toEqual(['Odd']);
+  });
+
+  it('count as part of the text: other rows, another answer', () => {
+    const [a, b] = [read(file()), read(file('Smoke'))];
+    const changed = [...a.record.values()].filter((r) => b.record.get(r.id)!.hash !== r.hash).map((r) => r.key.prop);
+    expect(changed.sort()).toEqual(['backgroundFeature', 'classFeature', 'raceFeature', 'subclassFeature']);
+  });
+});
+
+describe('a feature its class lists again at a later level', () => {
+  const S = 'TestBrew';
+  const quote = 'You can use this once, and twice from 5th level on.';
+  const at = (level: number, text: string) => ({ name: 'Spark Jolt', source: S, className: 'Tinker', classSource: S, level, entries: [text] });
+  const file = {
+    _meta: brew._meta,
+    class: [{ ...brew.class[0], classFeatures: ['Spark Jolt|Tinker|TestBrew|1', 'Spark Jolt|Tinker|TestBrew|5'] }],
+    classFeature: [at(1, quote), at(5, 'At 5th level, you can use this twice.')],
+  };
+
+  it("passes: the later listing, without a document, isn't its fault", () => {
+    const ctx = prepareIntake(file, { exporter, refs });
+    const [first, later] = [...ctx.record.values()].filter((r) => r.key.prop === 'classFeature');
+    expect(ctx.reading.byRecord.get(later.id)).toBe(undefined);
+    const call = planIntake(ctx, emptyIntakeState(), gateAll(ctx, { all: new Set(ctx.families.map((f) => f.id)) })).find((c) => c.kind === 'feature')!;
+    const res = checkCall(ctx, call, JSON.stringify({
+      records: [{ key: first.key, verdict: 'change', why: 'A button.', activities: [{ quote, type: 'utility', name: 'Jolt', activation: { type: 'action' } }] }],
+    }));
+    const r = res.records.find((x) => x.id === first.id)!;
+    expect(r.errors).toEqual([]);
+    expect(r.verdict).toBe('change');
+  });
+});
+
+describe("a species' languages, and its traits that only say what its fields hold", () => {
+  const S = 'TestBrew';
+  const file = {
+    _meta: brew._meta,
+    race: [
+      {
+        name: 'Gearling',
+        source: S,
+        size: ['M'],
+        speed: 30,
+        languageProficiencies: [{ common: true, other: true }],
+        entries: [
+          { type: 'entries', name: 'Languages', entries: ['You can speak, read, and write Common and Clank.'] },
+          { type: 'entries', name: 'Far Sight', entries: ['As an action, you see a place within 1 mile of you.'] },
+        ],
+      },
+    ],
+  };
+  const ctx = prepareIntake(file, { exporter: (x) => exportForFoundry(x, { source: brewSource(x), rules: brewRules(x), packs: {} }, { folders: false }) as unknown as ExportLike, refs });
+  const record = (prop: string, name: string) => [...ctx.record.values()].find((r) => r.key.prop === prop && r.key.name === name)!;
+  const check = (r: ReturnType<typeof record>, reply: Record<string, unknown>) =>
+    checkReply(
+      { records: [{ key: r.key, parts: [], verdict: 'change', why: 'x', ...reply }] },
+      [{ id: r.id, key: r.key, sideKey: r.sideKey, quoteText: r.text, doc: ctx.reading.byRecord.get(r.id), raw: file.race[0], scales: new Set(), hasSideData: false } as ReplyInput],
+      refs,
+    ).records[0];
+  const languages = (value: unknown) => ({ native: [{ field: 'languageProficiencies', value, quote: 'Common and Clank' }] });
+
+  it('shows the text of a trait without an item of its own in the species', () => {
+    const text = JSON.stringify(record('race', 'Gearling').text);
+    expect(ctx.reading.byRecord.get(record('raceFeature', 'Languages').id)).toBeUndefined();
+    expect(text).toContain('Common and Clank');
+    expect(text).toContain('(trait: Far Sight, below)');
+  });
+
+  it('puts the source on a language the book made up, and refuses "other"', () => {
+    const right = check(record('race', 'Gearling'), languages([{ common: true, clank: true }]));
+    expect(right.errors).toEqual([]);
+    expect(right.native).toMatchObject([{ value: [{ common: true, 'clank|TestBrew': true }] }]);
+    expect(check(record('race', 'Gearling'), languages([{ common: true, other: true }])).errors.join()).toContain('puts no language on the sheet');
+  });
+
+  it('takes a field away with an empty list', () => {
+    const gone = check(record('race', 'Gearling'), languages([]));
+    expect(gone.errors).toEqual([]);
+    const at: Record<string, unknown> = { languageProficiencies: [{ common: true }], speed: 30 };
+    setPath(at, 'languageProficiencies', gone.native![0].value);
+    expect(at).toEqual({ speed: 30 });
+  });
+
+  it("takes a trait's numbers from the rest of the species' text", () => {
+    const breath = (die: number, besideText?: unknown) => {
+      const r = record('raceFeature', 'Far Sight');
+      return checkReply(
+        { records: [{ key: r.key, parts: [], verdict: 'change', why: 'x', activities: [{ name: 'Breath', type: 'damage', quote: 'As an action', activation: { type: 'action' }, damage: { parts: [{ number: 2, denomination: die, types: ['fire'] }] } }] }] },
+        [{ id: r.id, key: r.key, sideKey: r.sideKey, quoteText: r.text, besideText, doc: ctx.reading.byRecord.get(r.id), raw: file.race[0], scales: new Set(), hasSideData: false } as ReplyInput],
+        refs,
+      ).records[0].errors.join();
+    };
+    const ancestry = { entries: ['Your breath deals {@damage 2d6} fire damage.'] };
+    expect(breath(6)).toContain("2d6 isn't in the record's text");
+    expect(breath(6, ancestry)).toBe('');
+    expect(breath(8, ancestry)).toContain("2d8 isn't in the record's text");
+  });
+
+  it('takes a distance given in miles', () => {
+    const see = (value: string) =>
+      check(record('raceFeature', 'Far Sight'), {
+        activities: [{ name: 'See', type: 'utility', quote: 'you see a place within 1 mile of you', activation: { type: 'action' }, range: { value, units: 'ft' } }],
+      }).errors.join();
+    expect(see('5280')).not.toContain('5280');
+    expect(see('10560')).toContain("10560 isn't in the record's text");
   });
 });

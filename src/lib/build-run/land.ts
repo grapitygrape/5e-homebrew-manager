@@ -7,6 +7,7 @@ import { ID_PROPS } from '#lib/engine/audit/brew-merge.ts';
 import {
   CONVERT_KIND,
   fileNameProblem,
+  isAsked,
   mergeParts,
   outlineText,
   PART_PROPS,
@@ -30,6 +31,7 @@ import {
   ownArmorClass,
   type BookSection,
 } from '#lib/engine/convert/index.ts';
+import type { RecordNote } from '#lib/engine/convert/report.ts';
 import { renderFile } from '#lib/engine/json-renderer/api/index.ts';
 import { isObj, type Obj } from '#lib/util.ts';
 import type { BuildIo, BuildSourceFiles } from './io.ts';
@@ -142,6 +144,20 @@ function listBookClasses(lists: Record<string, Obj[]>, printed: Record<string, s
   }
 }
 
+/** A class of the book's own that a spell names but the file doesn't have: its link would go nowhere. */
+function dropUnknownClasses(lists: Record<string, Obj[]>, json: string): void {
+  const known = new Set((lists.class ?? []).map((c) => String(c.name ?? '').toLowerCase()));
+  for (const sp of lists.spell ?? []) {
+    if (!isObj(sp.classes) || !Array.isArray(sp.classes.fromClassList)) continue;
+    const list = (sp.classes.fromClassList as Obj[]).filter((c) => c.source !== json || known.has(String(c.name).toLowerCase()));
+    if (list.length === sp.classes.fromClassList.length) continue;
+    const classes: Obj = { ...sp.classes, fromClassList: list };
+    if (!list.length) delete classes.fromClassList;
+    if (Object.keys(classes).length) sp.classes = classes;
+    else delete sp.classes;
+  }
+}
+
 /** The brew file's text: the converter's records first, then each checked request's, in document order; then the one book text. */
 function landedBrew(
   build: BuildState,
@@ -151,7 +167,7 @@ function landedBrew(
   texts: Record<string, string>,
   at: Date,
   convertedBy: string[] = [],
-): { text: string; failed: BuildFailure[]; records: number } {
+): { text: string; failed: BuildFailure[]; records: number; readings: RecordNote[] } {
   const { source } = build;
   const lists: Record<string, Obj[]> = {};
   const pieces: BookPiece[] = [];
@@ -165,9 +181,6 @@ function landedBrew(
     records++;
   };
 
-  // The converter's own records go in as made.
-  for (const [prop, list] of convertedLists(src.converted)) for (const rec of list) add(prop, rec);
-
   const calls = Object.values(build.calls)
     .filter((c) => c.kind === CONVERT_KIND && results[c.id])
     .sort(byFirstSection);
@@ -175,8 +188,23 @@ function landedBrew(
   const fixes = nameFixes(
     calls.flatMap((c) => Object.entries(results[c.id].records).flatMap(([prop, list]) => (ID_PROPS.has(prop) ? [] : [list]))),
   );
-  for (const call of calls)
-    for (const [prop, list] of Object.entries(renameRecords(results[call.id].records, fixes))) {
+  const answers = calls.map((call) => ({ call, made: renameRecords(results[call.id].records, fixes) }));
+
+  // The converter's own records go in as made; its reading of one that requests write, only when no answer has it.
+  const answered = new Set(answers.flatMap(({ made }) => Object.entries(made).flatMap(([prop, list]) => list.map((r) => `${prop}:${normName(String(r.name ?? ''))}`))));
+  const readings: RecordNote[] = [];
+  for (const [prop, list] of convertedLists(src.converted))
+    for (const rec of list) {
+      const asked = isAsked(src.converted, prop, rec);
+      const name = String(rec.name ?? '');
+      if (asked && answered.has(`${prop}:${normName(name)}`)) continue;
+      add(prop, rec);
+      if (asked && !prop.endsWith('Fluff'))
+        readings.push({ prop: prop as RecordNote['prop'], name, text: "your agent didn't write it, so this is the converter's reading: check it against the book", tone: 'issue' });
+    }
+
+  for (const { call, made } of answers)
+    for (const [prop, list] of Object.entries(made)) {
       if (ID_PROPS.has(prop)) {
         // The run writes its own book head; a request's text sections join its one book.
         if (prop === 'bookData' || prop === 'adventureData') {
@@ -207,6 +235,13 @@ function landedBrew(
       }
     }
 
+  // Story text of the converter's for a record a request wrote without any.
+  for (const prop of ['monster', 'background']) {
+    const told = new Set((lists[`${prop}Fluff`] ?? []).map((f) => normName(String(f.name ?? ''))));
+    for (const r of lists[prop] ?? []) if (r.hasFluff === undefined && told.has(normName(String(r.name ?? '')))) r.hasFluff = true;
+  }
+
+  dropUnknownClasses(lists, source.json);
   listBookClasses(lists, src.converted?.spellClasses);
 
   if (src.converted?.ownGear) ownArmorClass(src.converted.ownGear, lists.monster ?? [], lists.item ?? []);
@@ -256,7 +291,7 @@ function landedBrew(
     ...head,
     ...lists,
   }, fixes);
-  return { text: `${JSON.stringify(brew, null, '\t')}\n`, failed, records };
+  return { text: `${JSON.stringify(brew, null, '\t')}\n`, failed, records, readings };
 }
 
 /**
@@ -296,7 +331,12 @@ export async function land(file: string, io: BuildIo, start: BuildState): Promis
     if (have !== brew.text) throw e;
   }
   const coverage = measure(src, brew.text);
-  await saveBuild(file, io, { ...build, failed: [...build.failed, ...brew.failed], landedAt: build.landingAt, coverage });
+  // The converter's notes are about its own reading: gone for the records a request wrote.
+  const recordNotes = build.recordNotes && [
+    ...build.recordNotes.filter((x) => x.tone === 'info' || !isAsked(src.converted, x.prop, { name: x.name }) || brew.readings.some((r) => r.prop === x.prop && r.name === x.name)),
+    ...brew.readings,
+  ];
+  await saveBuild(file, io, { ...build, ...(recordNotes ? { recordNotes } : {}), failed: [...build.failed, ...brew.failed], landedAt: build.landingAt, coverage });
   const n = build.failed.length + brew.failed.length;
   const kept = coverage ? `, ${coverage.markdown.percent.toFixed(1)}% of the text kept` : '';
   return `land: ${brew.records} record${brew.records === 1 ? '' : 's'}${n ? `, ${n} failed` : ''}${kept}`;

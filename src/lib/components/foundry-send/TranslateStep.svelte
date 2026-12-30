@@ -25,6 +25,8 @@
 
   const running = $derived(page.busy && page.phase !== 'reading-file');
   const left = $derived(page.todo.length);
+  // Another view of this book is sending it: nothing may be translated under it.
+  const sending = $derived(page.sending !== null);
   // Translated before, and edited since.
   const changed = $derived(left > 0 && page.todo.every((e) => e.is === 'changed'));
   const answering = $derived(page.byHand && page.waiting.length > 0);
@@ -79,7 +81,7 @@
         {#if page.problem && page.ran}
           <Button variant="text" onclick={() => (page.step = page.look.length ? 1 : 2)}>Go on without {left === 1 ? 'it' : 'them'}</Button>
         {/if}
-        <Button variant="primary" data-action="start" disabled={page.busy || none} onclick={page.start}>{start}</Button>
+        <Button variant="primary" data-action="start" disabled={page.busy || sending || none} onclick={page.start}>{start}</Button>
       {/if}
     {/if}
   {/snippet}
@@ -96,7 +98,7 @@
 {#if answering}
   <!-- ── Answering by hand ─────────────────────────────────────────────── -->
   <div class="translate-calls">
-    <WaitingCalls {page} calls={page.waiting} onsave={(call, reply) => page.savePaste(call, reply)} />
+    <WaitingCalls {page} calls={page.waiting} disabled={sending} onsave={(call, reply) => page.savePaste(call, reply)} />
   </div>
 {/if}
 
@@ -119,7 +121,7 @@
         It sets up every entry and holds each result against the book: {formatNumber(page.uncheckedInBook)} to go. Tables, rules, decks and
         chapters go to Foundry as they are.
       </p>
-      <Button data-action="check-all" disabled={page.busy} onclick={page.checkAll}>Check the whole book</Button>
+      <Button data-action="check-all" disabled={page.busy || sending} onclick={page.checkAll}>Check the whole book</Button>
     </div>
   {/if}
   <EntryPicker {page} disabled={page.busy} />
@@ -136,7 +138,7 @@
         yes="Yes, translate again"
         action="translate-again"
         yesAction="confirm-again"
-        disabled={page.busy}
+        disabled={page.busy || sending}
         onyes={() => void page.startOver()}
       />
     </div>

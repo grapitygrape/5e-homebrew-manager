@@ -173,8 +173,9 @@ describe('plan and check steps', () => {
     expect(asked()).toContain('Plain Cup');
     expect(asked(true)).not.toContain('Plain Cup');
     expect(asked(true)).toContain('Old Cup');
+    // What is open is what a plan asks: every record, though only one has a gap.
     const { gaps } = brewStatus(c, emptyIntakeState());
-    expect(gaps.open).toBe(asked(true).length);
+    expect(gaps.open).toBe(asked().length);
   });
 
   it('checks a reply into a results file with before/after lines, and the state records it', () => {
@@ -204,7 +205,7 @@ describe('plan and check steps', () => {
   });
 
   it('counts what the gate picks, what is open and what went stale', () => {
-    const plan = planStep(ctx, emptyIntakeState(), { now: NOW, gapsOnly: true });
+    const plan = planStep(ctx, emptyIntakeState(), { now: NOW });
     const { records, gaps } = brewStatus(ctx, plan.state);
     expect(records).toBe(ctx.record.size);
     expect(gaps.gated).toBe(plan.gated);
@@ -218,6 +219,21 @@ describe('plan and check steps', () => {
       records: { ...plan.state.records, 'spell|ember lash|testbrew': { key, hash: 'older', status: 'accepted', at: NOW } },
     };
     expect(brewStatus(ctx, accepted).gaps.stale).toBe(1);
+  });
+
+  it('counts as open what a plan would ask, not a background that only goes along', () => {
+    const bg = prepareIntake(
+      { _meta: brew._meta, background: [{ name: 'Fixer', source: 'TestBrew', entries: [{ type: 'entries', name: 'Feature: Odd Jobs', entries: ['As a Bonus Action, you roll {@dice 1d6}.'] }] }] },
+      { exporter, refs },
+    );
+    const sent = planStep(bg, emptyIntakeState(), { now: NOW }).state;
+    const answered = (status: 'kept' | 'accepted'): IntakeState => ({
+      ...sent,
+      records: Object.fromEntries(Object.entries(sent.records).map(([id, r]) => [id, r.key.prop === 'background' ? { ...r, status, hash: 'older' } : { ...r, status: 'kept' }])),
+    });
+    const both = (s: IntakeState) => [brewStatus(bg, s).gaps.open, planStep(bg, s, { now: NOW }).calls.length];
+    expect(both(answered('kept'))).toEqual([0, 0]);
+    expect(both(answered('accepted'))).toEqual([1, 1]);
   });
 
   it("asks again with the creator's note, a class's note on each of its features", () => {

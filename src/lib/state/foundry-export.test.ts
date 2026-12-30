@@ -592,6 +592,21 @@ describe('Export to Foundry: compendium layout (bridge 1.16.0)', () => {
     expect(opens[0].options).not.toHaveProperty('renameFolder');
   });
 
+  it("doesn't say the Manual Steps journal is there when Foundry refused it", async () => {
+    const { io } = layoutWorld();
+    const { writePack } = io;
+    const refusing = {
+      ...io,
+      writePack: async (c: string, pack: string, documents: Record<string, unknown>[]) =>
+        'pages' in documents[0] ? { written: 0, replaced: 0, failed: [{ name: 'A', error: 'no' }] } : writePack(c, pack, documents as never),
+    };
+    const steps = { ...req, manualSteps: [{ name: 'A', notes: ['b'] }] };
+    expect(await runFoundryExport(steps, io as never)).toMatchObject({ manualSteps: true, warnings: [] });
+    const out = await runFoundryExport(steps, refusing as never);
+    expect(out.manualSteps).toBeUndefined();
+    expect(out.warnings).toEqual([expect.stringContaining("journal couldn't be written")]);
+  });
+
   it('gives each file of a book its own Manual Steps journal, the same one each time', () => {
     const journal = (file: string) => manualStepsJournal([{ name: 'A', notes: ['b'] }], 'TestBook', file);
     const spells = journal('Me; Tide Spells.json');
@@ -826,14 +841,14 @@ describe('Export to Foundry: only what was chosen', () => {
     const io = { ...w.io, writePack: async (c: string, pack: string, documents: Record<string, unknown>[]) => ({ ...(await w.io.writePack(c, pack, documents)), failed: documents.filter((d) => d.name === 'Spark 1').map((d) => ({ name: 'Spark 1', error: 'no' })) }) };
     const notes: unknown[] = [];
     const out = await runFoundryExport(
-      { ...req, onWritten: async (n: { key: string; pack: string; emptied: boolean; documents: { name: string }[]; refused: string[] }) => {
-        notes.push([n.key, n.pack, n.emptied, n.documents.map((d) => d.name), n.refused]);
+      { ...req, onWritten: async (n: { key: string; pack: string; emptied: boolean; documents: { name: string }[]; refused: { name: string }[] }) => {
+        notes.push([n.key, n.pack, n.emptied, n.documents.map((d) => d.name), n.refused.map((r) => r.name)]);
         throw new Error('disk full');
       } } as never,
       io as never,
     );
     expect(notes).toEqual([['spell', 'world.spell', false, ['Spark 1', 'Spark 2', 'Spark 3'], ['Spark 1']], ['monster', 'world.monster', false, ['Ember Wisp'], []]]);
-    expect(out.warnings).toEqual(["What was sent couldn't be noted, so this page may still say it wasn't."]);
+    expect(out.warnings).toEqual(["What was sent couldn't be noted, so the app may still say it wasn't."]);
   });
 
   it('copies the pictures of chosen items only', async () => {

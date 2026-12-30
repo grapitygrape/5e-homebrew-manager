@@ -28,6 +28,8 @@ describe('where an entry stands in a world', () => {
   it('was never sent, or was before there was a log', () => {
     expect(inWorld(row, 'v1', undefined, present())).toEqual({ is: 'not-sent' });
     expect(inWorld(row, 'v1', undefined, all)).toEqual({ is: 'unknown-version' });
+    // A first send that Foundry took only part of keeps no line.
+    expect(inWorld(row, 'v1', undefined, present(uuid(PART)))).toEqual({ is: 'unknown-version' });
   });
 
   it('is as it was sent, or changed since', () => {
@@ -59,6 +61,12 @@ describe('where an entry stands in a world', () => {
 describe('the log', () => {
   const one = withSent(emptySendLog(), { world: 'a', name: 'Ashveil', at: '2026-12-27T10:00:00Z', packs: { class: 'world.classes' }, rows: { [row.id]: line } });
 
+  it.each([true, false, undefined])('keeps whether something prepared went with it: %s', (prepared) => {
+    const sent: SentLine = { ...line, ...(prepared !== undefined && { prepared }) };
+    const log = withSent(one, { world: 'a', name: 'Ashveil', at: line.at, packs: {}, rows: { [row.id]: sent } });
+    expect(parseSendLog(sendLogText(log)).worlds.a.rows[row.id]).toStrictEqual(sent);
+  });
+
   it('adds to what is there', () => {
     const spell: SentLine = { at: '2026-12-28T10:00:00Z', hash: 's', docs: [uuid('cccccccccccccccc', 'world.spells')] };
     const two = withSent(one, { world: 'a', name: 'Ashveil', at: spell.at, packs: { spell: 'world.spells' }, rows: { 'spell:x': spell } });
@@ -76,10 +84,10 @@ describe('the log', () => {
     expect(Object.keys(emptied.worlds.a.rows)).toEqual(['spell:x']);
   });
 
-  it('comes back from its file, and starts over from one it cannot read', () => {
+  it('comes back from its file, and one it cannot read is an error', () => {
     const log = { ...one, all: true, ticked: ['spell:x'] };
     expect(parseSendLog(sendLogText(log))).toEqual(log);
-    expect(parseSendLog('{"version":1,')).toEqual(emptySendLog());
-    expect(parseSendLog('{"version":9,"ticked":["x"]}')).toEqual(emptySendLog());
+    expect(() => parseSendLog('{"version":1,')).toThrow('JSON');
+    expect(() => parseSendLog('{"version":9,"ticked":["x"]}')).toThrow('version 9');
   });
 });

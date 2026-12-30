@@ -1,25 +1,42 @@
 <!--
   DifferenceTable - one difference between Foundry and the file, to pick a side
   of: a row for each with a radio and what it has there. Of a long text only the
-  part that differs is shown, until "Show all".
-  Used by UpdateCard. Picks nothing itself: `onpick` says which was pressed.
+  part that differs is shown, until "Show all". A part someone added in Foundry
+  has one row and nothing to pick. With `saving` it has "Save in the app too"
+  under it, and what goes with that or why it's off.
+  Used by UpdateCard. Changes nothing itself: `onpick` and `onsave` say what was
+  pressed.
 -->
 <script lang="ts">
   import { differingPart } from '#lib/engine/foundry/differing-part.ts';
-  import type { Difference, Pick } from '#lib/engine/foundry/doc-merge.ts';
+  import type {
+    Added,
+    Difference,
+    Pick,
+  } from '#lib/engine/foundry/doc-merge.ts';
+  import type { Saving } from '#lib/state/entry-update.svelte.ts';
   import Button from '#lib/ui/Button.svelte';
+  import { plural } from '#lib/util.ts';
 
   let {
     difference: d,
     pick,
     disabled = false,
-    onpick,
+    onpick = () => {},
+    saving,
+    held = false,
+    onsave,
   }: {
-    difference: Difference;
+    difference: Difference | Added;
     /** The side that's picked, if any. */
-    pick: Pick | undefined;
+    pick?: Pick;
     disabled?: boolean;
-    onpick: (side: Pick) => void;
+    onpick?: (side: Pick) => void;
+    /** What "Save in the app too" says; none: it isn't there. */
+    saving?: Saving;
+    /** That can't change now. */
+    held?: boolean;
+    onsave: (on: boolean) => void;
   } = $props();
 
   const uid = $props.id();
@@ -30,10 +47,27 @@
 
   let showAll = $state(false);
   const part = $derived(
-    d.prose && d.foundry && d.file ? differingPart(d.foundry, d.file) : null,
+    'file' in d && d.prose && d.foundry && d.file
+      ? differingPart(d.foundry, d.file)
+      : null,
   );
-  const shown = $derived(
-    part && !showAll ? { foundry: part.a, file: part.b } : d,
+  const shown = $derived<Record<Pick, string | null>>(
+    part && !showAll
+      ? { foundry: part.a, file: part.b }
+      : { foundry: d.foundry, file: 'file' in d ? d.file : null },
+  );
+  const note = $derived(
+    !saving
+      ? ''
+      : saving.no ||
+          [
+            saving.takes.length &&
+              `Saved with it, as it uses ${plural(saving.takes.length, 'this', 'these')}: ${saving.takes.join('; ')}.`,
+            saving.usedBy.length &&
+              `Without it, ${plural(saving.usedBy.length, "this isn't", "these aren't")} saved either: ${saving.usedBy.join('; ')}.`,
+          ]
+            .filter(Boolean)
+            .join(' '),
   );
 </script>
 
@@ -42,11 +76,17 @@
     <caption id="{uid}-caption">
       <span class="difference-caption">
         <strong>{d.heading}</strong>
-        <span class="difference-what">{d.what}</span>
+        <span class="difference-what">{'what' in d ? d.what : 'Added'}</span>
       </span>
     </caption>
     <tbody>
-      {#each SIDES as { side, label } (side)}
+      {#if !('file' in d)}
+        <tr class="difference-only">
+          <th scope="row">Foundry</th>
+          <td>{d.foundry}</td>
+        </tr>
+      {/if}
+      {#each 'file' in d ? SIDES : [] as { side, label } (side)}
         <tr>
           <td class="difference-radio">
             <input
@@ -89,6 +129,23 @@
       {showAll ? 'Show less' : 'Show all'}
     </Button>
   {/if}
+  {#if saving}
+    <div class="difference-save">
+      <label id="{uid}-save">
+        <input
+          type="checkbox"
+          checked={saving.on}
+          disabled={held || !!saving.no}
+          aria-labelledby="{uid}-save {uid}-caption"
+          aria-describedby={note ? `${uid}-note` : undefined}
+          data-action="save-edit"
+          onchange={(e) => onsave(e.currentTarget.checked)}
+        />
+        Save in the app too
+      </label>
+      {#if note}<p id="{uid}-note">{note}</p>{/if}
+    </div>
+  {/if}
 </div>
 
 <style>
@@ -126,7 +183,8 @@
       cursor: pointer;
     }
 
-    & td label {
+    & td label,
+    & .difference-only td {
       overflow-wrap: anywhere;
       white-space: pre-line;
     }
@@ -163,12 +221,40 @@
     padding-inline: var(--hm-space-2-5) 0;
   }
 
+  /* No radio before it. */
+  .difference-only th {
+    padding-inline-start: var(--hm-space-2-5);
+  }
+
+  /* ── Difference - Save ────────────────────────────────────────────────── */
+  .difference-save {
+    padding-block: var(--hm-space-1-5);
+    padding-inline: var(--hm-space-2-5);
+    border-block-start: 1px solid var(--border);
+
+    & label {
+      display: flex;
+      align-items: baseline;
+      gap: var(--space-2);
+    }
+
+    & p {
+      color: var(--text-muted);
+      font-size: var(--text-xs);
+    }
+  }
+
+  .difference-save:has(:disabled) label {
+    color: var(--text-muted);
+    cursor: default;
+  }
+
   /* ── Difference - States ──────────────────────────────────────────────── */
   .difference tr:has(:checked) {
     background: color-mix(in oklab, var(--gold) 8%, transparent);
   }
 
-  .difference tr:not(:has(:checked)) {
+  .difference tr:not(:has(:checked), .difference-only) {
     color: var(--text-muted);
   }
 </style>

@@ -116,7 +116,7 @@ import {
 import { compendiumUuid, stableId, UNLINKED_PACK } from './ids.ts';
 import { FLAG_SCOPE } from './spell.ts';
 import { recordContext } from './rules.ts';
-import { traitConfig, type TraitConfig } from './traits.ts';
+import { languageGrants, traitConfig, type TraitConfig } from './traits.ts';
 import type {
   ExportedDocument,
   FoundryExport,
@@ -652,7 +652,8 @@ export function raceToFoundry(
   // species' fields already give into the species' own Trait.
   if (!modern) {
     const prof = has(proficiencyConfig(r, []));
-    const lang = has(traitConfig('languages', r.proficiencies.languages, []));
+    const given = languageGrants(id, r.proficiencies.languages, []);
+    const lang = has(given.config) || given.effects.length > 0;
     r = {
       ...r,
       traits: r.traits.filter((t) => {
@@ -681,7 +682,12 @@ export function raceToFoundry(
   // that gives them ("Keen Senses", "Dwarven Resilience"); its 2014 ones
   // on the species.
   const proficiencies = proficiencyConfig(r, notes);
-  const languages = traitConfig('languages', r.proficiencies.languages, notes);
+  const { config: languages, effects } = languageGrants(
+    id,
+    r.proficiencies.languages,
+    notes,
+    ctx.records?.('language'),
+  );
   const readings = r.traits.map((t) => readFeatureText(t.entries));
   const profTrait =
     modern && has(proficiencies)
@@ -1061,7 +1067,11 @@ export function raceToFoundry(
         },
         source: source(r, ctx),
         identifier: slug(r.name),
-        type: { value: r.creatureType, subtype: '', custom: '' },
+        type: {
+          value: r.creatureType,
+          subtype: r.creatureSubtype,
+          custom: '',
+        },
         movement: { units: 'ft', hover: false, speeds },
         senses: {
           units: 'ft',
@@ -1075,7 +1085,7 @@ export function raceToFoundry(
         },
         advancement: advancementMap(advancement),
       },
-      effects: [],
+      effects,
       flags: flags(r, 'race@1'),
     },
   };
