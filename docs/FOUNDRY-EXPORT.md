@@ -81,7 +81,11 @@ export with a `choose` that says which of the built documents go:
   with it, is noted in `foundry-send.json` (`engine/foundry/send-log.ts`) with
   the hash of its text, the creator's own Foundry data, its translation and the
   values it keeps from Foundry (below). Another hash later reads as "Changed since sent"; one
-  whose documents the world no longer has, as "Removed in Foundry". It says
+  whose documents the world no longer has, as "Removed in Foundry". The book and
+  the rules its documents name as their source are noted beside the hash
+  (`source`). They come from the file's first source and its edition, so when
+  one of those changes, every entry whose documents then name another reads
+  "Changed since sent" too. Not one that was sent before this was noted. It says
   what was sent, not what someone edited in Foundry since.
 - The log, the copies in `foundry-sent/`, `state.json` and `overlay.json` are
   read, changed and written back. Only a file that isn't there counts as empty:
@@ -161,7 +165,9 @@ that is the next step, is in `FoundryTab.cards`. An update or undo holds the
 book as a send does (`SendPage.writing`), so only one of them goes at a time.
 A comparison that leaves nothing to send, pick or prepare notes the version by
 itself (`EntryUpdate`, NOTING). It doesn't for an entry that is partly removed in
-Foundry: its line would lose that document, and Send would no longer say so.
+Foundry: its line would lose that document, and Send would no longer say so. When
+a comparison finds a document gone that the world's list still has, the list is
+read again, and the entry compared again, once: the two can go on differing.
 
 What it can't do:
 
@@ -237,9 +243,10 @@ and with why one isn't used.
 - Undo of an update leaves them alone, as it's about one world and they're the
   book's. The undo file has the ids of those saved with the update, so the card
   can say that they stay.
-- Taken out with Remove, one that a world got with an update is listed there as
-  the file's change, and the next update puts the file's version back. One that
-  no update carried yet is listed as edited in Foundry again.
+- Taken out with Remove, one that a world's noted version has is listed there as
+  the file's change with the file's version picked, so the next update puts that
+  back. An update notes the version, and so does a comparison that leaves nothing
+  to send. One that was never noted there is listed as edited in Foundry again.
 
 ## Tables
 

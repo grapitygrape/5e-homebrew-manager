@@ -556,6 +556,7 @@ export async function sendTicked(req: TickedSend, io: ExportIo = apiIo): Promise
   } else if (own && ticked !== 'all') kept = await keepAlong({ file, clientId, world, rows: ticked }, { ...from, present }, { own, holder }, io, comparing);
   const isThere = guarded ? thereIn(present!, known!) : () => false;
   const version = new Map(book.rows.map((r) => [r.id, versionHash(r, overlay, edits)]));
+  const sourceOf = new Map(book.rows.map((r) => [r.id, r.source]));
   const wanted = kept?.rows ?? (ticked === 'all' ? new Set(version.keys()) : ticked);
 
   // `choose` is asked of a trial build, which has every link, and last of the one that is written.
@@ -601,13 +602,14 @@ export async function sendTicked(req: TickedSend, io: ExportIo = apiIo): Promise
       if (hash === undefined || done.has(id) || !docs.every((d) => taken.has(d))) continue;
       // Newer than a copy, a line would make what a GM deleted read as new.
       if (docs.some((d) => unkept.has(d))) continue;
+      const source = sourceOf.get(id);
       const unlinked = [...(all?.get(id)?.links ?? [])].filter((l) => !links.has(l));
       const uuids = [...docs.flatMap((d) => taken.get(d) ?? []), ...(before?.docs ?? []).filter((d) => stuck.includes(d))];
       const wrote = !merge || [...uuids, ...(before?.docs ?? [])].some((d) => changed.has(d));
       // Written whole, a line says it anew; merged into what was there, it keeps what it said, also when that's nothing.
       const isAnew = !docs.some((d) => merged.has(d));
       const prepared = ((wrote || (listsWent && listing.has(id))) && withPrepared.has(id)) || (isAnew ? false : before?.prepared);
-      lines[id] = { at, ...(!wrote && { written: wentAt(before) }), hash, docs: uuids, ...(unlinked.length && { unlinked }), ...(prepared !== undefined && { prepared }) };
+      lines[id] = { at, ...(!wrote && { written: wentAt(before) }), hash, ...(source !== undefined && { source }), docs: uuids, ...(unlinked.length && { unlinked }), ...(prepared !== undefined && { prepared }) };
       done.add(id);
     }
     return recordSent(req.file, {

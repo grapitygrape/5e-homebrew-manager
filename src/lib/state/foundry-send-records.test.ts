@@ -19,6 +19,8 @@ const { sendBook, sendTicked } = await import('../foundry-send.ts');
 const { compareEntry, editsFrom } = await import('../foundry-compare.ts');
 const { noteVersion, updateEntry } = await import('../foundry-update.ts');
 const { undoOf, undoUpdate } = await import('../foundry-undo.ts');
+const { isOtherVersion } = await import('../engine/foundry/send-log.ts');
+const { versionHash } = await import('../engine/foundry/send-rows.ts');
 const { SENDS } = await import('../engine/foundry/held-docs.ts');
 
 const S = 'TestBook';
@@ -362,6 +364,43 @@ describe("a document Foundry has and can't load", () => {
       WHY,
     ]);
     expect(texts('Bloom')).toEqual([EDIT]);
+  });
+});
+
+describe('what book and rules an entry went with', () => {
+  const isOther = (name: string) => {
+    const row = rows().find((r) => r.name === name)!;
+    return isOtherVersion(row, versionHash(row, overlay), lineOf(name));
+  };
+  const rulesOf = (name: string) =>
+    ((w.named(name)[0].system as Obj).source as Obj).rules;
+  /** The file is for the other rules now. */
+  const otherRules = () =>
+    void ((w.file.brew._meta as Obj).edition =
+      rulesOf('Bloom') === '2014' ? 'one' : 'classic');
+
+  it.each([{}, { one: true }, { existing: 'replace', one: true }] as const)(
+    'is noted by a send that finds the entry there (%o)',
+    async (more) => {
+      await send(['Bloom']);
+      const before = rulesOf('Bloom');
+      otherRules();
+      expect(isOther('Bloom')).toBe(true);
+      await send(['Bloom'], more);
+      expect(rulesOf('Bloom')).not.toBe(before);
+      expect(isOther('Bloom')).toBe(false);
+    },
+  );
+
+  it('a send that merges keeps the edit, and a line that noted none stands', async () => {
+    await send(['Bloom', 'Spark']);
+    edit('Bloom');
+    delete lineOf('Spark').source;
+    otherRules();
+    expect([isOther('Bloom'), isOther('Spark')]).toEqual([true, false]);
+    await send(['Bloom']);
+    expect(texts('Bloom')).toEqual([EDIT]);
+    expect([isOther('Bloom'), isOther('Spark')]).toEqual([false, false]);
   });
 });
 

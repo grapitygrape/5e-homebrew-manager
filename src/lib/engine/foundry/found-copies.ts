@@ -3,6 +3,7 @@
  * copies the bridge found (`findCopies`): what each one is, and where. Pure.
  */
 import { shortDay, type SentLine } from './send-log.ts';
+import { wentAt } from './sent-copies.ts';
 import type { FoundCopy } from './types.ts';
 
 /** A copy, and what the card calls it. */
@@ -27,7 +28,7 @@ export function labelCopies(
   sent: SentLine | undefined,
 ): LabelledCopy[] {
   const docs = new Set(sent?.docs);
-  const sentLabel = ['Sent from here', shortDay(sent?.at)]
+  const sentLabel = ['Sent from here', shortDay(wentAt(sent))]
     .filter(Boolean)
     .join(', ');
   const labelled = copies.map((c) => {

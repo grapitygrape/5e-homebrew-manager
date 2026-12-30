@@ -4,7 +4,15 @@
  * nothing that was prepared for it is left, what the send noted of that, and an
  * edit made in Foundry on its way into the app and out again.
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+  type Mock,
+} from 'vitest';
 import { emptyOverlay } from '../engine/intake/overlay.ts';
 import {
   emptyIntakeState,
@@ -18,7 +26,13 @@ import {
   type BridgeClientInfo,
 } from '../engine/foundry/types.ts';
 import type { Obj } from '../util.ts';
-import { disk, fakeApi, readableWorld, resetDisk } from './fake-world.ts';
+import {
+  catalog,
+  disk,
+  fakeApi,
+  readableWorld,
+  resetDisk,
+} from './fake-world.ts';
 
 const GREYHOLLOW = {
   clientId: 'c',
@@ -617,6 +631,199 @@ it('the note outlasts an update, comes with one that takes what was prepared, an
   expect(line().prepared).toBe(false);
 });
 
+describe('an entry resting under the cursor', () => {
+  const comparisons = () => fakeApi.getFoundryWorldInfo.mock.calls.length;
+  /** As long as the pane has it compared once more. How many comparisons that took. */
+  async function rested(tab: Tab): Promise<number> {
+    const start = comparisons();
+    for (let before = -1; before < comparisons() && before < start + 9;) {
+      before = comparisons();
+      await tab.updating.compareOnce();
+    }
+    return comparisons() - start;
+  }
+  /** Compendiums are found by the book's first source, as the bridge does. */
+  const bySource = () =>
+    fakeApi.openFoundryPack.mockImplementation((...ask) => {
+      const { source, key: type } = ask[5];
+      const own = source === 'TTR' ? type : `${type}-${source}`;
+      return w.io.openPack(ask[0], ask[1], ask[2], ask[3], ask[4], {
+        ...ask[5],
+        key: own,
+      });
+    });
+  const sources = (...all: string[]) =>
+    void (w.file.brew._meta = {
+      sources: all.map((json) => ({ json, abbreviation: json, full: json })),
+    });
+
+  /** The cursor on the spell, whose compendium is another by the log than by its line. */
+  async function inTwo(): Promise<Tab> {
+    bySource();
+    write(SPARK, spark('Wax drips.'));
+    await send();
+    const other = { ...spark('It is dark.'), name: 'Snuff Out' };
+    sources('NEW', 'TTR');
+    write({ ...SPARK, name: other.name }, other);
+    w.file.brew.spell = [other, spark('Wax drips.')];
+    await send();
+    expect(new Set([...w.docs.keys()].map((k) => k.split('/')[0]))).toEqual(
+      new Set(['world.spell', 'world.spell-NEW']),
+    );
+
+    key = SPARK;
+    w.file.brew.spell = [
+      spark('Hot wax drips.'),
+      other,
+      { ...spark('It smells of honey.'), name: 'Beeswax Balm' },
+    ];
+    return resting();
+  }
+
+  it('whose compendium is another by the log than by its line is compared, and that is it', async () => {
+    const tab = await inTwo();
+    const read = vi.spyOn(tab.page!, 'checkWorld');
+    expect(await rested(tab)).toBeLessThanOrEqual(2);
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(tab.updating.isCurrent).toBe(true);
+    expect(tab.cards.map((c) => c.line)).toEqual(
+      expect.arrayContaining([
+        'Removed in Foundry',
+        'Not in Greyhollow any more',
+      ]),
+    );
+    // Nor once the world was read again.
+    await tab.page!.checkWorld(GREYHOLLOW);
+    expect(await rested(tab)).toBe(0);
+    expect(tab.updating.isCurrent).toBe(true);
+
+    // Without the second one, it's looked for in the first.
+    w.drop('world.spell-NEW');
+    await tab.page!.checkWorld(GREYHOLLOW);
+    expect(await rested(tab)).toBe(1);
+    expect(updateLine(tab)).toBe('2 changes to send');
+  });
+
+  it("isn't left on Checking… when a slow list of the world comes in while it's compared", async () => {
+    const tab = await inTwo();
+    const page = tab.page!;
+    await rested(tab);
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    const slow = (fn: Mock, ms: number) => {
+      const answer = fn.getMockImplementation()!;
+      fn.mockImplementation(async (...ask) => {
+        await new Promise((r) => setTimeout(r, ms));
+        return answer(...ask);
+      });
+    };
+    slow(catalog.packs, 700);
+    slow(fakeApi.getFoundryWorldInfo, 500);
+    const balm = page.rows.find((r) => r.name === 'Beeswax Balm')!;
+    void page.sendOnly(balm, GREYHOLLOW);
+    // As the pane does: only another text to compare is news.
+    let asked = '';
+    let callOff = () => {};
+    const start = comparisons();
+    for (let ms = 0; ms < 12_000; ms += 20) {
+      if (asked !== tab.updating.toCompare) {
+        callOff();
+        asked = tab.updating.toCompare;
+        callOff = tab.updating.compareSoon();
+      }
+      await vi.advanceTimersByTimeAsync(20);
+    }
+    expect(w.named(balm.name)).toHaveLength(1);
+    expect(tab.updating.isCurrent).toBe(true);
+    expect(updateLine(tab)).toBe('Not in Greyhollow any more');
+    // The send's own, and at most three of the entry.
+    expect(comparisons() - start).toBeLessThanOrEqual(4);
+  });
+});
+
+describe('a book whose first source or edition is another now', () => {
+  const isAbout = (edition: string | undefined, ...all: string[]) =>
+    void (w.file.brew._meta = {
+      ...(edition && { edition }),
+      sources: [...new Set(all)].map((json) => ({
+        json,
+        abbreviation: json,
+        full: json,
+      })),
+    });
+  /** How each entry stands, once the file is read again. */
+  async function stand() {
+    const tab = await resting();
+    return Object.fromEntries(
+      tab.page!.rows.map((r) => [r.name, tab.page!.inWorld(r).is]),
+    );
+  }
+  beforeEach(async () => {
+    isAbout(undefined, 'TTR', 'NEW');
+    writeClass('Wax drips.');
+    // The older rules, whatever the book is for.
+    w.file.brew.item = [candle('It burns.', { edition: 'classic' })];
+    w.file.brew.table = [
+      {
+        name: 'Drips',
+        source: 'TTR',
+        colLabels: ['d2', 'Drip'],
+        rows: [
+          ['1', 'Hot'],
+          ['2', 'Cold'],
+        ],
+      },
+    ];
+    write(SPARK, spark('Wax drips.'));
+    const { page } = await resting();
+    page!.tickAll(true);
+    await page!.send(GREYHOLLOW);
+    await settle();
+  });
+
+  it.each([
+    {
+      what: 'first source',
+      edition: undefined,
+      first: 'NEW',
+      candleIs: 'changed',
+      has: { book: 'NEW', rules: '2014' },
+    },
+    {
+      what: 'edition',
+      edition: 'one',
+      first: 'TTR',
+      candleIs: 'sent',
+      has: { book: 'TTR', rules: '2024' },
+    },
+  ])(
+    'has the entries whose documents name another $what changed since sent, until they went again',
+    async ({ edition, first, candleIs, has }) => {
+      const all = {
+        [SPARK.name]: 'sent',
+        Chandler: 'sent',
+        [CANDLE.name]: 'sent',
+        Drips: 'sent',
+      };
+      expect(await stand()).toEqual(all);
+      isAbout(edition, first, 'TTR', 'NEW');
+      const changed = { ...all, Chandler: 'changed', [CANDLE.name]: candleIs };
+      expect(await stand()).toEqual({ ...changed, [SPARK.name]: 'changed' });
+      expect(updateLine(await opened())).toBe('1 change to send');
+      await update();
+      expect(system().source).toMatchObject(has);
+      expect(await stand()).toEqual(changed);
+    },
+  );
+
+  it('changes nothing for one that was sent before the log knew it', async () => {
+    for (const l of Object.values(Object.values(disk.log.worlds)[0].rows))
+      delete l.source;
+    isAbout('one', 'NEW', 'TTR');
+    expect(new Set(Object.values(await stand()))).toEqual(new Set(['sent']));
+  });
+});
+
 describe('an edit made in Foundry', () => {
   beforeEach(() => write(SPARK, spark('Wax drips on a creature.')));
   const doc = () => w.named(SPARK.name)[0];
@@ -755,10 +962,8 @@ describe('an edit made in Foundry', () => {
       await tab.updating.compareOnce();
       expect(tab.page!.inWorld(tab.row!).is).toBe('changed');
       expect(tab.comparison!.differences[0].foundry).toContain('3');
-      expect([tab.updating.moved, tab.updating.movedAfterSaving]).toEqual([
-        'foundry',
-        1,
-      ]);
+      expect(tab.updating.moved).toBe('foundry');
+      expect(tab.updating.movedAfter.saved).toBe(1);
       expect(tab.updating.toCompare).toBe(asked);
       await tab.updating.compareOnce();
       isSettled(tab);
@@ -826,6 +1031,24 @@ describe('an edit made in Foundry', () => {
       }
     });
 
+    it('is tried once more when Foundry changed meanwhile, not for as long as it does', async () => {
+      await outdated();
+      let feet = 60;
+      const tab = await resting();
+      w.hooks.before = () => {
+        if (tab.page!.sending !== null) reach(String(++feet));
+      };
+      for (let n = 0; n < 6; n++) await tab.updating.compareOnce();
+      const asked = tab.updating.toCompare;
+      const edits = feet;
+      await tab.updating.compareOnce();
+      expect([feet, tab.updating.toCompare]).toEqual([edits, asked]);
+      expect(updateLine(tab)).toBe('Up to date');
+      w.hooks.before = () => undefined;
+      await tab.compare();
+      isSettled(tab);
+    });
+
     it('waits for what runs in the book', async () => {
       await outdated();
       const tab = await resting();
@@ -844,18 +1067,28 @@ describe('an edit made in Foundry', () => {
       isSettled(tab);
     });
 
-    it('has the world read again when a part of it was removed meanwhile', async () => {
-      writeClass('Wax drips.');
-      await send();
-      line().hash = 'older';
-      const before = structuredClone(line());
-      const tab = await resting();
-      expect(standsAs(tab)).toBe('changed');
-      w.remove('Snuff');
-      await tab.updating.compareOnce();
-      expect(line()).toEqual(before);
-      expect(standsAs(tab)).toBe('removed');
-    });
+    it.each([false, true])(
+      'has the world read again when a part of it was removed meanwhile (after a failed comparison: %s)',
+      async (hasFailed) => {
+        writeClass('Wax drips.');
+        await send();
+        line().hash = 'older';
+        const before = structuredClone(line());
+        const tab = await resting();
+        expect(standsAs(tab)).toBe('changed');
+        if (hasFailed) {
+          w.state.closed = true;
+          await tab.updating.compareOnce();
+          expect(tab.updating.problem).not.toBe('');
+          w.state.closed = false;
+          await tab.page!.checkWorld(GREYHOLLOW);
+        }
+        w.remove('Snuff');
+        await tab.updating.compareOnce();
+        expect(line()).toEqual(before);
+        expect(standsAs(tab)).toBe('removed');
+      },
+    );
   });
 
   describe('counts what the app has after it', () => {
@@ -869,6 +1102,30 @@ describe('an edit made in Foundry', () => {
       await update(tab);
       expect(disk.edits).toEqual([]);
       expect(tab.updating.result).toMatchObject({ saved: 0, taken: 1 });
+      isSettled(tab);
+    });
+
+    it('what is left of one when only part of it has the value of the file again', async () => {
+      const tab = await edited();
+      const units = (of: string) =>
+        w.edit(
+          SPARK.name,
+          (d) => void (((d.system as Obj).range as Obj).units = of),
+        );
+      units('mi');
+      await tab.compare();
+      tick(tab, 'Range');
+      await update(tab);
+      expect(tab.savedEdits[0].edit.value).toBe('60 mi');
+      units('ft');
+      await tab.compare();
+      tick(tab, 'Range');
+      await update(tab);
+      expect(tab.updating.result).toMatchObject({ saved: 0, taken: 0, cut: 1 });
+      // Prepare lists it as it is now.
+      expect(tab.savedEdits).toMatchObject([
+        { edit: { what: 'Range', value: '60 feet away' }, aside: false },
+      ]);
       isSettled(tab);
     });
 
