@@ -366,7 +366,10 @@ export async function undoUpdate(
         },
       },
     });
-  const back = Object.keys(undo.lost).filter((key) => !leave.has(key));
+  // One a send lost later was there after the update before, whose undo has its own version of it.
+  const back = Object.keys(undo.lost).filter(
+    (key) => !leave.has(key) && undo.lost[key].at <= (undo.was?.at ?? ''),
+  );
   if (!unsure) await saveUndo(undo.was ? withBack(undo.was, back) : null);
   const inFoundry = [...Object.keys(undo.before), ...Object.keys(undo.lost)];
   await letGo(

@@ -427,6 +427,18 @@ export function reachOf(rows: SendRow[], wanted: ReadonlySet<string>, packs: Bui
   );
 }
 
+/**
+ * The documents that are one entry's: those of its row, and those nobody else
+ * brings along (a deck's cards). What another entry has too, or what goes with
+ * many as a journal does, only goes along with it.
+ */
+export function ownDocuments(row: SendRow, rows: SendRow[], packs: BuiltPack[]): Set<string> {
+  const every = reachOf(rows, new Set(rows.map((r) => r.id)), packs);
+  const own = new Set(every.get(row.id)?.docs ?? row.docs);
+  for (const [id, { docs }] of every) if (id !== row.id) for (const key of docs) if (!row.docs.includes(key)) own.delete(key);
+  return own;
+}
+
 /** The rows a ticked one links to that neither go nor are in the world (`inWorld`: document ids), and the ticked rows that link to each. */
 export function missingLinks(
   rows: SendRow[],

@@ -18,8 +18,14 @@
  *   explicit yes writes over what's there: `existing: 'replace'`, "Empty first",
  *   or a module export, whose compendia are its own. A yes is for what was there
  *   when it was asked (`asked`): that's looked at again right before each batch,
- *   and what changed since is left alone and named. The Manual Steps journal is
- *   merged like the rest (lib/foundry-steps.ts), unless the yes had it in it.
+ *   and what changed since is left alone and named. "Empty first" looks at all of
+ *   it once before it empties anything, and asks again when something changed. The
+ *   Manual Steps journal is merged like the rest (lib/foundry-steps.ts), unless the
+ *   yes had it in it.
+ *
+ *   With a send of one entry (`one`) a yes is for that entry's documents. What
+ *   only goes along with it, as both journals do and an item another entry has too,
+ *   is merged by its own copy, or left alone and named (`keepAlong`).
  *
  * STOPPED HALFWAY
  *   What Foundry has of a document is kept in the app before it's written over,
@@ -63,16 +69,16 @@ import {
   type SendAsks,
   type WrittenPack,
 } from '#lib/foundry-export.ts';
-import { compareEntry, readPack as readDocs, type EntryComparison } from '#lib/foundry-compare.ts';
+import { compareEntry, readMost, type EntryComparison } from '#lib/foundry-compare.ts';
 import { countedCopy, Holder } from '#lib/foundry-hold.ts';
-import { canRead, keepEdits, thereIn, type Kept } from '#lib/foundry-keep.ts';
-import { MEANWHILE, NOT_HELD } from '#lib/foundry-merge.ts';
+import { canRead, editsLost, keepAlong, keepEdits, thereIn, type Kept } from '#lib/foundry-keep.ts';
+import { NOT_ASKED, NOT_HELD, SINCE_ASKED } from '#lib/foundry-merge.ts';
 import { planSteps } from '#lib/foundry-steps.ts';
 import type { Present, SentLine, WorldLog } from '#lib/engine/foundry/send-log.ts';
 import { wentAt, type PackCopies, type SentCopy } from '#lib/engine/foundry/sent-copies.ts';
 import { stampOf } from '#lib/engine/foundry/entry-undo.ts';
 import { applyEdits, type SavedEdit } from '#lib/engine/foundry/saved-edits.ts';
-import { docKey, goingDocuments, listsSpells, missingLinks, reachOf, sendRows, versionHash, type Reach, type SendRow } from '#lib/engine/foundry/send-rows.ts';
+import { docKey, goingDocuments, listsSpells, missingLinks, ownDocuments, reachOf, sendRows, versionHash, type Reach, type SendRow } from '#lib/engine/foundry/send-rows.ts';
 import { BRIDGE_FEATURES, type BridgeClientInfo, type WantedCopy } from '#lib/engine/foundry/types.ts';
 import { brewFamilies } from '#lib/engine/intake/families.ts';
 import { applyIntakeOverlay, emptyOverlay, type IntakeOverlay } from '#lib/engine/intake/overlay.ts';
@@ -246,13 +252,17 @@ export interface TickedSend extends Omit<ExportRequest, 'choose' | 'knownPacks' 
    * written over. Says nothing with `clear`, `module` or `merge`.
    */
   existing?: 'keep-edits' | 'replace';
-  /** With `replace` for one entry: the `foundry` of the comparison the yes was given to. When that's no longer how it is, nothing is written. */
+  /** It's a send for the one ticked entry, not of what's ticked on the page: a yes is for its own documents, not for what only goes along. */
+  one?: boolean;
+  /** With `one` and `replace`: the `foundry` of the comparison the yes was given to. When that's no longer how it is, nothing is written. */
   seen?: string;
   /**
    * What a yes was given for: `stampOf` what Foundry had of each document, by
    * `docKey` (`SendAsks.stamps`, `LostEdits.stamps`). With `withoutCopy` anything
    * else is asked about; without this, that's all of it. With `replace` anything
-   * else is left alone; without this, the yes is for whatever is there.
+   * else is left alone, or with `clear` asked about; without this, the yes is for
+   * whatever is there. One entry's yes covers all of its own, but not one of these
+   * that changed.
    */
   asked?: Readonly<Record<string, string>>;
   /** With `keep-edits`: the answer for the entries it `asks` about, which `asked` has. */
@@ -382,6 +392,10 @@ function settleMerge({ write, sent, absent, before, now }: MergedPack, refused: 
   return took;
 }
 
+/** Whether Foundry has what it had when these were counted. */
+const sameStamps = (a: Readonly<Record<string, string>>, b: Readonly<Record<string, string>>): boolean =>
+  Object.keys(a).length === Object.keys(b).length && Object.entries(a).every(([key, stamp]) => b[key] === stamp);
+
 const stampsIn = ({ docs }: EntryComparison): Record<string, string> =>
   Object.fromEntries(Object.entries(docs).flatMap(([key, { foundry }]) => (foundry ? [[key, stampOf(foundry)!]] : [])));
 
@@ -389,7 +403,7 @@ const stampsIn = ({ docs }: EntryComparison): Record<string, string> =>
 export async function sendTicked(req: TickedSend, io: ExportIo = apiIo): Promise<ExportOutcome> {
   const {
     ticked, world, run = runFoundryExport, module = false, packs, copySlice = COPY_SLICE, at = new Date().toISOString(),
-    existing = 'keep-edits', seen, withoutCopy, asked: shown, manualSteps, ...rest
+    existing = 'keep-edits', one = false, seen, withoutCopy, asked: shown, manualSteps, ...rest
   } = req;
   const { file, clientId } = req;
   const started = performance.now();
@@ -398,6 +412,7 @@ export async function sendTicked(req: TickedSend, io: ExportIo = apiIo): Promise
   /** It has to know what's there, and may write over none of it. */
   const guarded = !req.merge && !module && !rest.clear && existing !== 'replace';
   let asked = shown;
+  const isOne = (one || seen !== undefined) && ticked !== 'all' && !req.merge && !module;
   if (seen !== undefined && !guarded && ticked !== 'all') {
     const [row] = ticked;
     const comparison = await compareEntry({ file, clientId, world, row }, io);
@@ -453,23 +468,37 @@ export async function sendTicked(req: TickedSend, io: ExportIo = apiIo): Promise
   // One it can't read now can't be added to either: then nothing is written over.
   if (readable && present) await holder.prune(present).catch(() => undefined);
   const steps = await planSteps(req, {
-    brew, holder, log: logged, present, readable, isGuarded: guarded, asked,
+    brew, holder, log: logged, present, readable, isGuarded: guarded, isOne, asked,
   }, io);
+  const comparing = {
+    references: rest.references,
+    worldTargets: rest.worldTargets,
+    onProgress: (done: number, total: number) => req.onProgress?.({ step: `Comparing with what ${world.name} has`, done, total }),
+  };
+  // Before anything is emptied: afterwards there is nothing to look at.
+  if (rest.clear && asked && readable) {
+    const { stamps } = await editsLost({ file, clientId, world, rows: ticked, emptied: true, manualSteps }, comparing, io);
+    if (!sameStamps(asked, stamps)) return nothingSent({ why: 'changed', documents: [], stamps });
+  }
+  /** With a send for one entry, its own documents. */
+  let own: ReadonlySet<string> | undefined;
+  if (isOne) {
+    const { rows, packs: built } = book.translated(overlay);
+    const row = rows.find((r) => ticked.has(r.id));
+    if (row) own = ownDocuments(row, rows, built);
+  }
+  const from = { book, edits, overlay, log: logged };
   if (guarded) {
     const found = await keepEdits(
       { file, clientId, world, rows: ticked, withoutCopy, asked },
-      { book, edits, overlay, log: logged, present: present! },
-      { ...(steps.open && { also: [steps.open] }), holder },
+      { ...from, present: present! },
+      { ...(steps.open && { also: [steps.open] }), own, holder },
       io,
-      {
-        references: rest.references,
-        worldTargets: rest.worldTargets,
-        onProgress: (done, total) => req.onProgress?.({ step: `Comparing with what ${world.name} has`, done, total }),
-      },
+      comparing,
     );
     if (found && 'asks' in found) return nothingSent(found.asks);
     kept = found;
-  }
+  } else if (own && ticked !== 'all') kept = await keepAlong({ file, clientId, world, rows: ticked }, { ...from, present }, { own, holder }, io, comparing);
   const isThere = guarded ? thereIn(present!, known!) : () => false;
   const version = new Map(book.rows.map((r) => [r.id, versionHash(r, overlay, edits)]));
   const wanted = kept?.rows ?? (ticked === 'all' ? new Set(version.keys()) : ticked);
@@ -492,7 +521,7 @@ export async function sendTicked(req: TickedSend, io: ExportIo = apiIo): Promise
     return going;
   };
   /** The uuids of the documents taken, by `docKey`; null: kept out by choice. */
-  const taken = new Map<string, string | null>();
+  const taken = new Map<string, string | null>([...(kept?.without ?? [])].map((key) => [key, null]));
   /** Those that left the file and are still in Foundry against the pick: their entry's line keeps them, so it's asked again. */
   const stuck: string[] = [];
   const done = new Set<string>();
@@ -559,10 +588,13 @@ export async function sendTicked(req: TickedSend, io: ExportIo = apiIo): Promise
       });
       for (const [id, now] of took) taken.set(docKey(w.key, id), now && uuidOf(id));
       for (const id of merged.stays) if (byChoice.has(docKey(w.key, id))) taken.set(docKey(w.key, id), uuidOf(id));
-      stuck.push(...[...notRemoved, ...merged.stays].map(uuidOf));
+      stuck.push(...[...notRemoved, ...merged.stays].filter((id) => !kept?.without.has(docKey(w.key, id))).map(uuidOf));
       return logTaken(w, took.size > merged.absent.length);
     }
-    for (const d of takenBy(w)) taken.set(docKey(w.key, d.id), uuidOf(d.id));
+    for (const d of takenBy(w)) {
+      taken.set(docKey(w.key, d.id), uuidOf(d.id));
+      changed.add(uuidOf(d.id));
+    }
     // Written whole, so nothing an earlier send lost of them counts any more.
     holder.settle(takenBy(w).map((d) => docKey(w.key, d.id)));
     // Logged first: a world that hangs on the read, or an app closed meanwhile, loses no line.
@@ -599,8 +631,8 @@ export async function sendTicked(req: TickedSend, io: ExportIo = apiIo): Promise
     // The compendium that was looked in, also when the world has two for this book.
     const id = guarded ? known?.[key] : undefined;
     // The merge of the entries knows nothing of the notes' journal.
-    const merging = key === STEPS_KEY ? steps.merge : kept;
-    const opened = await (merging ? merging.openPack(...ask) : io.openPack(client, label, kind, clear, folder, id ? { ...o, id } : o));
+    const merging = (key === STEPS_KEY ? steps.merge : kept)?.openPack;
+    const opened = await (merging ? merging(...ask) : io.openPack(client, label, kind, clear, folder, id ? { ...o, id } : o));
     typeIn.set(opened.pack, key);
     return opened;
   };
@@ -628,18 +660,29 @@ export async function sendTicked(req: TickedSend, io: ExportIo = apiIo): Promise
   /** With a yes: what Foundry has is looked at once more, and kept until the new one is there. */
   const writePack: ExportIo['writePack'] = async (client, pack, documents, folders, remove) => {
     const type = typeIn.get(pack) ?? '';
-    // What a merge writes was looked at by it.
-    const isSeen = emptied.has(pack) || (type === STEPS_KEY ? !!steps.merge : guarded);
-    if (isSeen) return io.writePack(client, pack, documents, folders, remove);
-    const readNow = async (docs: Obj[]) => (await readDocs(io, client, pack, docs.map((d) => String(d._id)), [])).has;
     const keyOf = (d: Obj) => docKey(type, String(d._id));
-    const has = await readNow(documents);
+    const isMerged = type === STEPS_KEY ? !!steps.merge : guarded || (!!kept?.merge && !documents.some((d) => kept.whole?.has(keyOf(d))));
+    // What a merge writes was looked at by it.
+    if (emptied.has(pack) || isMerged) return io.writePack(client, pack, documents, folders, remove);
+    const readNow = (docs: Obj[]) => readMost(io, client, pack, docs.map((d) => String(d._id)));
+    const { has, unread } = await readNow(documents);
     const failed: { name: string; error: string }[] = [];
+    /** Why the yes isn't for what's there; '' when it is. */
+    const notCovered = (d: Obj): string => {
+      const [id, key] = [String(d._id), keyOf(d)];
+      const now = has.get(id);
+      if (unread.has(id)) return `Foundry couldn't open what it has of it, so it was left as it is. ${unread.get(id)}`;
+      if (!now) return '';
+      // Along with one entry goes only what wasn't there.
+      if (isOne && !own?.has(key)) return NOT_ASKED;
+      const was = asked?.[key];
+      if (was !== undefined) return was === stampOf(now) ? '' : SINCE_ASKED;
+      return !asked || (isOne && seen === undefined) ? '' : NOT_ASKED;
+    };
     let go = documents.filter((d) => {
-      const now = has.get(String(d._id));
-      if (!now || !asked || asked[keyOf(d)] === stampOf(now)) return true;
-      failed.push({ name: String(d.name), error: MEANWHILE });
-      return false;
+      const error = notCovered(d);
+      if (error) failed.push({ name: String(d.name), error });
+      return !error;
     });
     const over = go.filter((d) => has.has(String(d._id)));
     try {
@@ -655,12 +698,13 @@ export async function sendTicked(req: TickedSend, io: ExportIo = apiIo): Promise
       failed.push(...go.map((d) => ({ name: String(d.name), error: NOT_HELD })));
       go = [];
     }
-    if (!go.length) return { written: 0, replaced: 0, failed };
+    // The batches after it need its folders.
+    if (!go.length && !folders?.length) return { written: 0, replaced: 0, failed };
     const result = await io.writePack(client, pack, go, folders, remove);
     // One it refused is put back, mostly.
     const refused = new Set(result.failed.map((f) => f.name));
     const asks = over.filter((d) => refused.has(String(d.name)));
-    const there = asks.length ? await readNow(asks).catch(() => new Map<string, Obj>()) : new Map<string, Obj>();
+    const there = asks.length ? await readNow(asks).then((r) => r.has, () => new Map<string, Obj>()) : new Map<string, Obj>();
     holder.settle(over.filter((d) => !asks.includes(d) || there.has(String(d._id))).map(keyOf));
     return { ...result, failed: [...failed, ...result.failed] };
   };
@@ -675,7 +719,7 @@ export async function sendTicked(req: TickedSend, io: ExportIo = apiIo): Promise
       choose,
       onWritten,
       ...(known && { knownPacks: known }),
-      ...(kept && { merge: kept.merge, leaving: kept.leaving }),
+      ...(kept?.merge && { merge: kept.merge, leaving: kept.leaving, whole: kept.whole }),
     },
     {
       ...io,

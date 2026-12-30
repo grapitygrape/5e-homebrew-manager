@@ -216,7 +216,8 @@ export interface SendAsks {
   /**
    * `no-copy`: no copy was kept of what went there, so nothing says what was
    * edited since. `old-module`: the world's module can't hand its documents
-   * over. `changed`: they aren't as they were when the question was asked.
+   * over. `changed`: they aren't as they were when the question was asked; with
+   * "Empty first" they have to be counted again.
    */
   why: 'no-copy' | 'old-module' | 'changed';
   /** Each document; `row` and `entry`: whose it is, none for one that goes along with many. */
@@ -297,6 +298,8 @@ export interface ExportRequest {
   /** What to write in place of a compendium's documents, their pictures set.
    * Asked just before each is written. Not with `clear`. */
   merge?: (p: { key: string; pack: string; documents: ExportedDocument[]; folders: PackFolder[] }) => Promise<MergedPack | undefined>;
+  /** With `merge`: these are written as they're built, by `docKey`, and it isn't asked about them. */
+  whole?: ReadonlySet<string>;
   /** Compendia nothing may go to that `merge` is asked about too: a document
    * of theirs has left the file. Written first. */
   leaving?: { key: string; pack: string }[];
@@ -642,6 +645,19 @@ export async function buildForWorld(
   return { packs, unedited, aside, saved, warnings };
 }
 
+/** Two writes to one compendium. */
+const joined = (a: PackOutcome, b: PackOutcome): PackOutcome => ({
+  ...a,
+  documents: a.documents + b.documents,
+  written: a.written + b.written,
+  replaced: a.replaced + b.replaced,
+  folders: a.folders + b.folders,
+  failed: [...a.failed, ...b.failed],
+  notes: [...a.notes, ...b.notes],
+  ...((a.notRemoved || b.notRemoved) && { notRemoved: [...(a.notRemoved ?? []), ...(b.notRemoved ?? [])] }),
+  ...((a.reload || b.reload) && { reload: true }),
+});
+
 export async function runFoundryExport(
   req: ExportRequest,
   io: ExportIo = apiIo,
@@ -747,11 +763,22 @@ export async function runFoundryExport(
   let unnoted = false;
   const leaving = (req.leaving ?? []).filter((l) => !opened.has(l.key)).map(({ key, pack }) => {
     const { label, documentName } = FOUNDRY_TYPES.find((w) => w.key === key)!;
-    return { exported: { key, label, documentName, documents: [] } as ExportedPack, pack: { pack, label, existed: true, cleared: 0 } as OpenedPack };
+    return { merge: req.merge, exported: { key, label, documentName, documents: [] } as ExportedPack, pack: { pack, label, existed: true, cleared: 0 } as OpenedPack };
   });
-  const writing = sending.flatMap((exported) => {
+  const asBuilt = async () => undefined;
+  const writing = sending.flatMap((exported): { exported: ExportedPack; pack: OpenedPack; merge?: ExportRequest['merge'] }[] => {
     const pack = opened.get(exported.key);
-    return pack ? [{ exported, pack }] : [];
+    if (!pack) return [];
+    const { whole } = req;
+    if (!req.merge || !whole) return [{ exported, pack }];
+    const part = (isWhole: boolean): ExportedPack => {
+      const documents = exported.documents.filter((d) => whole.has(keyOf(exported, d)) === isWhole);
+      return { ...exported, documents, folders: foldersInUse(exported.folders ?? [], documents) };
+    };
+    return [
+      { exported: part(true), pack, merge: asBuilt },
+      { exported: part(false), pack },
+    ].filter((p) => p.exported.documents.length);
   });
   const writeInto = async (exported: ExportedPack, pack: OpenedPack, merge = req.merge): Promise<PackOutcome> => {
     // Not when nothing could be built: that would only lose what's there.
@@ -832,7 +859,12 @@ export async function runFoundryExport(
       .catch(() => (unnoted = true));
     return outcome;
   };
-  for (const { exported, pack } of [...leaving, ...writing]) packs.push(await writeInto(exported, pack));
+  for (const { exported, pack, merge } of [...leaving, ...writing]) {
+    const outcome = await writeInto(exported, pack, merge);
+    const first = packs.findIndex((p) => p.key === outcome.key);
+    if (first < 0) packs.push(outcome);
+    else packs[first] = joined(packs[first], outcome);
+  }
   if (unnoted) warnings.push("What was sent couldn't be noted, so this page may still say it wasn't.");
   let manualSteps = false;
   if (req.manualSteps?.length)

@@ -8,6 +8,9 @@
  * says to delete it when it isn't needed. With other notes there's something new
  * to say, so it goes again.
  *
+ * With a send of one entry it only goes along: a yes to replacing that isn't for
+ * it, and the entry goes without it when nothing tells what was edited in it.
+ *
  * One a send lost (lib/foundry-hold.ts) is of no entry whose Undo could put it
  * back, so the next send with notes does that first, and goes on from there.
  */
@@ -34,8 +37,14 @@ import {
   type ManualSteps,
 } from '#lib/foundry-export.ts';
 import { SENDS, type Holder } from '#lib/foundry-hold.ts';
-import { isAnswered, type OpenDoc } from '#lib/foundry-keep.ts';
-import { MEANWHILE, mergeInto } from '#lib/foundry-merge.ts';
+import {
+  ALONG_NO_COPY,
+  ALONG_NO_READ,
+  ALONG_UNKNOWN,
+  isAnswered,
+  type OpenDoc,
+} from '#lib/foundry-keep.ts';
+import { mergeInto, NOT_ASKED, SINCE_ASKED } from '#lib/foundry-merge.ts';
 import type { TickedSend } from '#lib/foundry-send.ts';
 import { errorText, type Obj } from '#lib/util.ts';
 
@@ -135,6 +144,7 @@ export async function lookSteps(
       compared: new Map([[group, compared]]),
       added: new Map(added.map((a) => [a.id, a])),
       rows: new Map(),
+      unsure: new Map(),
       lost: {},
       docs: { [key]: doc },
       files: compared.files,
@@ -171,12 +181,14 @@ export async function planSteps(
     readable: boolean;
     /** The send has no yes to writing over anything. */
     isGuarded: boolean;
+    /** The send is for one entry. */
+    isOne: boolean;
     asked: Readonly<Record<string, string>> | undefined;
   },
   io: ExportIo,
 ): Promise<StepsPlan> {
-  const { file, clientId, manualSteps: steps, withoutCopy, seen } = req;
-  const { log, present, readable, isGuarded, asked } = from;
+  const { file, clientId, manualSteps: steps, withoutCopy } = req;
+  const { log, present, readable, isGuarded, isOne, asked } = from;
   const stays: StepsPlan = { goes: false, both: [], kept: [], left: [] };
   const goes: StepsPlan = { ...stays, goes: true };
   if (!steps?.length) return stays;
@@ -188,19 +200,19 @@ export async function planSteps(
     ...stays,
     left: [{ name, why }],
   });
-  if (!readable)
-    return isGuarded && present?.ids.has(String(id))
-      ? {
+  /** A yes to everything, not only to one entry. */
+  const isAll = !isGuarded && !isOne;
+  if (!present && isOne) return leave(ALONG_UNKNOWN);
+  if (!readable) {
+    if (isAll || !present?.ids.has(String(id))) return goes;
+    return isOne
+      ? leave(ALONG_NO_READ)
+      : {
           ...goes,
           open: { key: docKey(STEPS_KEY, String(id)), name, stamp: '' },
-        }
-      : goes;
-  /** To all that's there, with no list of it. */
-  const isBlanket = !isGuarded && !asked;
-  if (!present)
-    return isBlanket ? goes : leave("Nothing says whether it's there already.");
-  /** A yes to everything, not only to one entry. */
-  const isAll = !isGuarded && seen === undefined;
+        };
+  }
+  if (!present) return asked ? leave(ALONG_UNKNOWN) : goes;
   let look: Awaited<ReturnType<typeof lookSteps>>;
   try {
     look = await lookSteps(
@@ -222,20 +234,15 @@ export async function planSteps(
       ? [{ name }]
       : [];
   const isYes = isAll
-    ? isBlanket || asked![key] === stamp
-    : isGuarded &&
+    ? !asked || asked[key] === stamp
+    : !isOne &&
       isOpen &&
       withoutCopy === 'replace' &&
       isAnswered({ withoutCopy, asked }, key, stamp);
   if (isYes) return { ...goes, open };
   if (isAll && (isOpen || has('both').length || has('foundry').length))
-    return leave(MEANWHILE);
-  if (isOpen)
-    return isGuarded
-      ? { ...stays, open }
-      : leave(
-          'Nothing tells what was edited in it, and the yes was only for the entry. A send of the entry asks about it.',
-        );
+    return leave(key in asked! ? SINCE_ASKED : NOT_ASKED);
+  if (isOpen) return isOne ? leave(ALONG_NO_COPY) : { ...stays, open };
   return {
     ...goes,
     merge: mergeSteps(look, clientId, from.holder, io),

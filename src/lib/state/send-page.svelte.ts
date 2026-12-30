@@ -1066,7 +1066,7 @@ export class SendPage {
         clear: false,
         ...options,
         ...this.#target(to),
-        ticked: only !== undefined ? new Set([only]) : this.allTicked ? 'all' : this.#tickedIds,
+        ...(only !== undefined ? { ticked: new Set([only]), one: true } : { ticked: this.allTicked ? 'all' : this.#tickedIds }),
         // A module holds the book; what a GM does by hand is this world's.
         ...(!options.module && { manualSteps: this.manual }),
       }),

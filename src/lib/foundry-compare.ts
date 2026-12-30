@@ -166,6 +166,8 @@ export interface LookedRows {
   added: Map<string, Added>;
   /** The entries of the build, by row id. */
   rows: Map<string, SendRow>;
+  /** Those missing that an update may have lost, by `docKey`: the undo files that may have each, and can't be read. */
+  unsure: ReadonlyMap<string, string[]>;
   /** The documents an update or a send lost; `row`: whose undo has it, when that's another entry's. */
   lost: Record<string, LostDoc & { row?: string; bySend?: true }>;
   docs: Record<string, EntryDoc>;
@@ -369,6 +371,40 @@ export function givesWay(): () => Promise<void> {
 /** An id no document has: asking for it only tells whether the world answers. */
 const NO_ID = '0000000000000000';
 
+/** Whether a compendium can be read at all. */
+const answers = (
+  io: ExportIo,
+  clientId: string,
+  pack: string,
+): Promise<boolean> =>
+  readPack(io, clientId, pack, [NO_ID], []).then(
+    () => true,
+    () => false,
+  );
+
+/** `readPack` without the ones that can't be read, which are in `unread` with the reason. Throws when the compendium doesn't answer at all. */
+export async function readMost(
+  io: ExportIo,
+  clientId: string,
+  pack: string,
+  ids: string[],
+): Promise<{ has: Map<string, Obj>; unread: Map<string, string> }> {
+  const has = new Map<string, Obj>();
+  const unread = new Map<string, string>();
+  const slices = [ids];
+  for (let some = slices.pop(); some?.length; some = slices.pop())
+    try {
+      const got = await readPack(io, clientId, pack, some, []);
+      for (const [id, doc] of got.has) has.set(id, doc);
+    } catch (e) {
+      if (!unread.size && !(await answers(io, clientId, pack))) throw e;
+      const half = Math.ceil(some.length / 2);
+      if (some.length > 1) slices.push(some.slice(half), some.slice(0, half));
+      else unread.set(some[0], errorText(e));
+    }
+  return { has, unread };
+}
+
 /** How many documents are read and compared before it says how far it is. */
 const SLICE = 20;
 
@@ -407,6 +443,8 @@ export interface LookOptions extends Pick<
 > {
   /** It's about this one entry, whose own undo has these: what can't be compared is an error then. */
   only?: { row: string; lost: Record<string, LostDoc> };
+  /** Only these documents, each by itself, by `docKey`: the others aren't looked at. */
+  just?: ReadonlySet<string>;
   /** With what's left in the compendia of entries that aren't in the file any more. */
   behind?: boolean;
   /** How many documents are compared. */
@@ -418,7 +456,7 @@ export async function lookRows(
   target: RowsTarget,
   { book, edits, overlay, log, present }: Readings,
   io: ExportIo,
-  { only, behind = false, onProgress, ...links }: LookOptions = {},
+  { only, just, behind = false, onProgress, ...links }: LookOptions = {},
 ): Promise<LookedRows> {
   const { file, clientId, world } = target;
   const wanted =
@@ -483,7 +521,10 @@ export async function lookRows(
 
   const raw = new Map<string, Obj>();
   for (const p of built.packs)
-    for (const d of p.documents) raw.set(docKey(p.key, d.data._id), d.data);
+    for (const d of p.documents) {
+      const key = docKey(p.key, d.data._id);
+      if (!just || just.has(key)) raw.set(key, d.data);
+    }
   const kindOf = new Map(FOUNDRY_TYPES.map((t) => [t.key, t.documentName]));
   const isListed = (key: string): boolean => {
     const [type, id] = split(key);
@@ -529,7 +570,7 @@ export async function lookRows(
       const type = typeOf.get(`${scope}.${name}`);
       if (key) logged.add(key);
       // Its compendium is gone too when nothing is known of it.
-      else if (type && !every.has(id)) {
+      else if (type && !just && !every.has(id)) {
         logged.add(docKey(type, id));
         gone.set(row, [...(gone.get(row) ?? []), docKey(type, id)]);
       }
@@ -569,7 +610,7 @@ export async function lookRows(
 
   const place = new Map([...raw.keys()].map((key, i) => [key, i]));
   const groups: DocGroup[] = [];
-  for (const row of rows) {
+  for (const row of just ? [] : rows) {
     const own = reach.get(row.id)?.docs.filter((key) => raw.has(key));
     if (own)
       groups.push({
@@ -595,11 +636,6 @@ export async function lookRows(
   let done = 0;
   /** A compendium couldn't be read at all. */
   let silent = false;
-  const answers = (pack: string): Promise<boolean> =>
-    readPack(io, clientId, pack, [NO_ID], []).then(
-      () => true,
-      () => false,
-    );
   for (const [type, ofType] of byType(all)) {
     const pack = packs[type];
     let kept: PackCopies;
@@ -658,7 +694,7 @@ export async function lookRows(
           : { has: new Map<string, Obj>(), forms: asked };
       } catch (e) {
         if (only) throw e;
-        if (!(await answers(pack))) {
+        if (!(await answers(io, clientId, pack))) {
           // One compendium, or the world itself: two tell.
           if (silent) throw e;
           silent = true;
@@ -854,6 +890,7 @@ export async function lookRows(
     compared,
     added,
     rows: byRow,
+    unsure,
     lost,
     docs,
     files,

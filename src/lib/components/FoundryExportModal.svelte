@@ -387,6 +387,12 @@
               : 'Only when the whole book is ticked, or the rest would be lost.'}</span
           >
         </label>
+        {#if sending.changed && loses === 'all'}
+          <p class="export-warning" role="status">
+            Foundry changed after its edits were counted, so nothing was emptied
+            or sent. They're counted again now.
+          </p>
+        {/if}
         {#if looking}
           <p class="export-muted" role="status">
             Looking for edits made in Foundry…

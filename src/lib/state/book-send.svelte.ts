@@ -19,6 +19,8 @@
  *
  * REPLACING EVERYTHING
  *   `look` counts the edits a send would lose that replaces, or empties first.
+ *   When Foundry changed after that, "Empty first" sends and empties nothing:
+ *   `changed` says so, and the count that's made after any send is the new one.
  */
 import { listsSpells, type SendRow } from '#lib/engine/foundry/send-rows.ts';
 import {
@@ -68,6 +70,8 @@ export class BookSend {
   /** Why that couldn't be found out. */
   lookProblem = $state('');
   looking = $state(false);
+  /** Nothing was emptied: what would be lost isn't what was counted any more. */
+  changed = $state(false);
   #looks = 0;
 
   constructor(page: SendPage) {
@@ -121,6 +125,7 @@ export class BookSend {
     this.error = '';
     this.outcome = null;
     this.leftNote = '';
+    this.changed = false;
     this.progress = null;
     this.#asked = null;
     let step = '';
@@ -137,6 +142,10 @@ export class BookSend {
       let outcome = await send();
       if (outcome.asks && isNamed(outcome.asks, named, namedSteps))
         outcome = await send({ existing: 'replace' });
+      if (outcome.asks?.why === 'changed') {
+        this.changed = true;
+        return false;
+      }
       if (outcome.asks) {
         this.#asked = { asks: outcome.asks, to, options, about: this.#about };
         return false;

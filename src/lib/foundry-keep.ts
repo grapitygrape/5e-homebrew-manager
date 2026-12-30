@@ -17,6 +17,13 @@
  *     shares with an entry it didn't name is left alone too, and that entry goes
  *     without it.
  *
+ * ONE ENTRY (`own`)
+ *   A send for one entry asks about, and its yes covers, that entry's documents.
+ *   What only goes along with it (the Spell Lists journal, an item another entry
+ *   has too) is no reason to ask: the entry goes, and what nothing tells the edits
+ *   of is left and named. With a yes (`keepAlong`) the entry's own are written as
+ *   the file has them, and those along are still compared and merged.
+ *
  * WHAT IS LEFT ALONE, and named in `left`
  *   An entry that can't be compared; a document an update or a send lost, or may
  *   have, as its only copy is in what that kept; an entry deleted in Foundry while
@@ -39,10 +46,12 @@ import { emptyOverlay } from '#lib/engine/intake/overlay.ts';
 import {
   brewSource,
   FOUNDRY_TYPES,
+  type ExportedPack,
 } from '#lib/engine/json-renderer/foundry/index.ts';
 import {
   lookRows,
   readApp,
+  split,
   worldLine,
   type LookedRows,
   type LookOptions,
@@ -51,6 +60,7 @@ import {
 } from '#lib/foundry-compare.ts';
 import {
   apiIo,
+  manualStepsJournal,
   readOnce,
   type ExportIo,
   type ExportOutcome,
@@ -62,17 +72,30 @@ import type { Holder } from '#lib/foundry-hold.ts';
 import { mergeInto, type Merging } from '#lib/foundry-merge.ts';
 import { packsIn, readPresent } from '#lib/foundry-send.ts';
 import { lookSteps } from '#lib/foundry-steps.ts';
+import { errorText } from '#lib/util.ts';
 
-/** How a send goes on. */
-export interface Kept extends Merging {
+/** Why something that only goes along with one entry was left. */
+export const ALONG_NO_COPY =
+  'Nothing tells what was edited in it, so it was left as it is. A send of the entry from the Send to Foundry page asks whether to replace it.';
+export const ALONG_NO_READ =
+  "This world's module can't tell what was edited in it, so it was left as it is. A send of the entry from the Send to Foundry page replaces it.";
+export const ALONG_UNKNOWN =
+  "Nothing says whether it's there already, so it wasn't sent.";
+
+/** How a send goes on. `merge` and the like: none when nothing is merged. */
+export interface Kept extends Partial<Merging> {
   /** The entries that go. */
   rows: ReadonlySet<string>;
   /** Documents that stay as they are, by `docKey`. */
   leaveOut: ReadonlySet<string>;
   /** What was compared; anything else that's there isn't written. */
   compared: ReadonlySet<string>;
-  /** Documents of entries that go, left as they are by the creator's choice. */
+  /** Documents of entries that go, left as they are by the creator's choice, or as nothing tells what was edited in them. */
   byChoice: ReadonlySet<string>;
+  /** Documents of an entry that goes that it goes without, and which stay as whatever last went of them. */
+  without: ReadonlySet<string>;
+  /** With `merge`: these are written as the file has them. */
+  whole?: ReadonlySet<string>;
   both: NonNullable<ExportOutcome['both']>;
   kept: NonNullable<ExportOutcome['kept']>;
   left: LeftEntry[];
@@ -203,21 +226,27 @@ export async function editsLost(
     const key = keys.find((k) => unknown.has(k) || isUntold(k));
     return key ? [now.rows.get(row)?.name ?? now.docs[key].name] : [];
   });
+  const source = brewSource(await once.read(target.file)).json;
   const steps = target.manualSteps?.length
     ? await lookSteps(
         {
           file: target.file,
           clientId: target.clientId,
           world: target.world.key,
-          source: brewSource(await once.read(target.file)).json,
+          source,
           steps: target.manualSteps,
         },
         read.log,
         present,
         once,
-      )
+        // It alone can't be read, or the world would have said so before.
+      ).catch(() => 'unread' as const)
     : null;
-  const journal = steps === 'gone' ? null : steps;
+  if (steps === 'unread')
+    untold.push(
+      String(manualStepsJournal(target.manualSteps!, source, target.file).name),
+    );
+  const journal = steps === 'gone' || steps === 'unread' ? null : steps;
   const isEdit = (d: Difference): boolean =>
     d.under === 'foundry' || d.under === 'both';
   if (journal?.isOpen) untold.push(journal.name);
@@ -250,18 +279,29 @@ export const stampsOf = (
     }),
   );
 
-/** `also`: what else is open. `holder`: gets what's about to be written over. */
-export async function keepEdits(
-  target: RowsTarget & Answer,
-  from: Readings,
-  { also = [], holder }: { also?: OpenDoc[]; holder: Holder },
-  io: ExportIo,
-  options: LookOptions,
-): Promise<Kept | { asks: SendAsks } | null> {
-  const { file, clientId, world, withoutCopy } = target;
-  const { book, overlay, log, present } = from;
-  const { packs, rows } = book.translated(overlay);
-  const nameOf = new Map(
+const entryNameIn =
+  (now: LookedRows) =>
+  (row: string): string =>
+    now.rows.get(row)?.name ?? "an entry that isn't in this file any more";
+
+/** Why one that's lost was left. `row`: whose update lost it. */
+function lostWhy(now: LookedRows, key: string, row: string): string {
+  const { bySend } = now.lost[key];
+  return `${
+    bySend
+      ? 'A send that stopped partway'
+      : `An update of ${entryNameIn(now)(row)}`
+  } took it out of Foundry without meaning to. Undo last update ${
+    bySend ? "on the entry's Update card" : 'there'
+  } puts it back as it was, and Replace everything sends the file's version.`;
+}
+
+/** Why one was left that may be lost: `files` can't be read. */
+const unsureWhy = (files: string[]): string =>
+  `It isn't in Foundry. Someone removed it there, or an update took it out without meaning to: this app can't tell, as it can't read ${files.join(' and ')}.`;
+
+const namesIn = (packs: ExportedPack[]): Map<string, string> =>
+  new Map(
     packs.flatMap((p) =>
       p.documents.map((d) => [
         docKey(p.key, d.data._id),
@@ -269,6 +309,161 @@ export async function keepEdits(
       ]),
     ),
   );
+
+/** Whether an update or a send may have lost one of these. */
+async function anyLost(
+  { file, world }: Pick<RowsTarget, 'file' | 'world'>,
+  keys: ReadonlySet<string>,
+): Promise<boolean> {
+  const { lost, unread } = await getLostDocs(file, world.key);
+  return (
+    !!Object.keys(unread).length ||
+    Object.values(lost).some((docs) =>
+      Object.keys(docs).some((key) => keys.has(key)),
+    )
+  );
+}
+
+/** One entry goes without these, as they only go along with it and nothing tells what was edited in them. */
+function goWithout(
+  target: RowsTarget & { rows: ReadonlySet<string> },
+  keys: string[],
+  names: ReadonlyMap<string, string>,
+  why: string,
+): Kept {
+  const [row] = target.rows;
+  return {
+    rows: target.rows,
+    leaveOut: new Set(keys),
+    compared: new Set(),
+    byChoice: new Set(),
+    without: new Set(keys),
+    both: [],
+    kept: [],
+    left: keys.map((key) => ({ row, name: names.get(key)!, why })),
+  };
+}
+
+/** With a yes to replacing one entry: what becomes of the documents that aren't its `own`. Null: nothing of them is there. */
+export async function keepAlong(
+  target: RowsTarget & { rows: ReadonlySet<string> },
+  from: Omit<Readings, 'present'> & Partial<Pick<Readings, 'present'>>,
+  { own, holder }: { own: ReadonlySet<string>; holder: Holder },
+  io: ExportIo,
+  options: LookOptions,
+): Promise<Kept | null> {
+  const { clientId } = target;
+  const [row] = target.rows;
+  const { book, overlay, log, present } = from;
+  const { packs, rows } = book.translated(overlay);
+  const names = namesIn(packs);
+  const going = goingDocuments(rows, target.rows, packs);
+  const along = new Set([...going].filter((key) => !own.has(key)));
+  if (!along.size) return null;
+  if (!present) return goWithout(target, [...along], names, ALONG_UNKNOWN);
+  const known = packsIn(
+    present,
+    log?.packs ?? {},
+    book.translated(emptyOverlay()).packs,
+  );
+  const there = [...along].filter(thereIn(present, known));
+  if (!(await canRead(clientId, io)))
+    return there.length ? goWithout(target, there, names, ALONG_NO_READ) : null;
+  if (!there.length && !(await anyLost(target, along))) return null;
+
+  let now: LookedRows;
+  try {
+    now = await lookRows(target, { ...from, present }, io, {
+      ...options,
+      just: along,
+    });
+  } catch (e) {
+    return goWithout(target, [...along], names, errorText(e));
+  }
+  const compared = new Set(now.groups.flatMap((g) => g.keys));
+  const failed = [...along].filter((key) => !compared.has(key));
+  const missing = [...compared].filter(
+    (key) => now.lost[key] || now.unsure.has(key),
+  );
+  const differences = [...now.differences.values()];
+  const open = new Set(
+    differences.filter((d) => d.under === 'unknown').map((d) => d.doc),
+  );
+  const leave = new Set([...missing, ...open]);
+  const picked = new Set(
+    differences
+      .filter((d) => d.pick === 'file' && !leave.has(d.doc))
+      .map((d) => d.id),
+  );
+  const named = (keys: Iterable<string>): { row: string; name: string }[] =>
+    [...new Set(keys)].map((key) => ({ row, name: names.get(key)! }));
+  const docsUnder = (side: Difference['under']): string[] =>
+    differences
+      .filter((d) => d.under === side && !leave.has(d.doc))
+      .map((d) => d.doc);
+  return {
+    ...mergeInto(
+      now,
+      clientId,
+      {
+        picked,
+        opens: true,
+        leave,
+        makes: [...own].filter((key) => going.has(key)).map((k) => split(k)[0]),
+        holder,
+      },
+      io,
+    ),
+    rows: target.rows,
+    leaveOut: new Set(failed),
+    compared,
+    byChoice: open,
+    without: new Set([...failed, ...missing]),
+    whole: own,
+    both: named(docsUnder('both')),
+    kept: named([
+      ...docsUnder('foundry'),
+      ...[...now.added.values()].map((a) => a.doc).filter((k) => !leave.has(k)),
+    ]),
+    left: [
+      ...now.problems.map((p) => ({ ...p, row })),
+      ...[...open].map((key) => ({
+        row,
+        name: names.get(key)!,
+        why: ALONG_NO_COPY,
+      })),
+      ...missing.map((key) => {
+        const theirs = now.lost[key]?.row ?? row;
+        return {
+          row: theirs,
+          name: names.get(key)!,
+          why: now.lost[key]
+            ? lostWhy(now, key, theirs)
+            : unsureWhy(now.unsure.get(key)!),
+        };
+      }),
+    ],
+  };
+}
+
+/** `also`: what else is open. `own`: with a send for one entry, its documents. `holder`: gets what's about to be written over. */
+export async function keepEdits(
+  target: RowsTarget & Answer,
+  from: Readings,
+  {
+    also = [],
+    own,
+    holder,
+  }: { also?: OpenDoc[]; own?: ReadonlySet<string>; holder: Holder },
+  io: ExportIo,
+  options: LookOptions,
+): Promise<Kept | { asks: SendAsks } | null> {
+  const { clientId, withoutCopy } = target;
+  const { book, overlay, log, present } = from;
+  const { packs, rows } = book.translated(overlay);
+  const nameOf = namesIn(packs);
+  /** Only goes along with the one entry the send is for. */
+  const isAlong = (key: string): boolean => !!own && !own.has(key);
   const wanted =
     target.rows === 'all' ? new Set(book.rows.map((r) => r.id)) : target.rows;
   const going =
@@ -290,12 +485,20 @@ export async function keepEdits(
         rows.find(its) ?? rows.find((r) => reach.get(r.id)?.docs.includes(key));
       return row && { row: row.id, entry: row.name };
     };
-    return there.length + also.length
+    const its = there.filter((key) => !isAlong(key));
+    if (!its.length && there.length)
+      return goWithout(
+        { ...target, rows: wanted },
+        there,
+        nameOf,
+        ALONG_NO_READ,
+      );
+    return its.length + also.length
       ? {
           asks: {
             why: 'old-module',
             documents: [
-              ...there.map((key) => ({
+              ...its.map((key) => ({
                 name: nameOf.get(key)!,
                 ...entryOf(key),
               })),
@@ -321,14 +524,8 @@ export async function keepEdits(
       ...(withoutCopy && { again: true }),
     },
   });
-  if (!there.length) {
-    const { lost, unread } = await getLostDocs(file, world.key);
-    const mayBeLost = Object.values(lost).some((docs) =>
-      Object.keys(docs).some((key) => going.has(key)),
-    );
-    if (!mayBeLost && !Object.keys(unread).length)
-      return alsoOpen.length ? question([], {}) : null;
-  }
+  if (!there.length && !(await anyLost(target, going)))
+    return alsoOpen.length ? question([], {}) : null;
 
   const now = await lookRows(target, from, io, options);
   const missing = missingOf(now);
@@ -341,11 +538,14 @@ export async function keepEdits(
     ),
   );
 
-  const open = new Set(
+  const unknown = new Set(
     [...now.differences.values()]
       .filter((d) => d.under === 'unknown' && now.docs[d.doc].versions.file)
       .map((d) => d.doc),
   );
+  const open = new Set([...unknown].filter((key) => !isAlong(key)));
+  /** Nothing to ask about: the entry goes without them. */
+  const openAlong = [...unknown].filter(isAlong);
   /** Each with the entry it's of, or else the first that has it. */
   const ownerOf = new Map<string, string>();
   for (const isOwn of [true, false])
@@ -380,9 +580,11 @@ export async function keepEdits(
     : now.groups;
   const goes = new Set(groups.map((g) => g.row).filter(Boolean));
   const goingKeys = new Set(groups.flatMap((g) => g.keys));
-  /** Shared with an entry that's left. */
+  /** Shared with an entry that's left, or only goes along. */
   const byChoice = new Set(
-    isLeaving ? [...open].filter((key) => goingKeys.has(key)) : [],
+    [...(isLeaving ? open : []), ...openAlong].filter((key) =>
+      goingKeys.has(key),
+    ),
   );
   const kept: LookedRows = {
     ...now,
@@ -405,8 +607,9 @@ export async function keepEdits(
 
   const left: LeftEntry[] = now.problems.map((p) => ({ ...p }));
   const said = new Set<string>();
-  const entryName = (row: string): string =>
-    now.rows.get(row)?.name ?? "an entry that isn't in this file any more";
+  /** The entries that are said to be gone themselves. */
+  const removed = new Set<string>();
+  const entryName = entryNameIn(now);
   for (const { row, keys } of groups)
     for (const key of keys) {
       if (!byChoice.has(key) || said.has(key)) continue;
@@ -414,7 +617,9 @@ export async function keepEdits(
       left.push({
         ...(row && { row }),
         name: now.docs[key].name,
-        why: 'Another entry has it too, and you left that one as it is.',
+        why: isAlong(key)
+          ? ALONG_NO_COPY
+          : 'Another entry has it too, and you left that one as it is.',
       });
     }
   for (const id of goes) {
@@ -426,13 +631,7 @@ export async function keepEdits(
       left.push({
         row: theirs,
         name,
-        why: `${
-          now.lost[key].bySend
-            ? 'A send that stopped partway'
-            : `An update of ${entryName(theirs)}`
-        } took it out of Foundry without meaning to. Undo last update ${
-          now.lost[key].bySend ? "on the entry's Update card" : 'there'
-        } puts it back as it was, and Replace everything sends the file's version.`,
+        why: lostWhy(now, key, theirs),
       });
     }
     for (const { key, name, files } of c.unsure) {
@@ -441,21 +640,22 @@ export async function keepEdits(
       left.push({
         row: id,
         name,
-        why: `It isn't in Foundry. Someone removed it there, or an update took it out without meaning to: this app can't tell, as it can't read ${files.join(' and ')}.`,
+        why: unsureWhy(files),
       });
     }
     const [main] = row.docs;
     const one = now.docs[main]?.versions;
     if (one?.file && !one.foundry && !missing.has(main) && !whole.has(main))
-      if (one.sent)
+      if (one.sent) {
+        removed.add(id);
         left.push({
           row: id,
           name: row.name,
           why: 'It was removed in Foundry, and some of what went with it is still there. Replace everything sends it again.',
         });
+      }
   }
 
-  const leftRows = new Set(left.map((l) => l.row));
   const listsFor = [...goes].find((id) => listsSpells(now.rows.get(id)!));
   /** Those with one of `docs`; a journal that goes along with many by its own name. */
   const having = (
@@ -467,17 +667,19 @@ export async function keepEdits(
         return [
           { ...(listsFor && { row: listsFor }), name: now.docs[keys[0]].name },
         ];
-      return leftRows.has(row) ? [] : [{ row, name: entryName(row) }];
+      return removed.has(row) ? [] : [{ row, name: entryName(row) }];
     });
   const docsUnder = (side: Difference['under']): Set<string> =>
     new Set(
       [...kept.differences.values()]
-        .filter((d) => d.under === side && !picked.has(d.id))
+        .filter(
+          (d) => d.under === side && !picked.has(d.id) && !said.has(d.doc),
+        )
         .map((d) => d.doc),
     );
   const edited = docsUnder('foundry');
   for (const { doc } of now.added.values())
-    if (goingKeys.has(doc)) edited.add(doc);
+    if (goingKeys.has(doc) && !said.has(doc)) edited.add(doc);
 
   return {
     ...mergeInto(
@@ -495,6 +697,7 @@ export async function keepEdits(
     leaveOut: new Set([...going].filter((key) => !goingKeys.has(key))),
     compared: goingKeys,
     byChoice,
+    without: new Set(),
     both: having(docsUnder('both')),
     kept: having(edited),
     left,

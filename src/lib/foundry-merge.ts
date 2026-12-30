@@ -59,6 +59,8 @@ export interface MergeOptions {
   opens?: boolean;
   /** Documents to leave as they are, by `docKey`, like the lost ones. */
   leave?: ReadonlySet<string>;
+  /** Types something is written to besides, whose compendia are made when they aren't there. */
+  makes?: Iterable<string>;
   /** Keeps what a batch writes over until it's seen in Foundry again; an update has its undo for that. */
   holder?: Holder;
 }
@@ -85,6 +87,11 @@ const isWhole = (d: Difference): boolean => !d.part.length && !d.paths.length;
 
 export const MEANWHILE =
   'It was edited in Foundry while this ran, so it was left as it is.';
+/** With a yes for what was there when it was asked. */
+export const SINCE_ASKED =
+  'It was edited in Foundry after you were asked, so it was left as it is.';
+export const NOT_ASKED =
+  "It wasn't there, or couldn't be compared, when you were asked, so it was left as it is.";
 export const NOT_HELD =
   "What Foundry has couldn't be kept in the app first, so this wasn't written.";
 
@@ -101,7 +108,14 @@ function byDoc(differences: Iterable<Difference>): Map<string, Difference[]> {
 export function mergeInto(
   now: LookedRows,
   clientId: string,
-  { picked, note = async () => undefined, opens, leave, holder }: MergeOptions,
+  {
+    picked,
+    note = async () => undefined,
+    opens,
+    leave,
+    makes = [],
+    holder,
+  }: MergeOptions,
   io: ExportIo,
 ): Merging {
   const isPicked = (d: Difference): boolean => picked.has(d.id);
@@ -113,7 +127,7 @@ export function mergeInto(
   const listedOf = byDoc(now.differences.values());
 
   /** The types to make a compendium for: something new goes in it, or what's written links there. */
-  const making = new Set<string>();
+  const making = new Set<string>(makes);
   for (const key of touchedBy(now, picked)) {
     const { file: doc, foundry } = versionsOf(key);
     if (!doc) continue;
