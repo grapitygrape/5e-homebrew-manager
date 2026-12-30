@@ -37,10 +37,10 @@ describe('where an entry stands in a world', () => {
     expect(inWorld(row, 'v2', line, all)).toEqual({ is: 'changed', at: line.at });
   });
 
-  it('is changed when its documents say another book, if the log knows which they said', () => {
-    const [now, then] = [{ ...row, book: 'NEW' }, { ...line, book: 'TTR' }];
+  it('is changed when its documents name another book or rules, if the log knows which they named', () => {
+    const [now, then] = [{ ...row, source: 'TTR 2024' }, { ...line, source: 'TTR 2014' }];
     expect(inWorld(now, 'v1', then, all)).toEqual({ is: 'changed', at: line.at });
-    expect(inWorld(now, 'v1', { ...line, book: 'NEW' }, all).is).toBe('sent');
+    expect(inWorld(now, 'v1', { ...line, source: 'TTR 2024' }, all).is).toBe('sent');
     expect(inWorld(now, 'v1', line, all).is).toBe('sent');
     const log = withSent(emptySendLog(), { world: 'a', name: 'Ashveil', at: line.at, packs: {}, rows: { [row.id]: then } });
     expect(parseSendLog(sendLogText(log)).worlds.a.rows[row.id]).toStrictEqual(then);

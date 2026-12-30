@@ -81,9 +81,10 @@ export with a `choose` that says which of the built documents go:
   with it, is noted in `foundry-send.json` (`engine/foundry/send-log.ts`) with
   the hash of its text, the creator's own Foundry data, its translation and the
   values it keeps from Foundry (below). Another hash later reads as "Changed since sent"; one
-  whose documents the world no longer has, as "Removed in Foundry". The book its
-  documents name as their source is noted beside the hash (`book`): that's the
-  file's first source, so another first source has every entry that names it read
+  whose documents the world no longer has, as "Removed in Foundry". The book and
+  the rules its documents name as their source are noted beside the hash
+  (`source`). They come from the file's first source and its edition, so when
+  one of those changes, every entry whose documents then name another reads
   "Changed since sent" too. Not one that was sent before this was noted. It says
   what was sent, not what someone edited in Foundry since.
 - The log, the copies in `foundry-sent/`, `state.json` and `overlay.json` are

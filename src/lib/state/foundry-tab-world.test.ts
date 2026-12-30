@@ -738,10 +738,15 @@ describe('an entry resting under the cursor', () => {
   });
 });
 
-describe('a book whose first source is another now', () => {
-  const sources = (...all: string[]) =>
+describe('a book whose first source or edition is another now', () => {
+  const isAbout = (edition: string | undefined, ...all: string[]) =>
     void (w.file.brew._meta = {
-      sources: all.map((json) => ({ json, abbreviation: json, full: json })),
+      ...(edition && { edition }),
+      sources: [...new Set(all)].map((json) => ({
+        json,
+        abbreviation: json,
+        full: json,
+      })),
     });
   /** How each entry stands, once the file is read again. */
   async function stand() {
@@ -751,8 +756,10 @@ describe('a book whose first source is another now', () => {
     );
   }
   beforeEach(async () => {
-    sources('TTR', 'NEW');
+    isAbout(undefined, 'TTR', 'NEW');
     writeClass('Wax drips.');
+    // The older rules, whatever the book is for.
+    w.file.brew.item = [candle('It burns.', { edition: 'classic' })];
     w.file.brew.table = [
       {
         name: 'Drips',
@@ -771,25 +778,45 @@ describe('a book whose first source is another now', () => {
     await settle();
   });
 
-  it('has the entries whose documents name it changed since sent, until they went again', async () => {
-    const all = { [SPARK.name]: 'sent', Chandler: 'sent', Drips: 'sent' };
-    expect(await stand()).toEqual(all);
-    sources('NEW', 'TTR');
-    expect(await stand()).toEqual({
-      ...all,
-      [SPARK.name]: 'changed',
-      Chandler: 'changed',
-    });
-    expect(updateLine(await opened())).toBe('1 change to send');
-    await update();
-    expect((system().source as Obj).book).toBe('NEW');
-    expect(await stand()).toEqual({ ...all, Chandler: 'changed' });
-  });
+  it.each([
+    {
+      what: 'first source',
+      edition: undefined,
+      first: 'NEW',
+      candleIs: 'changed',
+      has: { book: 'NEW', rules: '2014' },
+    },
+    {
+      what: 'edition',
+      edition: 'one',
+      first: 'TTR',
+      candleIs: 'sent',
+      has: { book: 'TTR', rules: '2024' },
+    },
+  ])(
+    'has the entries whose documents name another $what changed since sent, until they went again',
+    async ({ edition, first, candleIs, has }) => {
+      const all = {
+        [SPARK.name]: 'sent',
+        Chandler: 'sent',
+        [CANDLE.name]: 'sent',
+        Drips: 'sent',
+      };
+      expect(await stand()).toEqual(all);
+      isAbout(edition, first, 'TTR', 'NEW');
+      const changed = { ...all, Chandler: 'changed', [CANDLE.name]: candleIs };
+      expect(await stand()).toEqual({ ...changed, [SPARK.name]: 'changed' });
+      expect(updateLine(await opened())).toBe('1 change to send');
+      await update();
+      expect(system().source).toMatchObject(has);
+      expect(await stand()).toEqual(changed);
+    },
+  );
 
   it('changes nothing for one that was sent before the log knew it', async () => {
     for (const l of Object.values(Object.values(disk.log.worlds)[0].rows))
-      delete l.book;
-    sources('NEW', 'TTR');
+      delete l.source;
+    isAbout('one', 'NEW', 'TTR');
     expect(new Set(Object.values(await stand()))).toEqual(new Set(['sent']));
   });
 });

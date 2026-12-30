@@ -21,8 +21,8 @@ export interface SentLine {
   written?: string;
   /** `versionHash` of what went. */
   hash: string;
-  /** `SendRow.book` of what went. Beside the hash, so lines from before this was noted still stand. */
-  book?: string;
+  /** `SendRow.source` of what went. Beside the hash, so lines from before this was noted still stand. */
+  source?: string;
   /** The uuids of its documents, and of those that went along with them. */
   docs: string[];
   /** The ids of entries it links to that weren't in the world: those links are dead until it goes again. */
@@ -94,7 +94,7 @@ const stringsBy = (v: unknown): Record<string, string> =>
 function readWorld(v: Obj): WorldLog {
   const rows: Record<string, SentLine> = {};
   for (const [id, r] of Object.entries(isObj(v.rows) ? v.rows : {}))
-    if (isObj(r) && typeof r.at === 'string' && typeof r.hash === 'string') rows[id] = { at: r.at, ...(typeof r.written === 'string' && { written: r.written }), hash: r.hash, ...(typeof r.book === 'string' && { book: r.book }), docs: strings(r.docs), ...(strings(r.unlinked).length && { unlinked: strings(r.unlinked) }), ...(typeof r.prepared === 'boolean' && { prepared: r.prepared }) };
+    if (isObj(r) && typeof r.at === 'string' && typeof r.hash === 'string') rows[id] = { at: r.at, ...(typeof r.written === 'string' && { written: r.written }), hash: r.hash, ...(typeof r.source === 'string' && { source: r.source }), docs: strings(r.docs), ...(strings(r.unlinked).length && { unlinked: strings(r.unlinked) }), ...(typeof r.prepared === 'boolean' && { prepared: r.prepared }) };
   return { name: String(v.name ?? ''), at: String(v.at ?? ''), packs: stringsBy(v.packs), rows };
 }
 
@@ -143,7 +143,7 @@ export interface InWorld {
   is:
     | 'not-sent'
     | 'sent'
-    /** Its text, its translation or the book it names is another now. */
+    /** Its text, its translation, or the book or rules its documents name are another now. */
     | 'changed'
     /** As it was sent, but something it links to has come after it. */
     | 'links'
@@ -156,7 +156,7 @@ export interface InWorld {
 
 /** Whether another version went with that send than a send now would take. */
 export const isOtherVersion = (row: SendRow, version: string, line: SentLine): boolean =>
-  line.hash !== version || (line.book !== undefined && row.book !== undefined && line.book !== row.book);
+  line.hash !== version || (line.source !== undefined && row.source !== undefined && line.source !== row.source);
 
 /** Where an entry stands in a world. `version`: its `versionHash` now. `present`: null while the world isn't open. */
 export function inWorld(row: SendRow, version: string, line: SentLine | undefined, present: Present | null): InWorld {
