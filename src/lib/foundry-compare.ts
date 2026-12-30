@@ -140,8 +140,14 @@ export interface EntryComparison {
   aside: SavedEdit[];
   /** Foundry has a document of it that no copy was kept of, so nothing says who changed what. */
   noCopy: boolean;
-  /** Documents an update or a send took out without meaning to, by `docKey`. Undo puts them back, and so does replacing the entry, as the file has them. `row`: the other entry whose Undo it is. */
-  lost: { key: string; name: string; row?: string }[];
+  /** Documents an update or a send (`bySend`) took out without meaning to, by `docKey`. Undo puts them back, unless their compendium was deleted since (`noPack`), and so does replacing the entry, as the file has them. `row`: the other entry whose Undo it is. */
+  lost: {
+    key: string;
+    name: string;
+    row?: string;
+    bySend?: true;
+    noPack?: true;
+  }[];
   /** Missing in Foundry, and an update of another entry may have lost them: its undo file can't be read now. Their removal has no pick. `files`: the paths of those that may have it. */
   unsure: { key: string; name: string; files: string[] }[];
   /** Of Foundry's documents, to tell whether they changed since. */
@@ -951,6 +957,8 @@ export async function lookRows(
               key,
               name: String(one.doc.name ?? ''),
               ...(one.row && one.row !== g.row && { row: one.row }),
+              ...(one.bySend && { bySend: true as const }),
+              ...(!present.packs.has(one.pack) && { noPack: true as const }),
             }
           : [];
       }),

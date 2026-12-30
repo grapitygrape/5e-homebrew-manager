@@ -18,6 +18,7 @@ import {
 } from '#lib/engine/foundry/send-log.ts';
 import type { SendRow } from '#lib/engine/foundry/send-rows.ts';
 import type { BridgeClientInfo } from '#lib/engine/foundry/types.ts';
+import type { EntryComparison } from '#lib/foundry-compare.ts';
 import type { ExportOutcome, ExportProgress } from '#lib/foundry-export.ts';
 import type { Prepared, SendPage } from '#lib/state/send-page.svelte.ts';
 import { worldKey } from '#lib/state/world-pick.svelte.ts';
@@ -30,6 +31,16 @@ export const OLD_MODULE = "Update this world's module in Settings";
 export const TODO: ReadonlySet<Prepared> = new Set(['look', 'changed', 'new']);
 /** How long the cursor rests in an entry before the world is asked about it. */
 export const REST_MS = 500;
+
+/** A document that's missing in Foundry, though nobody removed it. */
+export type LostOne = EntryComparison['lost'][number];
+
+/** What took these out of Foundry without meaning to. */
+export function lostBy(lost: readonly LostOne[]): string {
+  const sends = lost.filter((l) => l.bySend).length;
+  if (!sends) return 'An update';
+  return sends < lost.length ? 'An update and a send' : 'A send';
+}
 
 /** An entry in a world. */
 export const targetOf = (row: SendRow, world: BridgeClientInfo): string =>
@@ -73,6 +84,8 @@ export interface Written extends Went {
   unread?: string[];
   /** The time of the update an undo was of. */
   undid?: string;
+  /** That undo was of what a send took out. */
+  bySend?: boolean;
 }
 
 export class Writes {

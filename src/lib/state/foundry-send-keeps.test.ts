@@ -418,6 +418,54 @@ describe('a plain Send from the editor', () => {
     expect(texts('Bloom')[0]).toContain('It grows.');
   });
 
+  describe('one that a send took out without meaning to', () => {
+    const comparing = async (prop: string, name: string) => {
+      const app = await appOf();
+      app.go(prop, name);
+      await app.tab.updating.compareOnce();
+      await app.tab.updating.readUndo();
+      return app.tab;
+    };
+
+    it('goes back with Undo, also when nothing here says it was ever sent', async () => {
+      await send(['Bloom']);
+      forget();
+      edit('Bloom');
+      await closing(() => send(['Bloom'], { existing: 'replace' }));
+      const tab = await comparing('spell', 'Bloom');
+      expect([tab.stand, tab.isLost]).toEqual(['there', true]);
+      expect(tab.comparison!.lost).toMatchObject([
+        { name: 'Bloom', bySend: true },
+      ]);
+      // Send would leave it as it is.
+      const lineOf = (id: string) => tab.cards.find((c) => c.id === id)!;
+      expect([lineOf('send').line, lineOf('update').off]).toEqual([
+        'Lost by a send',
+        false,
+      ]);
+      expect(tab.updating.undoesSend).toBe(true);
+      await tab.undo();
+      expect(texts('Bloom')).toEqual([EDIT]);
+    });
+
+    it("isn't Undo's to put back once its compendium was deleted, and a send says so", async () => {
+      await send(['Bloom', 'Spark']);
+      reachTo('Bloom', 60);
+      await closing(() => send(['Bloom']));
+      const isStuck = async () =>
+        (await comparing('spell', 'Bloom')).comparison!.lost.map(
+          (l) => !!l.noPack,
+        );
+      expect(await isStuck()).toEqual([false]);
+      w.drop('world.spell');
+      expect(await isStuck()).toEqual([true]);
+      const { left } = await send(['Bloom']);
+      expect(left?.[0].why).toMatch(
+        /A send that stopped .* Undo can't put it back any more, .* Replace everything sends/,
+      );
+    });
+  });
+
   /** The card is at Replace, and couldn't compare: the entry's undo file can't be read. */
   const unableToCompare = async ({ tab }: App, name: string) => {
     disk.locked.add(`${WORLD.key} ${idOf(name)}`);

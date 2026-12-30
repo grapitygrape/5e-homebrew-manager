@@ -56,6 +56,8 @@
  * WRITING
  *   Update and Undo go through the tab's `act`, so on the saved file, and hold
  *   the book as a send does (`page.writing`). What they came to is in `Writes`.
+ *   Undo first puts back what a send took out since the last update
+ *   (`undoesSend`), and the next press undoes the update.
  *   When the list had changed underneath, nothing was written, and the new one
  *   takes its place (`moved`).
  */
@@ -95,6 +97,7 @@ import {
   TODO,
   versionIn,
   writesOf,
+  type LostOne,
   type WorldQueue,
   type Written,
 } from '#lib/state/foundry-work.svelte.ts';
@@ -270,9 +273,12 @@ export class EntryUpdate {
   readonly #queue: WorldQueue;
   /** By `Question.target`. */
   #kept = $state.raw<Record<string, Kept>>({});
-  /** What Undo has, by `targetOf`: the time of the last update, '' for none, the ids of the edits saved in the app with it, and why that can't be read. */
+  /** What Undo has, by `targetOf`: the time of the last update, '' for none, the ids of the edits saved in the app with it, and why that can't be read. `bySend`: it's of what a send took out. */
   #undos = $state.raw<
-    Record<string, { at: string; saved: string[]; problem: string }>
+    Record<
+      string,
+      { at: string; saved: string[]; bySend?: boolean; problem: string }
+    >
   >({});
   /** The tab's `asking` when Undo found something changed since, so it asks first. */
   #asked = $state('');
@@ -670,7 +676,7 @@ export class EntryUpdate {
     return !!this.comparison && !!this.#current && !this.checking;
   }
 
-  /** Foundry has nothing of it any more, and no update lost it: a send puts it back. */
+  /** Foundry has nothing of it any more, and it wasn't lost: a send puts it back. */
   get isGone(): boolean {
     if (!this.isCurrent) return false;
     const { docs, lost, unsure } = this.comparison!;
@@ -887,6 +893,13 @@ export class EntryUpdate {
     if (!this.#leftToCard || this.checking)
       return { ...card, line: 'Checking…' };
     // Nothing is compared until the card is opened, but the log knows this much.
+    if (page.inWorld(row).lost)
+      return {
+        ...card,
+        line: 'Missing in Foundry. Open to get it back',
+        tone: 'warning',
+        next: true,
+      };
     if (this.#tab.stand === 'there') {
       if (this.isBehind)
         return {
@@ -1122,6 +1135,27 @@ export class EntryUpdate {
     return this.#undos[this.#target]?.at ?? '';
   }
 
+  /** `undoable` says so: it was read. */
+  get isUndoRead(): boolean {
+    return !!this.#undos[this.#target];
+  }
+
+  /** What Undo puts back first is what a send took out since the last update. */
+  get undoesSend(): boolean {
+    return !!this.#undos[this.#target]?.bySend;
+  }
+
+  /** Whether an Undo can still put back one that's lost: of an entry in this file, with no compendium it writes to deleted since. */
+  canPutBack({ row, bySend, noPack }: LostOne): boolean {
+    if (row)
+      return !noPack && !!this.#tab.page?.rows.some((r) => r.id === row);
+    // What a send took out goes back by itself.
+    const alone = !!bySend && this.undoesSend;
+    return !this.comparison?.lost.some(
+      (l) => !l.row && l.noPack && (!alone || l.bySend),
+    );
+  }
+
   /** How many of the edits saved in the app with that update are still there. */
   get #savedWithIt(): number {
     const { saved = [] } = this.#undos[this.#target] ?? {};
@@ -1147,14 +1181,22 @@ export class EntryUpdate {
   async undo({
     evenIfChanged = false,
   }: { evenIfChanged?: boolean } = {}): Promise<void> {
-    const { undoable } = this;
+    const { undoable, undoesSend: bySend } = this;
     const { asking } = this.#tab;
     if (!undoable) return;
-    await this.#write('undo', 'Undoing the last update', async (row, world) => {
+    const step = bySend
+      ? 'Putting back what a send took out'
+      : 'Undoing the last update';
+    await this.#write('undo', step, async (row, world) => {
       const saved = this.#savedWithIt;
-      const got = await undoUpdate(this.#entry(row, world), { evenIfChanged });
+      let got: Awaited<ReturnType<typeof undoUpdate>>;
+      try {
+        got = await undoUpdate(this.#entry(row, world), { evenIfChanged });
+      } catch (e) {
+        return { error: errorText(e), bySend };
+      }
       if (got === 'changed') return () => void (this.#asked = asking);
-      return { undid: undoable, saved, ...(got !== 'done' && got) };
+      return { undid: undoable, bySend, saved, ...(got !== 'done' && got) };
     });
   }
 }

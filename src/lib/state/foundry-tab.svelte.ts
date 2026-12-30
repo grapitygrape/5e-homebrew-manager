@@ -31,7 +31,8 @@
  *   entry is `stand`. Only one it has nothing of is sent without a yes; one
  *   that's there, or may be, is replaced only after a question (`replacing`),
  *   which lists the edits that would be lost. When none of it is left, an
- *   update may have lost it, so the open card compares before it offers Send.
+ *   update or a send may have lost it, so the open card compares before it
+ *   offers Send.
  *   What a send came to is in `Writes` (foundry-work.svelte.ts).
  *
  * VIEW
@@ -103,6 +104,7 @@ import { EntryUpdate } from '#lib/state/entry-update.svelte.ts';
 import { foundry } from '#lib/state/foundry.svelte.ts';
 import {
   BUSY,
+  lostBy,
   OLD_MODULE,
   REST_MS,
   targetOf,
@@ -110,6 +112,7 @@ import {
   versionIn,
   WorldQueue,
   writesOf,
+  type LostOne,
   type Went,
   type Writes,
   type Written,
@@ -196,7 +199,7 @@ export type Presence = 'known' | 'reading' | 'unread';
 
 /**
  * What the chosen world has of an entry: `new`: it never had it; `there`: it, or
- * some of it; `gone`: nothing any more, and no update lost it; `module`: only a
+ * some of it; `gone`: nothing any more, and it wasn't lost; `module`: only a
  * module there has it. `reading`: not known yet; `unknown`: it couldn't be told.
  */
 export type Stand = 'reading' | 'unknown' | 'new' | 'gone' | 'module' | 'there';
@@ -578,9 +581,10 @@ export class FoundryTab {
       return { ...card, ...this.#sentLine(page, row, there) };
     return {
       ...card,
-      line: inWorldText({ is: 'removed' }),
+      line: inWorldText({ is: 'removed', lost: there.lost }),
       tone: 'warning',
-      next: canSend && stand !== 'unknown',
+      // One that was lost is Update's, which has what Undo puts back.
+      next: canSend && stand !== 'unknown' && !there.lost,
     };
   }
 
@@ -598,13 +602,21 @@ export class FoundryTab {
         line: `${sent} to a module${updating.isBehind ? ', changed since' : ''}`,
         tone: 'plain',
       };
-    if (updating.isCurrent && updating.comparison!.lost.length)
+    if (updating.isCurrent && updating.comparison!.lost.length) {
+      const by = lostBy(updating.comparison!.lost).toLowerCase();
+      const line = `${this.isLost ? '' : 'some of it '}lost by ${by}`;
       return {
-        line: `${sent}, ${this.isLost ? '' : 'some of it '}lost by an update`,
+        // The log has nothing of a first send that stopped partway.
+        line: there.at
+          ? `${sent}, ${line}`
+          : `${line[0].toUpperCase()}${line.slice(1)}`,
         tone: 'warning',
       };
+    }
     if (this.mayBeLost)
       return { line: `${sent}, not there any more`, tone: 'warning' };
+    if (there.lost && !updating.isCurrent)
+      return { line: `${sent}, some of it missing there`, tone: 'warning' };
     if (there.is === 'removed')
       return { line: `${sent}, some of it removed there`, tone: 'plain' };
     if (updating.tooOld) return { line: inWorldText(there), tone: 'plain' };
@@ -736,8 +748,7 @@ export class FoundryTab {
     if (is === 'not-sent') return 'new';
     const line = page.lineOf(row);
     const { present } = page;
-    const noneLeft =
-      is === 'removed' && !!line && !!present && isGone(line, present);
+    const noneLeft = is === 'removed' && this.#isNoneLeft;
     if (updating.inModule) {
       const ids = new Set(line!.docs.map((d) => d.slice(d.lastIndexOf('.'))));
       const own = [...present!.uuids].some(
@@ -751,28 +762,38 @@ export class FoundryTab {
     }
     if (updating.isGone) return 'gone';
     if (!noneLeft) return 'there';
-    // It came back since, or an update lost it: its Undo has the only copy.
+    // It came back since, or it was lost: an Undo has the only copy.
     if (updating.isCurrent) return 'there';
     // No update from here ever went to such a world.
     if (updating.tooOld) return 'gone';
     return updating.problem ? 'unknown' : 'reading';
   }
 
-  /** The world has nothing of what was sent, and it was compared since. */
-  get #isNoneThere(): boolean {
-    const { page, row, updating } = this;
-    const line = row && page?.lineOf(row);
-    return (
-      updating.isCurrent &&
-      !!line &&
-      !!page!.present &&
-      isGone(line, page!.present)
-    );
+  /** The world's list has nothing of what was sent. With no line, that's one a first send lost. */
+  get #isNoneLeft(): boolean {
+    const { page, row } = this;
+    if (!row || !page?.present) return false;
+    const line = page.lineOf(row);
+    return line ? isGone(line, page.present) : !!page.inWorld(row).lost;
   }
 
-  /** An update lost all of it: an Undo has the only copy. */
+  /** The world has nothing of what was sent, and it was compared since. */
+  get #isNoneThere(): boolean {
+    return this.updating.isCurrent && this.#isNoneLeft;
+  }
+
+  /** An update or a send lost all of it: an Undo has the only copy. */
   get isLost(): boolean {
     return this.#isNoneThere && this.updating.comparison!.lost.length > 0;
+  }
+
+  /** Some of it, or all, went missing there and nobody removed it: by the comparison, or by the world's list until there is one. */
+  get hasMissing(): boolean {
+    const { page, row, updating } = this;
+    if (!page || !row) return false;
+    return updating.isCurrent
+      ? updating.comparison!.lost.length > 0
+      : !!page.inWorld(row).lost;
   }
 
   /** Nothing of it is there, and an undo file that may say why can't be read. */
@@ -784,24 +805,44 @@ export class FoundryTab {
     );
   }
 
-  /** What can bring back one that `isLost`: the Undo of each entry whose update took some of it. */
+  /** Of one that `isLost`, what an Undo can still put back. */
+  get #undoableLost(): LostOne[] {
+    if (!this.isLost) return [];
+    const { updating } = this;
+    return updating.comparison!.lost.filter((l) => updating.canPutBack(l));
+  }
+
+  /** An Undo can still put back some of one that `isLost`. */
+  get canPutBack(): boolean {
+    return this.#undoableLost.length > 0;
+  }
+
+  /** What can bring back one that `isLost`: the Undo of each entry whose update took some of it, or else replacing it. */
   get howBack(): string {
     if (!this.isLost) return '';
     const { lost } = this.updating.comparison!;
+    const back = this.#undoableLost;
+    if (!back.length)
+      return `${
+        lost.some((l) => l.noPack)
+          ? 'Its compendium was deleted in Foundry since'
+          : "The entry whose update that was isn't in this file any more"
+      }, so Undo can't put it back. Replacing it sends this file's version.`;
     const others = this.page!.rows.filter((r) =>
-      lost.some((l) => l.row === r.id),
+      back.some((l) => l.row === r.id),
     );
     const undo = `Undo last update for ${listNames(others, others.length)}`;
-    if (lost.some((l) => !l.row))
-      return others.length
-        ? `Update can put back part of it, and ${undo} the rest.`
-        : 'Update can put it back as it was.';
-    return others.length
-      ? `${undo}, on ${plural(others.length, 'its Update card', 'their Update cards')}, can put it back as it was.`
-      : "The entry whose update that was isn't in this file any more. Only sending it again puts it back.";
+    const ofOthers = `${undo}, on ${plural(others.length, 'its Update card', 'their Update cards')}, can put it back as it was.`;
+    const ofOwn = others.length
+      ? `Update can put back part of it, and ${undo} the rest.`
+      : 'Update can put it back as it was.';
+    const how = back.some((l) => !l.row) ? ofOwn : ofOthers;
+    return back.length < lost.length
+      ? `${how} Not all of it: replacing it sends this file's version of the rest.`
+      : how;
   }
 
-  /** The open Send card needs to know what the world has: for a question, or to tell whether an update lost the entry. */
+  /** The open Send card needs to know what the world has: for a question, or to tell whether an update or a send lost the entry. */
   get sendCompares(): boolean {
     if (this.open !== 'send') return false;
     const { stand } = this;

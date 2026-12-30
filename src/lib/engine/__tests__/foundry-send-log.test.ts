@@ -46,6 +46,12 @@ describe('where an entry stands in a world', () => {
     expect(parseSendLog(sendLogText(log)).worlds.a.rows[row.id]).toStrictEqual(then);
   });
 
+  it("was never sent by the log, though something that stopped partway took it out: that isn't new", () => {
+    const lost = new Set([`class|${PART}`]);
+    expect(inWorld(row, 'v1', undefined, present(), lost)).toEqual({ is: 'removed', lost: true });
+    expect(inWorld(row, 'v1', undefined, null, lost).is).toBe('not-sent');
+  });
+
   it('is gone when any of it is, whatever changed', () => {
     expect(inWorld(row, 'v1', line, present(uuid(ID))).is).toBe('removed');
     expect(inWorld(row, 'v2', line, present()).is).toBe('removed');

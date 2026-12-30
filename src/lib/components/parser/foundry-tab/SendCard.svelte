@@ -16,6 +16,7 @@
   import type { FoundryInstall } from '#lib/data/config.ts';
   import { MANUAL_STEPS } from '#lib/foundry-export.ts';
   import { tooOldToSend } from '#lib/foundry-send.ts';
+  import { lostBy } from '#lib/state/foundry-work.svelte.ts';
   import type {
     FoundryCard,
     FoundryTab,
@@ -105,6 +106,10 @@
   );
 
   const updating = $derived(tab.updating);
+  /** This send, or one before, took some of it out without meaning to. */
+  const isMissing = $derived(
+    !!world && !updating.tooOld && tab.hasMissing && !outcome?.left?.length,
+  );
   /** It's there, and what differs can be told. */
   const canCompare = $derived(
     there && !unread && !updating.tooOld && !updating.inModule,
@@ -132,6 +137,15 @@
   const untold = $derived(
     differences?.filter((d) => own.has(d.doc) && d.under === 'unknown')
       .length ?? 0,
+  );
+
+  /** Of its own, what an Undo could put back until then. */
+  const lost = $derived(
+    updating.isCurrent
+      ? updating.comparison!.lost.filter(
+          (l) => own.has(l.key) && updating.canPutBack(l),
+        )
+      : [],
   );
 
   /** Why the last send wrote nothing. */
@@ -179,6 +193,11 @@
   </Button>
 {/snippet}
 
+{#snippet missing()}
+  Some of it is missing in {world?.world}, though nobody removed it there. Update
+  says how to get it back.
+{/snippet}
+
 {#if page && row}
   <div
     class="send-card"
@@ -220,7 +239,14 @@
         </p>
       {/if}
       <SendProblems {outcome} one="document" many="documents" />
+      <!-- What was left says that itself. -->
+      {#if isMissing}
+        <StatusText as="p" variant="warning">{@render missing()}</StatusText>
+      {/if}
       <div class="send-card-actions">
+        {#if isMissing && !toSettle.some((r) => r.id === row.id)}
+          {@render goToUpdate()}
+        {/if}
         {#each toSettle as r (r.id)}
           {#if r.id === row.id}
             {@render goToUpdate()}
@@ -265,7 +291,7 @@
         {unread
           ? "Can't tell whether it's already in"
           : tab.isLost
-            ? 'An update took it, without meaning to, out of'
+            ? `${lostBy(updating.comparison!.lost)} took it, without meaning to, out of`
             : tab.mayBeLost
               ? 'None of it is left in'
               : there
@@ -316,18 +342,29 @@
           {/if}
         {:else if !tab.replacing}
           <p>
-            {tab.howBack ||
-              (tab.mayBeLost
-                ? "Someone removed it there, or an update of another entry took it out without meaning to. Update says what the app couldn't read."
-                : "Update changes only what's different and keeps edits made there.")}
+            {#if tab.isLost}
+              {tab.howBack}
+            {:else if tab.mayBeLost}
+              Someone removed it there, or an update or a send took it out
+              without meaning to. Update says what the app couldn't read.
+            {:else if tab.hasMissing}
+              {@render missing()}
+            {:else}
+              Update changes only what's different and keeps edits made there.
+            {/if}
           </p>
-          <div>{@render goToUpdate()}</div>
+          {#if !tab.isLost || tab.canPutBack}
+            <div>{@render goToUpdate()}</div>
+          {/if}
         {:else}
           <div class="foundry-tab-notice" role="status">
             {#if differences}
-              {#if edits.length || added.length}
+              {#if edits.length || added.length || lost.length}
                 <p>Replacing it loses what was changed in Foundry:</p>
                 <ul>
+                  {#each lost as l (l.key)}
+                    <li>{l.name}: what Foundry had before it went missing</li>
+                  {/each}
                   {#each edits as d (d.id)}
                     <li>
                       {d.heading}: {d.what}{d.prose || d.foundry === null
@@ -348,7 +385,7 @@
                   them.
                 </p>
               {/if}
-              {#if !edits.length && !added.length && !untold}
+              {#if !edits.length && !added.length && !lost.length && !untold}
                 <p>No changes made in Foundry were found.</p>
               {/if}
             {:else if updating.problem}

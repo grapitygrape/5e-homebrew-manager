@@ -443,7 +443,17 @@ describe("Update's line", () => {
     expect(other).toContain('Undo last update for Guild of Embers');
     expect(other).not.toContain('Update can put it back');
     const gone = await said({ lost: [{ ...lost, row: 'gone' }] });
-    expect(gone).toContain('Only sending it again');
+    expect(gone).toMatch(/Undo can't .* Replacing it sends this file's version/);
+    expect(hasAction(gone, 'go-to-update')).toBe(false);
+    expect(hasAction(gone, 'replace')).toBe(true);
+    const sent = await said({ lost: [{ ...lost, bySend: true }] });
+    expect(sent).toContain('A send took it, without meaning to, out of');
+    expect(sent).not.toContain('An update took');
+    const noPack = await said({ lost: [{ ...lost, noPack: true }] });
+    expect(noPack).toMatch(
+      /compendium was deleted .* Replacing it sends this file's version/,
+    );
+    expect(hasAction(noPack, 'go-to-update')).toBe(false);
     const unsure = await said({ unsure: [{ ...lost, files: ['a.json'] }] });
     expect(unsure).toContain('None of it is left in');
     expect(unsure).not.toMatch(/already in|keeps edits/);
@@ -1065,12 +1075,101 @@ describe('What nothing can say for sure', () => {
     expect(body).toMatch(/An update of Guild of Embers took Long Wick out/);
     // This card stays with its entry until Back.
     expect(body).toMatch(/Go Back, put the cursor in Guild of Embers/);
-    expect(body).toMatch(/Drip out .* Sending this entry again/);
+    expect(body).toMatch(/Drip out .* Undo can't put it back any more/);
+    // It only goes along with this one, so replacing this leaves it.
+    expect(body).toMatch(/Replace everything, under More options/);
     expect(body).not.toContain('latest version');
     expect(actionTags(body, 'undo-update')).toHaveLength(1);
     expect(cardLine(tab)).toMatchObject({
       line: '3 documents lost',
       tone: 'warning',
+    });
+  });
+
+  describe('what a send took out', () => {
+    const HOT = { key: 'class|hot', name: 'Hot Wax', bySend: true } as const;
+    const WICK = { key: 'class|wick', name: 'Long Wick' };
+    const lostCard = async (
+      lost: EntryComparison['lost'],
+      step: object | null = { bySend: true },
+    ) => {
+      lib.undoOf.mockResolvedValue(
+        step && { at: '2026-12-27T10:00:00Z', saved: [], ...step },
+      );
+      lib.compareEntry.mockResolvedValue(compared([], { lost }));
+      const tab = await tabOf('update');
+      await tab.updating.readUndo();
+      return tab;
+    };
+
+    it("isn't blamed on an update, and Undo puts back only that", async () => {
+      const tab = await lostCard([HOT]);
+      const body = card(tab);
+      expect(body).toMatch(/A send took Hot Wax out .* Undo puts it back\./);
+      expect(body).not.toMatch(/An update|last update/);
+      await tab.undo();
+      expect(card(tab)).toContain('What a send took out of Foundry is back.');
+      expect(card(tab)).not.toContain('The last update was undone');
+      lib.undoUpdate.mockRejectedValue(new Error('No answer from it.'));
+      await tab.updating.readUndo();
+      await tab.undo();
+      expect(card(tab)).toContain(
+        "Couldn't put back what a send took out: No answer from it.",
+      );
+    });
+
+    it('comes back first, and what an update lost with the next Undo', async () => {
+      const body = card(await lostCard([WICK, HOT]));
+      expect(body).toMatch(
+        /A send took Hot Wax out .* Undo puts it back\..*An update of Guild of Fury took Long Wick out .* After that, another Undo puts it back/,
+      );
+      expect(actionTags(body, 'undo-update')).toHaveLength(1);
+      // Carried by an update since: they come back together.
+      expect(card(await lostCard([WICK, HOT], {}))).toMatch(
+        /A send took Hot Wax out .* Undo puts it back, and takes back the rest of the last update too/,
+      );
+    });
+
+    it("says what can bring it back once Undo can't, and has no Undo", async () => {
+      extra = { ownDocsOf: () => new Set(['class|fury', 'class|hot']) };
+      const tab = await lostCard([{ ...HOT, noPack: true }]);
+      const body = card(tab);
+      expect(body).toMatch(
+        /Undo can't put it back any more, as a compendium was deleted .* Replace with a new copy, on the Send card/,
+      );
+      expect(hasAction(body, 'go-to-send')).toBe(true);
+      expect(hasAction(body, 'undo-update')).toBe(false);
+    });
+
+    it('is told on the Send card too, also when only some of it is missing', async () => {
+      const tab = await lostCard([HOT]);
+      tab.open = 'send';
+      expect(sendCard(tab)).toMatch(
+        /nobody removed it there\. Update says how to get it back/,
+      );
+      extra = { ownDocsOf: () => new Set(['class|hot']) };
+      const own = await lostCard([HOT, WICK]);
+      own.open = 'send';
+      own.replacing = true;
+      await settle();
+      // Only that of its own goes with a new copy.
+      expect(sendCard(own)).toContain('Hot Wax: ');
+      expect(sendCard(own)).not.toContain('Long Wick: ');
+    });
+
+    it('right after the send that lost it, before anything was compared', async () => {
+      there = { is: 'removed', at: '2026-12-20T10:00:00Z', lost: true };
+      sendOnly.mockResolvedValue({
+        ...wrote({ failed: [{ name: 'Hot Wax', error: 'No icon.' }] }).outcome,
+      });
+      lib.compareEntry.mockReturnValue(new Promise(() => {}));
+      const tab = await tabOf('send');
+      await tab.send([], { replace: true });
+      const body = sendCard(tab);
+      expect(body).toMatch(
+        /1 document sent to greyhollow.* nobody removed it there\. Update says how to get it back/,
+      );
+      expect(actionTags(body, 'go-to-update')).toHaveLength(1);
     });
   });
 
