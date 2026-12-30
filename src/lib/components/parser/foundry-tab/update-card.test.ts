@@ -987,6 +987,20 @@ describe('Saving an edit in the app too', () => {
     expect(card(tab)).toMatch(/The world went away\..*1 edit was taken out/);
   });
 
+  it('one that was only cut down is told as that', async () => {
+    const CUT = `1 saved edit covers less now, as Foundry has part of this file's own value again. Prepare lists what is left of it.`;
+    const range = { id: 'range', changes: [1, 2] };
+    extra = { edits: [range] };
+    const tab = await open(compared([inFoundry('a')]));
+    const page = tab.page!;
+    page.changeEdits = async () =>
+      void Object.assign(page, { edits: [{ ...range, changes: [1] }] });
+    tick(tab, 'a');
+    await tab.update();
+    expect(card(tab)).toContain(CUT);
+    expect(card(tab)).not.toMatch(/taken out|is saved in|Nothing was sent/);
+  });
+
   it('one is set aside as this world has it, whose ids can tell more than the file', async () => {
     const [range, uses] = ['range', 'uses'].map((id) => ({ id }));
     extra = {

@@ -29,6 +29,12 @@ const label = (more: Partial<FoundCopy>) =>
   labelCopies([copy('Item.x', more)], sent)[0].label;
 
 describe('labelCopies', () => {
+  it('has the day it last went, not the one its version was noted', () => {
+    const noted = { ...sent, at: `${YEAR}-12-28T12:00:00Z`, written: sent.at };
+    const [mine] = labelCopies([copy(SENT_ID, { ours: true })], noted);
+    expect(mine.label).toBe('Sent from here, Dec 20');
+  });
+
   // Each one also fits every line under its own.
   const book = { book: 'TTR' };
   const module = { ...book, where: inModule };

@@ -25,7 +25,15 @@
  *   an update may have stopped once its edits were saved, or a saved edit that
  *   wasn't used was removed. Nothing in Foundry changes, and the list stays. It
  *   waits while anything runs. One that couldn't be saved is tried again with
- *   the next comparison.
+ *   the next comparison, and one Foundry changed under twice waits for it too.
+ *
+ * COMPARING AGAIN
+ *   The world's list of documents and the comparison can tell different things
+ *   of one. When the comparison finds it gone, the list is read once more; when
+ *   the list says otherwise, the entry is compared once more. They can go on
+ *   differing, as a line can name another compendium than the log does. So what
+ *   they still differ on after that (`Kept.apart`) starts neither again, until
+ *   the list itself is another.
  *
  * PICKS
  *   Only what the creator picked is kept; the rest is as the comparison picks
@@ -184,6 +192,10 @@ interface Question {
   id: string;
 }
 
+/** How many edits an update saved in the app, took out, and cut down (`savedOf`). */
+type Did = Required<globalThis.Pick<Written, 'saved' | 'taken' | 'cut'>>;
+const NONE: Did = { saved: 0, taken: 0, cut: 0 };
+
 /** What the last comparison of an entry with a world came to. */
 interface Kept {
   /** `Question.id` it was asked by. */
@@ -196,18 +208,21 @@ interface Kept {
   ticks: Record<string, true>;
   /** Why it failed; '' when it didn't. */
   problem: string;
-  /** How many edits an update had saved in the app when it found that, and taken out. */
-  saved: number;
-  taken: number;
+  /** What an update had done to the edits in the app when it found that. */
+  did: Did;
   /** What had changed since the list an update was pressed on, so nothing was written. */
   moved: '' | 'foundry' | 'file';
   /** When it was made, in milliseconds. */
   at: number;
   /** `page.present` when it was asked. */
   present: Present | null;
-  /** It was tried to note the version after it. */
-  tried: boolean;
+  /** How many times its version was to be noted; `MOST_TRIES` once that's done, or failed. */
+  tries: number;
+  /** Documents the world's list and the comparison tell different things of, though each was asked again. */
+  apart: string[];
 }
+/** Someone can edit it in Foundry just then: once more, and then it's for the next comparison. */
+const MOST_TRIES = 2;
 
 const fileOf = (d: Difference | Added): string | null =>
   'file' in d ? d.file : null;
@@ -221,6 +236,24 @@ const allOf = (
 
 /** The document's id, of a `docKey`. */
 const idIn = (key: string): string => key.slice(key.indexOf('|') + 1);
+
+/** Whether a comparison found a document in Foundry, by its uuid; undefined: it isn't one of its. */
+function found(c: EntryComparison): (uuid: string) => boolean | undefined {
+  const has = new Map([
+    ...Object.entries(c.docs).map(
+      ([key, d]) => [idIn(key), !!d.foundry] as const,
+    ),
+    ...c.lost.map((l) => [idIn(l.key), false] as const),
+  ]);
+  return (uuid) => has.get(uuid.slice(uuid.lastIndexOf('.') + 1));
+}
+
+/** Whether a world had the same documents and compendiums both times. */
+const hasSame = (a: Present, b: Present | null): boolean =>
+  (['uuids', 'packs'] as const).every(
+    (of) =>
+      a[of].size === b?.[of].size && [...a[of]].every((x) => b[of].has(x)),
+  );
 
 /** `n` of something, or nothing for none. */
 const some = (n: number, one: string, many: string): string[] =>
@@ -428,6 +461,9 @@ export class EntryUpdate {
 
   async #ask(q: Question): Promise<void> {
     const { present } = this.#tab.page!;
+    // Asked again for what the two said of a document: what they still do stands.
+    const last = this.#last;
+    const again = last?.id === q.id && !last.problem && this.#isOutdated;
     let comparison: EntryComparison | null = null;
     let problem = '';
     try {
@@ -437,8 +473,10 @@ export class EntryUpdate {
     }
     // A failure counts after the entry was left too: the answer it was to replace may not hold.
     const failedAgain = !!problem && this.#kept[q.target]?.id === q.id;
-    if (q.id === this.#question?.id || failedAgain)
-      this.#keep(q.target, q.id, comparison, { problem, present });
+    if (q.id === this.#question?.id || failedAgain) {
+      const apart = again && comparison ? this.#apart(comparison, present) : [];
+      this.#keep(q.target, q.id, comparison, { problem, present, apart });
+    }
     await this.#note(q);
   }
 
@@ -450,7 +488,7 @@ export class EntryUpdate {
     return (
       !!c &&
       !last.problem &&
-      !last.tried &&
+      last.tries < MOST_TRIES &&
       // One that's partly removed there says that, until an update leaves it out.
       page!.inWorld(row!).is === 'changed' &&
       !blocked &&
@@ -466,16 +504,17 @@ export class EntryUpdate {
     if (q.id !== this.#question?.id || !this.#isUnnoted) return;
     const { page } = this.#tab;
     const last = this.#kept[q.target];
-    this.#kept = { ...this.#kept, [q.target]: { ...last, tried: true } };
+    this.#kept = {
+      ...this.#kept,
+      [q.target]: { ...last, tries: MOST_TRIES },
+    };
     const c = last.comparison!;
-    const has = new Map(
-      Object.entries(c.docs).map(([key, d]) => [idIn(key), !!d.foundry]),
-    );
-    const isGone = (uuid: string) =>
-      has.get(uuid.slice(uuid.lastIndexOf('.') + 1)) === false;
-    // Removed since the world was read: read now, it says so.
-    if (page!.lineOf(q.row)!.docs.some(isGone))
-      return page!.checkWorld(q.world);
+    const has = found(c);
+    if (page!.lineOf(q.row)!.docs.some((uuid) => has(uuid) === false)) {
+      // Removed since the world was read: read now, it says so.
+      if (!last.apart.length) await page!.checkWorld(q.world);
+      return;
+    }
     const writes = writesOf(page!);
     const { present } = page!;
     let changed: EntryComparison | null = null;
@@ -491,8 +530,15 @@ export class EntryUpdate {
       if (writes.doing === 'note') writes.doing = '';
     }
     if (changed && q.id === this.#question?.id) {
-      const { moved, saved, taken } = last;
-      this.#keep(q.target, q.id, changed, { present, moved, saved, taken });
+      const { moved, did, apart } = last;
+      const tries = last.tries + 1;
+      this.#keep(q.target, q.id, changed, {
+        present,
+        moved,
+        did,
+        apart,
+        tries,
+      });
     }
   }
 
@@ -503,12 +549,11 @@ export class EntryUpdate {
     {
       problem = '',
       moved = '',
-      saved = 0,
-      taken = 0,
+      did = NONE,
       present = this.#tab.page!.present,
-    }: Partial<
-      globalThis.Pick<Kept, 'problem' | 'moved' | 'saved' | 'taken' | 'present'>
-    >,
+      tries = 0,
+      apart = [],
+    }: Partial<Omit<Kept, 'id' | 'comparison' | 'picks' | 'ticks' | 'at'>>,
   ): void {
     const before = this.#kept[target];
     const was = allOf(before?.comparison);
@@ -537,11 +582,11 @@ export class EntryUpdate {
         ticks,
         problem,
         moved,
-        saved,
-        taken,
+        did,
         at: Date.now(),
         present,
-        tried: false,
+        tries,
+        apart,
       },
     };
   }
@@ -568,21 +613,26 @@ export class EntryUpdate {
    * found gone, or the other way round. One that failed may work by now.
    */
   get #isOutdated(): boolean {
-    const { page, row } = this.#tab;
     const last = this.#last;
-    const present = page?.present;
+    const present = this.#tab.page?.present;
     if (!last || !present || present === last.present) return false;
     if (last.problem) return true;
     if (!last.comparison) return false;
-    const { docs, lost } = last.comparison;
-    const had = new Map([
-      ...Object.entries(docs).map(
-        ([key, d]) => [idIn(key), !!d.foundry] as const,
-      ),
-      ...lost.map((l) => [idIn(l.key), false] as const),
-    ]);
-    return (page.lineOf(row!)?.docs ?? []).some((uuid) => {
-      const was = had.get(uuid.slice(uuid.lastIndexOf('.') + 1));
+    const apart = this.#apart(last.comparison, present);
+    return (
+      apart.some((d) => !last.apart.includes(d)) ||
+      // Something came or went there since, which may be what it was.
+      (apart.length > 0 && !hasSame(present, last.present))
+    );
+  }
+
+  /** The documents its line has that are there by one of the two, and not by the other. */
+  #apart(c: EntryComparison, present: Present | null): string[] {
+    const { page, row } = this.#tab;
+    if (!present) return [];
+    const has = found(c);
+    return (page!.lineOf(row!)?.docs ?? []).filter((uuid) => {
+      const was = has(uuid);
       return was !== undefined && was !== present.uuids.has(uuid);
     });
   }
@@ -626,14 +676,9 @@ export class EntryUpdate {
     return this.#last?.moved ?? '';
   }
 
-  /** How many edits were saved in the app before that was found. */
-  get movedAfterSaving(): number {
-    return this.#last?.saved ?? 0;
-  }
-
-  /** How many were taken out of it. */
-  get movedAfterTaking(): number {
-    return this.#last?.taken ?? 0;
+  /** What was done to the edits in the app before that was found. */
+  get movedAfter(): Did {
+    return this.#last?.did ?? NONE;
   }
 
   /** When it was compared, in milliseconds. */
@@ -921,13 +966,13 @@ export class EntryUpdate {
     if (!shown || !this.canUpdate) return;
     await this.#write('update', 'Updating', async (row, world) => {
       const page = this.#tab.page!;
-      let got = { saved: [] as string[], taken: 0 };
+      let saved: string[] = [];
+      let did = NONE;
       const target = targetOf(row, world);
       const again = (changed: EntryComparison) => () => {
         this.#keep(target, this.#idOf(row, world), changed, {
           moved: changed.foundry === shown.foundry ? 'file' : 'foundry',
-          saved: got.saved.length,
-          taken: got.taken,
+          did,
         });
       };
       if (ticked.size) {
@@ -948,11 +993,11 @@ export class EntryUpdate {
         const after = page.loadError
           ? changedEdits(before, { add })
           : page.edits;
-        got = savedOf(add, before, after);
+        const got = savedOf(add, before, after);
+        ({ saved } = got);
+        did = { ...got, saved: saved.length };
       }
-      const did = { saved: got.saved.length, taken: got.taken };
       try {
-        const { saved } = got;
         const done = await updateEntry(shown, picks, undefined, { saved });
         if ('changed' in done) return again(done.changed);
         return { outcome: done.outcome, picked: toWrite, ...did };

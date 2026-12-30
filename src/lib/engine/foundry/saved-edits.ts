@@ -188,7 +188,8 @@ const saysNothing = (e: SavedEdit): boolean =>
 /**
  * The edits after a change. An added one takes the place of what earlier ones say
  * of the same values, whichever world each is from, and with the file's own value
- * it only takes them away.
+ * it only takes them away. One that stays for the rest of a value shows it as it
+ * is there now.
  */
 export function changedEdits(
   edits: readonly SavedEdit[],
@@ -209,7 +210,10 @@ export function changedEdits(
       const changes = e.changes.filter(
         (c) => !c.path || !next.changes.some((n) => overlaps(c.path, n.path)),
       );
-      return changes.length ? [{ ...e, changes }] : [];
+      if (!changes.length) return [];
+      const isCut = changes.length < e.changes.length;
+      const value = isCut && e.what === next.what ? next.value : e.value;
+      return [{ ...e, changes, value }];
     });
     if (!saysNothing(next)) out.push({ ...next, worlds });
   }
@@ -219,22 +223,24 @@ export function changedEdits(
 /**
  * What adding `add` to `before` came to, when the app has `after` now. `saved`:
  * the ids of those it holds, which are fewer when several became one. `taken`:
- * how many of `before` it took out or cut down, as Foundry has the file's own
- * value there again.
+ * how many of `before` went, as Foundry has the file's own value there again;
+ * `cut`: how many stay for the values where it hasn't.
  */
 export function savedOf(
   add: readonly SavedEdit[],
   before: readonly SavedEdit[],
   after: readonly SavedEdit[],
-): { saved: string[]; taken: number } {
+): { saved: string[]; taken: number; cut: number } {
   const held = add.filter((e) => after.some((a) => a.id === e.id));
-  const now = new Set(after.map((e) => JSON.stringify(e)));
+  const now = new Map(after.map((e) => [e.id, JSON.stringify(e.changes)]));
   const others = changedEdits(before, { add: held }).filter(
     (e) => !held.some((h) => h.id === e.id),
   );
+  const left = others.filter((e) => now.has(e.id));
   return {
     saved: held.map((e) => e.id),
-    taken: others.filter((e) => !now.has(JSON.stringify(e))).length,
+    taken: others.length - left.length,
+    cut: left.filter((e) => now.get(e.id) !== JSON.stringify(e.changes)).length,
   };
 }
 
