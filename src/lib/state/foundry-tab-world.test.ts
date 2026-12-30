@@ -4,7 +4,15 @@
  * nothing that was prepared for it is left, what the send noted of that, and an
  * edit made in Foundry on its way into the app and out again.
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+  type Mock,
+} from 'vitest';
 import { emptyOverlay } from '../engine/intake/overlay.ts';
 import {
   emptyIntakeState,
@@ -18,7 +26,13 @@ import {
   type BridgeClientInfo,
 } from '../engine/foundry/types.ts';
 import type { Obj } from '../util.ts';
-import { disk, fakeApi, readableWorld, resetDisk } from './fake-world.ts';
+import {
+  catalog,
+  disk,
+  fakeApi,
+  readableWorld,
+  resetDisk,
+} from './fake-world.ts';
 
 const GREYHOLLOW = {
   clientId: 'c',
@@ -643,7 +657,8 @@ describe('an entry resting under the cursor', () => {
       sources: all.map((json) => ({ json, abbreviation: json, full: json })),
     });
 
-  it('whose compendium is another by the log than by its line is compared, and that is it', async () => {
+  /** The cursor on the spell, whose compendium is another by the log than by its line. */
+  async function inTwo(): Promise<Tab> {
     bySource();
     write(SPARK, spark('Wax drips.'));
     await send();
@@ -657,8 +672,16 @@ describe('an entry resting under the cursor', () => {
     );
 
     key = SPARK;
-    w.file.brew.spell = [spark('Hot wax drips.'), other];
-    const tab = await resting();
+    w.file.brew.spell = [
+      spark('Hot wax drips.'),
+      other,
+      { ...spark('It smells of honey.'), name: 'Beeswax Balm' },
+    ];
+    return resting();
+  }
+
+  it('whose compendium is another by the log than by its line is compared, and that is it', async () => {
+    const tab = await inTwo();
     const read = vi.spyOn(tab.page!, 'checkWorld');
     expect(await rested(tab)).toBeLessThanOrEqual(2);
     expect(read).toHaveBeenCalledTimes(1);
@@ -679,6 +702,125 @@ describe('an entry resting under the cursor', () => {
     await tab.page!.checkWorld(GREYHOLLOW);
     expect(await rested(tab)).toBe(1);
     expect(updateLine(tab)).toBe('2 changes to send');
+  });
+
+  it("isn't left on Checking… when a slow list of the world comes in while it's compared", async () => {
+    const tab = await inTwo();
+    const page = tab.page!;
+    await rested(tab);
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    const slow = (fn: Mock, ms: number) => {
+      const answer = fn.getMockImplementation()!;
+      fn.mockImplementation(async (...ask) => {
+        await new Promise((r) => setTimeout(r, ms));
+        return answer(...ask);
+      });
+    };
+    slow(catalog.packs, 700);
+    slow(fakeApi.getFoundryWorldInfo, 500);
+    const balm = page.rows.find((r) => r.name === 'Beeswax Balm')!;
+    void page.sendOnly(balm, GREYHOLLOW);
+    // As the pane does: only another text to compare is news.
+    let asked = '';
+    let callOff = () => {};
+    const start = comparisons();
+    for (let ms = 0; ms < 12_000; ms += 20) {
+      if (asked !== tab.updating.toCompare) {
+        callOff();
+        asked = tab.updating.toCompare;
+        callOff = tab.updating.compareSoon();
+      }
+      await vi.advanceTimersByTimeAsync(20);
+    }
+    expect(w.named(balm.name)).toHaveLength(1);
+    expect(tab.updating.isCurrent).toBe(true);
+    expect(updateLine(tab)).toBe('Not in Greyhollow any more');
+    // The send's own, and at most three of the entry.
+    expect(comparisons() - start).toBeLessThanOrEqual(4);
+  });
+});
+
+describe('a book whose first source or edition is another now', () => {
+  const isAbout = (edition: string | undefined, ...all: string[]) =>
+    void (w.file.brew._meta = {
+      ...(edition && { edition }),
+      sources: [...new Set(all)].map((json) => ({
+        json,
+        abbreviation: json,
+        full: json,
+      })),
+    });
+  /** How each entry stands, once the file is read again. */
+  async function stand() {
+    const tab = await resting();
+    return Object.fromEntries(
+      tab.page!.rows.map((r) => [r.name, tab.page!.inWorld(r).is]),
+    );
+  }
+  beforeEach(async () => {
+    isAbout(undefined, 'TTR', 'NEW');
+    writeClass('Wax drips.');
+    // The older rules, whatever the book is for.
+    w.file.brew.item = [candle('It burns.', { edition: 'classic' })];
+    w.file.brew.table = [
+      {
+        name: 'Drips',
+        source: 'TTR',
+        colLabels: ['d2', 'Drip'],
+        rows: [
+          ['1', 'Hot'],
+          ['2', 'Cold'],
+        ],
+      },
+    ];
+    write(SPARK, spark('Wax drips.'));
+    const { page } = await resting();
+    page!.tickAll(true);
+    await page!.send(GREYHOLLOW);
+    await settle();
+  });
+
+  it.each([
+    {
+      what: 'first source',
+      edition: undefined,
+      first: 'NEW',
+      candleIs: 'changed',
+      has: { book: 'NEW', rules: '2014' },
+    },
+    {
+      what: 'edition',
+      edition: 'one',
+      first: 'TTR',
+      candleIs: 'sent',
+      has: { book: 'TTR', rules: '2024' },
+    },
+  ])(
+    'has the entries whose documents name another $what changed since sent, until they went again',
+    async ({ edition, first, candleIs, has }) => {
+      const all = {
+        [SPARK.name]: 'sent',
+        Chandler: 'sent',
+        [CANDLE.name]: 'sent',
+        Drips: 'sent',
+      };
+      expect(await stand()).toEqual(all);
+      isAbout(edition, first, 'TTR', 'NEW');
+      const changed = { ...all, Chandler: 'changed', [CANDLE.name]: candleIs };
+      expect(await stand()).toEqual({ ...changed, [SPARK.name]: 'changed' });
+      expect(updateLine(await opened())).toBe('1 change to send');
+      await update();
+      expect(system().source).toMatchObject(has);
+      expect(await stand()).toEqual(changed);
+    },
+  );
+
+  it('changes nothing for one that was sent before the log knew it', async () => {
+    for (const l of Object.values(Object.values(disk.log.worlds)[0].rows))
+      delete l.source;
+    isAbout('one', 'NEW', 'TTR');
+    expect(new Set(Object.values(await stand()))).toEqual(new Set(['sent']));
   });
 });
 

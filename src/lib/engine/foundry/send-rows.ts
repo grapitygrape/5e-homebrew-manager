@@ -84,6 +84,11 @@ export interface SendRow {
   docs: string[];
   /** Of its text as the file has it, without the translation. */
   hash: string;
+  /**
+   * The book and rules its documents name as their source ("TTR 2014"). They come from the file's
+   * first source and its edition, which its text doesn't have. Unset: they name none, as a table's.
+   */
+  source?: string;
 }
 
 /** A document in an export: its compendium's type key and its id. */
@@ -143,6 +148,12 @@ const linksOf = (d: { data: Obj }, live = false): Set<string> => {
 const bookRow = (made: string, id: unknown): string => `${made}:${low(id)}`;
 const ruleRow = (kind: string): string => `rule:${kind}`;
 const deckRow = (name: unknown, source: unknown): string => `deck:${low(name)}|${low(source)}`;
+
+/** The book and rules a document names as its source; '' for none. */
+function namedSource({ system }: Obj): string {
+  const source = isObj(system) && isObj(system.source) ? system.source : {};
+  return [source.book, source.rules].filter(Boolean).join(' ');
+}
 
 /** Where a document belongs, before the rows are made: the row's id and what a new one is made from. */
 interface Place {
@@ -296,6 +307,8 @@ export function sendRows(brew: Obj, families: IntakeFamily[], packs: BuiltPack[]
   return [...rows.values()]
     .map(({ at, docs }): SendRow => {
       const sorted = [...docs.filter((d) => d.own), ...docs.filter((d) => !d.own)];
+      // The entry's own first: a feature can be of another edition than its class.
+      const source = [...new Set(sorted.map((d) => namedSource(d.data)).filter(Boolean))].join(', ');
       return {
         id: at.id,
         group: at.group,
@@ -305,6 +318,7 @@ export function sendRows(brew: Obj, families: IntakeFamily[], packs: BuiltPack[]
         records: at.records ?? [],
         docs: [...new Set(sorted.map((d) => d.key))],
         hash: valueHash(at.text ?? sorted.map((d) => d.data)),
+        ...(source && { source }),
       };
     })
     .sort((a, b) => order.indexOf(a.group) - order.indexOf(b.group));

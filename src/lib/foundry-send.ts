@@ -363,6 +363,7 @@ export async function sendTicked(req: TickedSend, io: ExportIo = apiIo): Promise
     }
   }
   const version = new Map(book.rows.map((r) => [r.id, versionHash(r, overlay, edits)]));
+  const sourceOf = new Map(book.rows.map((r) => [r.id, r.source]));
   const wanted = ticked === 'all' ? new Set(version.keys()) : ticked;
 
   // `choose` is asked of a trial build, which has every link, and last of the one that is written.
@@ -395,11 +396,12 @@ export async function sendTicked(req: TickedSend, io: ExportIo = apiIo): Promise
     for (const [id, { docs, links }] of whole) {
       const hash = version.get(id);
       if (hash === undefined || done.has(id) || !docs.every((d) => taken.has(d))) continue;
+      const source = sourceOf.get(id);
       const unlinked = [...(all?.get(id)?.links ?? [])].filter((l) => !links.has(l));
       const uuids = [...docs.flatMap((d) => taken.get(d) ?? []), ...(logged?.rows[id]?.docs ?? []).filter((d) => stuck.includes(d))];
       // A whole send says it anew; an update keeps what the line has, also when it has neither.
       const prepared = (wrote && withPrepared.has(id)) || (req.merge ? logged?.rows[id]?.prepared : false);
-      lines[id] = { at, ...(!wrote && { written: wentAt(logged?.rows[id]) }), hash, docs: uuids, ...(unlinked.length && { unlinked }), ...(prepared !== undefined && { prepared }) };
+      lines[id] = { at, ...(!wrote && { written: wentAt(logged?.rows[id]) }), hash, ...(source !== undefined && { source }), docs: uuids, ...(unlinked.length && { unlinked }), ...(prepared !== undefined && { prepared }) };
       done.add(id);
     }
     return recordSent(req.file, {

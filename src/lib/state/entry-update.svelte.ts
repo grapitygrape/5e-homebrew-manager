@@ -33,7 +33,8 @@
  *   the list says otherwise, the entry is compared once more. They can go on
  *   differing, as a line can name another compendium than the log does. So what
  *   they still differ on after that (`Kept.apart`) starts neither again, until
- *   the list itself is another.
+ *   the list itself is another. A comparison goes by the list as it was when it
+ *   was asked, so one that comes in meanwhile has the entry compared once more.
  *
  * PICKS
  *   Only what the creator picked is kept; the rest is as the comparison picks
@@ -65,7 +66,11 @@ import {
   savedOf,
   type SavedEdit,
 } from '#lib/engine/foundry/saved-edits.ts';
-import { inModule, type Present } from '#lib/engine/foundry/send-log.ts';
+import {
+  inModule,
+  isOtherVersion,
+  type Present,
+} from '#lib/engine/foundry/send-log.ts';
 import type { SendRow } from '#lib/engine/foundry/send-rows.ts';
 import {
   BRIDGE_FEATURES,
@@ -350,10 +355,13 @@ export class EntryUpdate {
     const { page, row } = this.#tab;
     if (!page || !row) return false;
     const { is } = page.inWorld(row);
+    const line = page.lineOf(row);
     // Some of it being removed is said before this.
     return (
       is === 'changed' ||
-      (is === 'removed' && page.lineOf(row)?.hash !== page.versionOf(row))
+      (is === 'removed' &&
+        !!line &&
+        isOtherVersion(row, page.versionOf(row), line))
     );
   }
 
@@ -406,7 +414,8 @@ export class EntryUpdate {
       return '';
     // What a send loses is there to see before the new text is prepared.
     if (this.#waitsForPrepare && !sendCompares) return '';
-    if (this.#isOutdated) return `${q.id}\nagain`;
+    // Another text for each answer: a list that came in meanwhile can outdate the new one too.
+    if (this.#isOutdated) return `${q.id}\nagain\n${this.#last!.at}`;
     return this.#isUnnoted ? `${q.id}\nnote` : q.id;
   }
 
