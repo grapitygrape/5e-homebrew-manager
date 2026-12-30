@@ -29,6 +29,7 @@
  * `writeIntakeToFile`, scripts/intake.ts `apply-to-file`).
  */
 import { isObj, type Obj } from '../../util.ts';
+import { ownTextHash } from './families.ts';
 import { fixBaseId } from './fixes.ts';
 import { findRecord, nativeApplies, type IntakeOverlay, type OverlayRecord } from './overlay.ts';
 import { getPath, setPath } from './reply.ts';
@@ -207,6 +208,13 @@ function spliceRecords(
   return body + (style.final ? style.eol : '');
 }
 
+/** The hashes of a record's own text and of each named text in it, in their order: a fix can write in any of them. */
+function textsIn(prop: string, rec: Obj): string[] {
+  const named = (v: unknown): string[] =>
+    Array.isArray(v) ? v.flatMap(named) : isObj(v) ? [...(typeof v.name === 'string' ? [recordHash(v)] : []), ...named(v.entries)] : [];
+  return [ownTextHash(prop, rec), ...named(rec.entries)];
+}
+
 /**
  * What "apply to file" would write: the accepted native edits not yet
  * written (of the overlay records in `ids`, or all), checked against the
@@ -274,7 +282,7 @@ export function planFileWrite(
   const records: FileRecordChange[] = [];
   const diff: string[] = [];
   let marked = 0;
-  const moved = new Map<string, { before: string; after: string }>();
+  const moved = new Map<string, { before: string; after: string; texts: Map<string, string> }>();
   for (const [base, g] of groups) {
     for (const { r, n } of g.marks) {
       r.native![n].written = opts.at;
@@ -305,7 +313,8 @@ export function planFileWrite(
     }
     records.push({ id: base, key: g.key, from: [...new Set(g.edits.map((e) => e.r.id))], edits });
     changedAt.push({ prop: g.key.prop, index: (brew[g.key.prop] as unknown[]).indexOf(g.rec) });
-    moved.set(base, { before: recordHash(before), after: recordHash(g.rec) });
+    const now = textsIn(g.key.prop, g.rec);
+    moved.set(base, { before: recordHash(before), after: recordHash(g.rec), texts: new Map(textsIn(g.key.prop, before).map((h, i) => [h, now[i]])) });
     diff.push(`@@ ${g.key.name} (${g.key.prop})`, ...lineDiff(serialize(before, { ...style, final: false, eol: '\n' }), serialize(g.rec, { ...style, final: false, eol: '\n' })));
   }
 
@@ -316,12 +325,10 @@ export function planFileWrite(
     for (const [id, s] of Object.entries(recs)) {
       const m = moved.get(fixBaseId(s.key));
       if (m && s.hash === m.before) recs[id] = { ...s, hash: m.after };
-      // The same for the parts an own record's answer was made from.
-      if (Object.entries(s.parts ?? {}).some(([part, hash]) => moved.get(part)?.before === hash))
-        recs[id] = {
-          ...recs[id],
-          parts: Object.fromEntries(Object.entries(s.parts!).map(([part, hash]) => [part, moved.get(part)?.before === hash ? moved.get(part)!.after : hash])),
-        };
+      // The same for the parts an own record's answer was made from: records of their own, or texts in it.
+      const now = (part: string, hash: string) => (moved.get(part)?.before === hash ? moved.get(part)!.after : (m?.texts.get(hash) ?? hash));
+      if (Object.entries(s.parts ?? {}).some(([part, hash]) => now(part, hash) !== hash))
+        recs[id] = { ...recs[id], parts: Object.fromEntries(Object.entries(s.parts!).map(([part, hash]) => [part, now(part, hash)])) };
     }
     nextState = { ...state, records: recs };
     for (const r of Object.values(next.records)) {

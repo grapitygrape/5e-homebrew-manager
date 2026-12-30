@@ -19,7 +19,8 @@
  *     rejected one isn't, until its text changes.
  *   - A record that only goes along (`along`) is asked about with the rest of
  *     its family, or by itself when its text changed and its last answer may
- *     have held something for Foundry. That answer was made from the parts of
+ *     have held something for Foundry, or when a text changed that no other
+ *     record is asked about (`unshared`). Its answer was made from the parts of
  *     the family too, so theirs counts as its text (`parts`). Whatever asks
  *     what is left to do goes by `planRun`, so nothing reads as changed that
  *     no request is made for.
@@ -82,7 +83,7 @@ export interface IntakeRecordState {
   key: IntakeRecordKey;
   /** `recordHash` of the record when it was last sent or decided. */
   hash: string;
-  /** The parts of its family when it was last sent, id → hash (families.ts `READS_PARTS`). */
+  /** The parts of its family when it was last sent, id → hash (families.ts `READS_PARTS`), with its own text (`OWN_TEXT`). */
   parts?: Record<string, string>;
   status: IntakeRecordStatus;
   /** The call it was last sent in. */
@@ -260,6 +261,8 @@ export interface GatedRecord {
   hash: string;
   /** The parts of its family its answer is made from too, id → hash. */
   parts?: Record<string, string>;
+  /** Those of `parts` no other record is asked about. */
+  unshared?: string[];
   /** The family it's in; set on every record of a plan that has some going along. */
   family?: string;
   /** It's there for the rest of its family (gate.ts `parent`), not for itself. */
@@ -286,6 +289,10 @@ export interface RunPlan {
 export const mayHoldSomething = (s: IntakeRecordState | undefined): boolean => !!s && s.status !== 'kept' && s.status !== 'rejected';
 
 const partsMoved = (s: IntakeRecordState, g: GatedRecord): boolean => !!s.parts && !!g.parts && canonical(s.parts) !== canonical(g.parts);
+
+/** Whether a text only this record is asked about is another, or new. One that's gone says nothing any more. */
+const unsharedMoved = (s: IntakeRecordState | undefined, g: GatedRecord): boolean =>
+  !!s?.parts && !!g.unshared?.some((id) => s.parts![id] !== g.parts?.[id]);
 
 /** Whether a record's text, or its parts', is another than the one last asked about. */
 export const textMoved = (s: IntakeRecordState, g: GatedRecord): boolean => s.hash !== g.hash || partsMoved(s, g);
@@ -345,11 +352,11 @@ export function planRun(state: IntakeState, gated: GatedRecord[], answered?: Rea
         plan.send.push(g);
     }
   }
-  // One that goes along has nothing to ask by itself, unless what its last answer made is out of date.
+  // One that goes along has nothing to ask by itself, unless what its last answer made is out of date, or nobody else reads what changed.
   const asked = new Set(plan.send.filter((g) => !g.along).map((g) => g.family));
   const waits = (g: GatedRecord) => {
     const s = state.records[recordKeyId(g.key)];
-    return !!g.along && !asked.has(g.family) && s?.redo === undefined && !mayHoldSomething(s);
+    return !!g.along && !asked.has(g.family) && s?.redo === undefined && !mayHoldSomething(s) && !unsharedMoved(s, g);
   };
   plan.done.push(...plan.send.filter(waits).map((g) => recordKeyId(g.key)));
   plan.send = plan.send.filter((g) => !waits(g));

@@ -1610,6 +1610,111 @@ describe.each(GOES_ALONG)('the own record of a $what', (entry) => {
   });
 });
 
+const [SPECIES, BACKGROUND, SUBCLASS, CLASS] = GOES_ALONG;
+const named = (name: string, ...entries: unknown[]) => ({ type: 'entries', name, entries });
+const adds = (at: string, prop: string, ...more: unknown[]) => (book: Obj) => {
+  const [first] = book[at] as Obj[];
+  first[prop] = [...((first[prop] as unknown[] | undefined) ?? []), ...more];
+};
+/** A text only an entry's own record is asked about: nothing in Foundry is made from it, and no other record has it. */
+const UNSHARED = [
+  { what: "a species' trait without a document", entry: SPECIES, add: adds('race', 'entries', named('Languages', 'You can speak Common and Waxen.')) },
+  { what: "a species' line beside its traits", entry: SPECIES, add: adds('race', 'entries', 'You can speak Common and Waxen.') },
+  { what: "a background's line beside its feature", entry: BACKGROUND, add: adds('background', 'entries', { type: 'list', items: [{ type: 'item', name: 'Languages:', entry: 'Common and Waxen.' }] }) },
+  {
+    what: "a subclass's introduction",
+    entry: SUBCLASS,
+    add: (book: Obj) => {
+      const [feature] = book.subclassFeature as Obj[];
+      book.subclassFeature = [{ ...feature, name: 'Tallow Domain', entries: ['Your god speaks Waxen.', { type: 'refSubclassFeature', subclassFeature: 'Domain Spells|Cleric|PHB|Tallow|TTR|1' }] }, feature];
+      (book.subclass as Obj[])[0].subclassFeatures = ['Tallow Domain|Cleric|PHB|Tallow|TTR|1'];
+    },
+  },
+  {
+    what: "a class's ability score improvement",
+    entry: CLASS,
+    add: (book: Obj) => {
+      const [feature] = book.classFeature as Obj[];
+      book.classFeature = [feature, { ...feature, name: 'Ability Score Improvement', level: 4, entries: ['You learn Waxen.'] }];
+      adds('class', 'classFeatures', 'Ability Score Improvement|Chandler|TTR|4')(book);
+    },
+  },
+  { what: "a class's words about multiclassing", entry: CLASS, add: (book: Obj) => ((book.class as Obj[])[0].multiclassing = { requirements: { wis: 13 }, proficienciesGained: {}, entries: ['You learn Waxen.'] }) },
+];
+
+describe.each(UNSHARED)('$what', ({ entry, add }) => {
+  const prepared = async (answer: object) => {
+    const book = structuredClone(entry.book) as Obj;
+    add(book);
+    await preparedAlong({ ...entry, book } as (typeof GOES_ALONG)[number], answer);
+  };
+  const rewrite = () => (disk.brew = JSON.parse(JSON.stringify(disk.brew).replace('Waxen', 'Waxen, and Primordial')) as Record<string, unknown>);
+  const own = () => Object.values((disk.state as IntakeState).records).find((r) => r.key.prop === entry.prop)!;
+
+  it.each(['kept', 'rejected'])('is asked about when it changed, by itself, though the last answer was %s', async (was) => {
+    await prepared(KEEP);
+    if (was === 'rejected') own().status = 'rejected';
+    expect((await reopened()).todo).toEqual([]);
+    rewrite();
+    const page = await reopened();
+    expect(page.todo.map((e) => [e.name, e.is])).toEqual([[entry.name, 'changed']]);
+    expect(page.prepared(page.rows[0])).toBe('changed');
+    await page.prepareOnly(page.rows[0]);
+    expect(requests()).toEqual([entry.name]);
+    expect(disk.prompts[own().call!].split('Waxen, and Primordial')).toHaveLength(2);
+    expect(page.todo).toEqual([]);
+    asked = [];
+    await page.prepareOnly(page.rows[0]);
+    expect(requests()).toEqual([]);
+  });
+
+  it.each(['its own text', 'any part'])('is nothing to prepare unedited, for an answer from before %s was kept', async (what) => {
+    await prepared(KEEP);
+    if (what === 'any part') delete own().parts;
+    else delete own().parts!['own text'];
+    expect((await reopened()).todo).toEqual([]);
+  });
+
+  it('is told from the next plan on, for an answer from before it was kept', async () => {
+    await prepared(KEEP);
+    delete own().parts!['own text'];
+    await planIntakeRun('Tallow.json');
+    rewrite();
+    expect((await reopened()).todo.map((e) => e.name)).toEqual([entry.name]);
+  });
+
+  it('leaves a part with its own document to that part', async () => {
+    await prepared(KEEP);
+    edit(entry.partOf, (r) => JSON.parse(JSON.stringify(r).replace('speak Primordial', 'speak and read Primordial').replace('bless} prepared', 'bless} ready').replace('as a Cleric does', 'as a Druid does')) as Obj);
+    const page = await reopened();
+    const part = Object.entries((disk.state as IntakeState).records).find(([, r]) => r.key.name === entry.part)![0];
+    await page.askAgain(part, 'Read it again.', { only: page.rows[0] });
+    expect(requests()).toEqual([entry.part]);
+    expect((await reopened()).todo).toEqual([]);
+  });
+});
+
+describe('a table header written into the file', () => {
+  const table = { type: 'table', colLabels: ['Roll (d6)', 'Scent'], rows: [['1-6', 'Waxen']] };
+  it.each([
+    { what: 'a background', entry: BACKGROUND, add: adds('background', 'entries', table), field: 'entries.1.colLabels.0' },
+    { what: 'a trait without a document', entry: SPECIES, add: adds('race', 'entries', named('Languages', 'You can speak Common.', table)), field: 'entries.1.entries.1.colLabels.0' },
+  ])('asks nothing about $what again', async ({ entry, add, field }) => {
+    const book = structuredClone(entry.book) as Obj;
+    add(book);
+    await preparedAlong({ ...entry, book } as (typeof GOES_ALONG)[number], { verdict: 'change', why: 'The text gives it.', native: [entry.native] });
+    const overlay = disk.overlay as IntakeOverlay;
+    const [[id, r]] = Object.entries(overlay.records);
+    disk.overlay = { ...overlay, records: { [id]: { ...r, native: [{ field, value: 'd6', from: 'Roll (d6)', quote: 'Roll (d6)' }] } } };
+    Object.values((disk.state as IntakeState).records).find((x) => x.key.prop === entry.prop)!.status = 'kept';
+    const write = await previewApplyToFile('Tallow.json', {});
+    disk.brew = JSON.parse(write.plan.text) as Record<string, unknown>;
+    disk.state = write.plan.state;
+    expect(JSON.stringify(disk.brew)).toContain('["d6","Scent"]');
+    expect((await reopened()).todo).toEqual([]);
+  });
+});
+
 describe('the spells a subclass gives', () => {
   const entry = GOES_ALONG[2];
   const HOLDS = { verdict: 'change', why: 'The text gives it.', native: [entry.native] };

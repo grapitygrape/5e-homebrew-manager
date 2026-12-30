@@ -12,7 +12,7 @@ import { brewRules } from '../json-renderer/foundry/dnd5e/index.ts';
 import type { Entity } from '../json-renderer/foundry/entity.ts';
 import { featureIndex, slugify } from '../json-renderer/foundry/read/class.ts';
 import { readSideData } from '../json-renderer/foundry/read/side-data.ts';
-import { brewFamilies, READS_PARTS, type IntakeFamily, type IntakeRecord, type ResolvedRecords } from './families.ts';
+import { brewFamilies, OWN_TEXT, READS_PARTS, type IntakeFamily, type IntakeRecord, type ResolvedRecords } from './families.ts';
 import { gateFamily, type GateOptions, type GateResult } from './gate.ts';
 import { dryRun, markedExport, type DryRunRecord, type Exporter } from './dry-run.ts';
 import { findRecord, inlineHash, type IntakeOverlay } from './overlay.ts';
@@ -130,13 +130,15 @@ function foldTraits(families: IntakeFamily[], reading: ExportReading): void {
   for (const f of families) {
     const species = f.kind === 'species' ? f.records.find((r) => r.parent) : undefined;
     if (!species || !Array.isArray(species.text.entries)) continue;
-    const folded = new Map(
-      f.records
-        .filter((r) => !r.parent && !reading.byRecord.get(r.id))
-        .map((r) => [`(trait: ${r.key.name}, below)`, { type: 'entries', ...r.text }]),
-    );
-    if (folded.size)
-      species.text = { ...species.text, entries: species.text.entries.map((e) => (typeof e === 'string' && folded.get(e)) || e) };
+    const folded = new Map(f.records.filter((r) => !r.parent && !reading.byRecord.get(r.id)).map((r) => [`(trait: ${r.key.name}, below)`, r]));
+    if (!folded.size) continue;
+    const entries = species.text.entries.map((e) => {
+      const r = typeof e === 'string' ? folded.get(e) : undefined;
+      if (!r) return e;
+      r.folded = true;
+      return { type: 'entries', ...r.text };
+    });
+    species.text = { ...species.text, entries };
   }
 }
 
@@ -235,18 +237,25 @@ export function gateForPlan(ctx: IntakeContext, state: IntakeState, gapsOnly = f
   });
 }
 
-/** An own record's `parts` now; none for a record made from its own text only. */
-function partsNow(ctx: IntakeContext, id: string): Record<string, string> | undefined {
-  if (!READS_PARTS.has(ctx.record.get(id)?.key.prop ?? '')) return undefined;
+/**
+ * An own record's `parts` now, its own text among them; none for a record made
+ * from its own text only. `unshared`: those no other record is asked about, as
+ * they have no document and are in no other's.
+ */
+function partsNow(ctx: IntakeContext, id: string): { parts: Record<string, string>; unshared: string[] } | undefined {
+  const own = ctx.record.get(id);
+  if (!own?.ownText) return undefined;
   const parts = ctx.family.get(ctx.familyOfRecord.get(id)!)!.records.filter((r) => !r.parent);
-  // The first of two with one name is the one that's asked about.
-  return Object.fromEntries(parts.map((r) => [r.id, r.hash] as const).reverse());
+  return {
+    // The first of two with one name is the one that's asked about.
+    parts: Object.fromEntries([...parts.map((r) => [r.id, r.hash] as const).reverse(), [OWN_TEXT, own.ownText]]),
+    unshared: [OWN_TEXT, ...parts.filter((r) => !r.within && !ctx.reading.byRecord.get(r.id)).map((r) => r.id)],
+  };
 }
 
 /** A record as the state's steps take it (`planRun`, `markSent`). */
 export function gatedRecord(ctx: IntakeContext, r: { id: string; key: IntakeRecordKey; hash: string }): GatedRecord {
-  const parts = partsNow(ctx, r.id);
-  return { key: r.key, hash: r.hash, ...(parts ? { parts } : {}) };
+  return { key: r.key, hash: r.hash, ...partsNow(ctx, r.id) };
 }
 
 /** The gate's picks as `planRun` takes them. */
@@ -258,13 +267,15 @@ export const gatedRecords = (ctx: IntakeContext, gated: ReadonlyMap<string, Gate
 /**
  * The state with `parts` on the answers from before they were kept: the parts as
  * they were last asked about. It can't tell a part that was never asked about,
- * or is gone since. To save before a part is asked again, or its edit is
- * forgotten.
+ * or is gone since, nor a text only this record has (`unshared`). To save
+ * before a part is asked again, or its edit is forgotten.
  */
 export function withParts(ctx: IntakeContext, state: IntakeState): IntakeState {
   const added = Object.entries(state.records).flatMap(([id, r]): [string, IntakeRecordState][] => {
-    const now = r.parts ? undefined : partsNow(ctx, id);
+    const now = r.parts?.[OWN_TEXT] ? undefined : partsNow(ctx, id)?.parts;
     if (!now) return [];
+    // Saved before its own text was kept among them.
+    if (r.parts) return [[id, { ...r, parts: { ...r.parts, [OWN_TEXT]: now[OWN_TEXT] } }]];
     // One without a document isn't asked about, so what the state says of it may be of long ago.
     const was = (part: string) => (ctx.reading.byRecord.has(part) ? state.records[part]?.hash : undefined);
     return [[id, { ...r, parts: Object.fromEntries(Object.entries(now).map(([part, hash]) => [part, was(part) || hash])) }]];
@@ -306,9 +317,9 @@ const partsHeld = (ctx: IntakeContext, id: string): [string, string][] =>
  * What a species', class's or subclass's own record needs beside it when it's asked
  * about again: the parts of its family the request (`asked`) isn't about. Its
  * answer comes from their text, which isn't in its own as a background's
- * feature is, and a new one replaces one made from all of them. They aren't
- * split, so a request about a long one can pass the call size: without them
- * its answer would be wrong.
+ * feature or a trait without a document is, and a new one replaces one made
+ * from all of them. They aren't split, so a request about a long one can pass
+ * the call size: without them its answer would be wrong.
  */
 function partsBeside(ctx: IntakeContext, id: string, asked: ReadonlySet<string>, rec?: IntakeRecordState): Pick<PromptRecord, 'beside' | 'alone'> {
   if (!rec) return {};
@@ -319,7 +330,7 @@ function partsBeside(ctx: IntakeContext, id: string, asked: ReadonlySet<string>,
   const again = rec.last ?? rec.first ?? freshOf(rec, gatedRecord(ctx, ctx.record.get(id)!));
   const answered = !!rec.applied || !!again || (rec.status !== 'queued' && rec.status !== 'sent');
   const reads = READS_PARTS.has(prop) && prop !== 'background' && (alone || answered);
-  return { ...(alone ? { alone } : {}), ...(reads ? { beside: parts.filter((r) => !asked.has(r.id)) } : {}) };
+  return { ...(alone ? { alone } : {}), ...(reads ? { beside: parts.filter((r) => !asked.has(r.id) && !r.folded) } : {}) };
 }
 
 /** `asked`: every record its request is about. */

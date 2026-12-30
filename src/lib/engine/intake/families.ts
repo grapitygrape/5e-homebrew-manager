@@ -44,6 +44,10 @@ export interface IntakeRecord {
   /** The record whose document holds this one's text: a feature another one
    * names among its entries has no document of its own (run.ts `foldParts`). */
   within?: string;
+  /** A species' trait whose text is in the species' own (run.ts `foldTraits`). */
+  folded?: true;
+  /** An own record's hash of the text it has beside its parts (`ownTextHash`). */
+  ownText?: string;
   id: string;
   key: IntakeRecordKey;
   hash: string;
@@ -165,6 +169,30 @@ export function promptText(rec: Obj): Obj {
   return out;
 }
 
+/** Where an own record's `ownText` stands among the parts its answer was made from (state.ts `parts`). */
+export const OWN_TEXT = 'own text';
+
+/**
+ * The hash of an own record's text no other record has: a background's lines
+ * beside its feature, a species' beside its traits. Its other fields are left
+ * out: the exporter reads those itself.
+ */
+export function ownTextHash(prop: string, rec: Obj): string {
+  const isPart = (e: unknown, top: boolean) =>
+    isObj(e) && typeof e.name === 'string' && (prop === 'race' ? top && !!e.name : prop === 'background' && /^Feature:/i.test(e.name));
+  const left = (v: unknown, top = false): unknown =>
+    Array.isArray(v)
+      ? v.filter((e) => !isPart(e, top)).map((e) => left(e))
+      : isObj(v)
+        ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, left(x)]))
+        : v;
+  const texts = (o: Obj): unknown[] =>
+    Object.entries(promptText(o))
+      .sort(([a], [b]) => (a < b ? -1 : 1))
+      .flatMap(([k, v]) => (k === 'entries' ? [left(v, true)] : isObj(v) ? texts(v) : []));
+  return valueHash(texts(rec));
+}
+
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 const lower = (v: unknown) => String(v ?? '').toLowerCase();
 const list = (brew: Obj, prop: string): Obj[] =>
@@ -180,6 +208,7 @@ function makeRecord(
   extra: Partial<IntakeRecord> = {},
 ): IntakeRecord {
   const inline: Obj = {};
+  const own = extra.parent && READS_PARTS.has(key.prop);
   for (const [k, v] of Object.entries(raw))
     if (k.startsWith('foundry') || k === '_foundryMerge') inline[k] = v;
   return {
@@ -188,6 +217,7 @@ function makeRecord(
     hash: recordHash(raw),
     sideKey: SIDE_ARRAY[key.prop] ?? '',
     text: promptText(shown),
+    ...(own ? { ownText: ownTextHash(key.prop, raw) } : {}),
     ...(Object.keys(inline).length ? { inline } : {}),
     ...extra,
   };
