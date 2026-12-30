@@ -393,8 +393,13 @@
               {#if dropped.length}
                 <p>
                   Only the app still has {listNames(dropped, dropped.length)},
-                  as a send took {plural(dropped.length, 'it', 'them')} out, and this
-                  loses that. Update says what can put {plural(
+                  as {dropped.every((l) => l.bySend)
+                    ? 'a send'
+                    : 'a send or an update'} took {plural(
+                    dropped.length,
+                    'it',
+                    'them',
+                  )} out, and this loses that. Update says whether Undo can put {plural(
                     dropped.length,
                     'it',
                     'them',
