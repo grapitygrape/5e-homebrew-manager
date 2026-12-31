@@ -216,7 +216,8 @@ of what a send took out touches none.
 They stay in a document that a newer copy has them in (`keepsEdits`), or the
 file's own value would read as a change to send: one that was sent or updated
 since, by this entry or another that has it, also when that couldn't be logged,
-and one the Undo leaves alone. The rest of the same update's still go. The card
+and one the Undo leaves alone. A version that was only noted since doesn't count,
+though the copies get its time. The rest of the same update's still go. The card
 says how many do which, before and after.
 
 ### Lost documents

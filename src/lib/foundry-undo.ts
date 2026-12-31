@@ -55,6 +55,7 @@ import {
 } from '#lib/api/index.ts';
 import {
   editsUndoOf,
+  inEffect,
   isEdited,
   isLost,
   isNewer,
@@ -423,16 +424,35 @@ async function planOf(
   const keepsCopy = (key: string): boolean =>
     leave.has(key) || isNewer(undo, copyNow(packOf(key), key));
 
-  /** Missing, and in the undo of another entry's update, with the copy it had. */
+  /** In the undo of another entry's later update, with the copy it had: one that wasn't logged, or that lost it. */
   const elsewhere = new Set<string>();
   for (const key of edited) {
     const pack = packOf(key);
-    if (look === 'none' || !pack || undo.wrote[key] !== undefined) continue;
+    if (!pack) continue;
+    for (const [id, l] of Object.entries(log?.rows ?? {})) {
+      if (id === row || !l.docs.some((d) => isUuidOf(d, pack, key))) continue;
+      const its = await getEntryUndo(file, world.key, id)
+        .then(inEffect)
+        .catch(
+          // It may be: staying loses nothing.
+          () => 'unread' as const,
+        );
+      if (
+        its === 'unread' ||
+        (its && its.at > undo.at && its.packs[split(key)[0]] === pack)
+      )
+        elsewhere.add(key);
+    }
+    if (look === 'none' || undo.wrote[key] !== undefined) continue;
     const now = (await readAll(pack, [key])).get(key);
     if (!now && (await isTheirs(pack, key, undo.at))) elsewhere.add(key);
   }
-  /** An update of its own that wrote nothing gave the copies its time. */
-  const noted = lineNow && !isNewer(undo, lineNow) ? lineNow.at : '';
+  /** When a version was only noted: that gave copies its time, though nothing went. */
+  const noted = new Set(
+    Object.values(log?.rows ?? {}).flatMap((l) =>
+      isNewer(undo, l) ? [] : [l.at],
+    ),
+  );
   /**
    * Whether the edits saved in the app stay as they are for one: a copy that's
    * newer has them, or the undo of another entry's update has such a copy.
@@ -440,9 +460,13 @@ async function planOf(
    * whoever sent it, logged or not, and also when Foundry had it already.
    */
   const keepsEdits = (key: string): boolean => {
-    const { at = '' } = copyNow(packOf(key), key) ?? {};
+    const pack = packOf(key);
+    const { at = '' } = copyNow(pack, key) ?? {};
     return (
-      keepsCopy(key) || elsewhere.has(key) || (at > undo.at && at !== noted)
+      keepsCopy(key) ||
+      elsewhere.has(key) ||
+      (!!pack && theirs(pack, key).some((l) => isNewer(undo, l))) ||
+      (at > undo.at && !noted.has(at))
     );
   };
   return {

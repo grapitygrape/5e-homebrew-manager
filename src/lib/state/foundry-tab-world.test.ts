@@ -1377,7 +1377,9 @@ describe('an edit made in Foundry', () => {
     const tab = await opened();
     tick(tab, 'Removed in Foundry');
     await update(tab);
-    expect(cardText(tab)).toMatch(/Saved Not there This file Action, Dexterity save/);
+    expect(cardText(tab)).toMatch(
+      /Saved Not there This file Action, Dexterity save/,
+    );
   });
 
   describe('and Undo', () => {
@@ -1664,6 +1666,110 @@ describe('an edit made in Foundry', () => {
         expect(other.updating.result!.error).toBe('');
         expect(listed(other)).toEqual([['Description', 'file', 'file']]);
       });
+
+      /** Of Wick Eater: it saves an edit of the feat itself, and Foundry has all of it. */
+      const onlySaves = async () => {
+        w.edit(WICK.name, (d) => {
+          (d.system as Obj).prerequisites = { level: 4 };
+        });
+        feats(WICK, 'Eat more.');
+        const tab = await opened();
+        const { what } = tab.comparison!.differences[0];
+        expect(what).toMatch(/Prerequisite/);
+        tick(tab, what);
+        w.log.length = 0;
+        await updated(tab);
+        expect(w.log).toEqual([]);
+        expect(disk.edits).toHaveLength(2);
+      };
+      /** Both undone, the edit of the weight is still there, and an update keeps the 5. */
+      const undoBoth = async () => {
+        feats(WICK, 'Eat more.');
+        const tab = await opened();
+        await undo(tab, true);
+        expect(tab.updating.result).toMatchObject({ error: '', stay: 1 });
+        feats(WAX, 'Eat more.');
+        const other = await opened();
+        await undo(other, true);
+        expect(other.updating.result!.error).toBe('');
+        expect(listed(other)).toEqual([['Description', 'file', 'file']]);
+        await update(other);
+        expect(weight()).toBe(5);
+      };
+
+      it('leaves it once that one was updated since, also with an update of its own after that which wrote nothing', async () => {
+        await kept();
+        feats(WAX, 'Eat more.');
+        await updated(await opened());
+        await onlySaves();
+        await undoBoth();
+      });
+
+      it('leaves it the same when the update of that one could not be logged', async () => {
+        await kept();
+        feats(WAX, 'Eat more.');
+        disk.noLog = true;
+        await (await opened()).update();
+        disk.noLog = false;
+        await onlySaves();
+        await undoBoth();
+      });
+
+      it('takes it back when that one was only looked at since', async () => {
+        await kept();
+        const { rows } = Object.values(disk.log.worlds)[0];
+        const before = structuredClone(rows);
+        // Its text changed, and nothing of that shows in Foundry.
+        feats(WAX);
+        (w.file.brew.feat as Obj[])[0].traitTags = ['Waxen'];
+        w.log.length = 0;
+        const other = await opened();
+        await settle();
+        expect(w.log).toEqual([]);
+        // Its version is noted by itself, which moves the item's copy on.
+        expect(Object.values(disk.log.worlds)[0].rows).not.toEqual(before);
+        expect(listed(other)).toEqual([]);
+        feats(WICK, 'Eat more.');
+        const tab = await opened();
+        await tab.updating.readUndo();
+        expect(cardText(tab)).toContain(
+          'The edits it saved in the app are taken back too.',
+        );
+        await undo(tab, true);
+        expect(tab.updating.result).toMatchObject({ saved: 1, stay: 0 });
+        expect(disk.edits).toEqual([]);
+        expect(listed(tab)).toContainEqual(['Weight', 'foundry', 'foundry']);
+      });
+
+      it.each([
+        { what: 'takes it back', shared: false },
+        { what: 'leaves it', shared: true },
+      ])(
+        'still $what when it is tried again, as the edits could not be saved',
+        async ({ shared }) => {
+          await kept();
+          if (shared) {
+            feats(WAX, 'Eat more.');
+            await updated(await opened());
+          }
+          await onlySaves();
+          feats(WICK, 'Eat more.');
+          const tab = await opened();
+          await tab.updating.readUndo();
+          const { takesBack } = tab.updating;
+          expect(takesBack.stay).toBe(shared ? 1 : 0);
+          disk.noEditSaves = true;
+          await undo(tab, true);
+          expect(tab.updating.result!.error).toContain('The disk is full.');
+          disk.noEditSaves = false;
+          expect(tab.updating.takesBack).toEqual(takesBack);
+          await undo(tab, true);
+          expect(tab.updating.result).toMatchObject({
+            error: '',
+            ...takesBack,
+          });
+        },
+      );
 
       it('leaves it once an update of that one lost the item, which this leaves alone', async () => {
         await kept();
