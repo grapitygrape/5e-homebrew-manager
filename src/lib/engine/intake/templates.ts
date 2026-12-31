@@ -326,6 +326,22 @@ Look for:
 - spells it lets the character cast, when the record has no "additionalSpells" of its own: that native field, under "innate", { "limited": { "3": ["conjure animals|phb"] } } for three casts in all, none coming back; "3e" when each spell of a list has its three. A spell cast in its own way ("with a save DC of 20", "only on yourself") is a cast activity instead;
 - what the GM and the players only talk about (a title's rank, a building and its costs, a story to play out): "keep".
 {{NATIVE}}`,
+  trap: `KIND: traps, hazards and objects
+Each record is something the GM puts on the map: a trap, a hazard (mold, weather, bad ground), or an object (a siege weapon, a barrel, a door). It becomes an actor with one feature that holds all its text, and nobody has read that text yet: your answer goes on the feature. The GM clicks its buttons, and the characters save or are hit. No "type".
+A record with the key prop "action" is one action of an object, an item of its own on the same actor. The converter has read its statblock phrasing ({@hit}, {@dc}, {@damage}), so check its reading first and add only what it misses.
+None of them has a proficiency bonus, an ability to attack with or spellcasting, so every number is the text's own: an attack is "attack": {"flat": true, "bonus": "8"}, a DC is "dc": {"calculation": "", "formula": "15"}, damage has no "@mod".
+Look for:
+- what happens when it is set off: an activity with "activation": {"type": "special", "condition": the trigger in a few words}, a save with its area, damage and conditions, an attack for darts or blades, damage alone when nothing avoids it. Darts that each attack are one attack button, with how many in its "name" ("Dart (roll 1d4 times)");
+- each element of a trap that has several, or that acts on initiative counts: a button each, named for it, the count in its "condition" ("initiative count 20");
+- a trap or hazard with other numbers by level, danger or size: a button for each, named for it ("Levels 5-10");
+- what goes on after (damage at the start of each turn, a save to end it, a check to break free): a button of its own;
+- the check that finds it, the one that knows it for what it is, and the one that disarms it: a "check" activity each, named "Find", "Recognize", "Disarm", with the skill or tool in "associated" and the text's DC. Where several skills do, all of them in one. A spell that ends it stays in the text;
+- how often it works ("five darts", "resets at dawn", "recharges on a 5 or 6"): "uses" the button spends;
+- what breaks it: "system": {"ac": 15, "hp": 20}, plain numbers, when its text gives the thing as a whole an Armor Class or hit points its "sheet" lacks. When only one part of it has them (a lever, one of four pillars), leftOut says which part has which;
+- how an object is worked: when it takes several actions to load, aim and fire, nothing, the text says it. What its text says about one of its actions goes on that action's own answer: a bonus action fires it, so change that button's "activation"; its shots are counted, so the object's record has the "uses" and the action's button spends "itemUses" with "target" "feat:" and the object's name in lower case with hyphens. What it does by itself (it bursts at 0 hit points) is a button with that as its "condition". A spell cast from it is a "cast" activity;
+- what it is immune to, when its "sheet" lacks it: an effect with "transfer": true;
+- numbers that go by whoever made or owns it ("five times your artificer level", "your spell save DC"): leftOut says in one plain sentence what the GM sets or rolls by hand.
+A description of what it looks like or where it is found needs nothing: with only that, "keep".`,
 };
 
 /** The kind's guide with its native and scales parts filled in. */
@@ -360,4 +376,5 @@ export const EXAMPLE_KIND: Readonly<Record<string, string>> = {
   background: 'feature',
   feat: 'feature',
   reward: 'feature',
+  trap: 'creature',
 };

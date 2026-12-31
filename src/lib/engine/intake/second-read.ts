@@ -19,7 +19,7 @@
 import { isObj, type Obj } from '../../util.ts';
 import { overlayExport } from './dry-run.ts';
 import { currentOverlay, overlayRecord, withAccepted } from './overlay.ts';
-import { creatureNumbers, grantedSpells, namedSpell, vehicleNumbers, type RecordDoc } from './reading.ts';
+import { creatureNumbers, grantedSpells, namedSpell, trapKind, trapNumbers, vehicleNumbers, type RecordDoc } from './reading.ts';
 import { parseJsonReply } from './reply.ts';
 import { buildReview, recordParagraphs, type IntakeFiles, type ReviewItem } from './review.ts';
 import type { IntakeRecord } from './families.ts';
@@ -116,7 +116,7 @@ export function documentToRead(doc: Obj): Obj {
   if (doc.type === 'npc') return { type: 'npc', ...creatureNumbers(doc), ...(isObj(doc.summon) ? { summon: documentToRead(doc.summon) } : {}) };
   if (doc.type === 'vehicle') return { type: 'vehicle', ...vehicleNumbers(doc) };
   const system = isObj(doc.system) ? doc.system : {};
-  const out: Obj = { type: doc.type, system: trimmed(system), effects: trimmed(doc.effects ?? []) };
+  const out: Obj = { type: doc.type, ...(isObj(doc.sheet) ? { sheet: doc.sheet } : {}), system: trimmed(system), effects: trimmed(doc.effects ?? []) };
   const acts = isObj(system.activities) ? system.activities : {};
   for (const [id, a] of Object.entries(acts)) {
     if (!isObj(a)) continue;
@@ -175,7 +175,7 @@ export function finishedDocuments(ctx: IntakeContext, files: RunFiles): Map<stri
   const accepted = currentOverlay(files.overlay, files.state);
   const { reading } = overlayExport(ctx.brew, withAccepted(accepted, proposals), ctx.families, ctx.exporter);
   const sides = new Map([...Object.entries(accepted.records), ...proposals.map((p) => [p.id, p] as const)].map(([id, r]) => [id, r.side?.entry]));
-  return new Map([...reading.byRecord].map(([id, d]) => [id, withSpellNames(d.summon ? { ...d.data, summon: d.summon } : d.data, castNames(sides.get(id)), ctx.reading.names)]));
+  return new Map([...reading.byRecord].map(([id, d]) => [id, withSpellNames(d.summon ? { ...d.data, summon: d.summon } : d.actor && trapKind(d.actor) ? { ...d.data, sheet: trapNumbers(d.actor) } : d.data, castNames(sides.get(id)), ctx.reading.names)]));
 }
 
 /** The spells side data casts, by activity id: a document names none until it is in a world. */

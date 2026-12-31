@@ -9,7 +9,8 @@
  *   its feature. Spells, items, feats and optional features are families of
  *   one record each that the planner batches (`batchable`). A vehicle is a
  *   family as a creature is, its stations and weapons among its parts, and a
- *   vehicle upgrade one of a single record.
+ *   vehicle upgrade one of a single record. A trap or hazard is one record; an
+ *   object also has its actions, by a creature's lists.
  *
  *   Each **record** is named as the exporter matches side data to it
  *   (`IntakeRecordKey`, `recordKeyId`), carries the side-data array it would
@@ -31,6 +32,7 @@
  */
 import { isObj, type Obj } from '../../util.ts';
 import { subraceName } from '../json-renderer/race/resolve.ts';
+import { objectParts, readObject } from '../json-renderer/foundry/read/object.ts';
 import { readVehicle, vehicleParts } from '../json-renderer/foundry/read/vehicle.ts';
 import {
   recordHash,
@@ -49,7 +51,8 @@ export type IntakeKind =
   | 'species'
   | 'background'
   | 'feat'
-  | 'reward';
+  | 'reward'
+  | 'trap';
 
 export interface IntakeRecord {
   /** The record whose document holds this one's text: a feature another one
@@ -116,6 +119,9 @@ export const SIDE_ARRAY: Readonly<Record<string, string>> = {
   // A vehicle's parts go by a creature's.
   vehicle: 'foundryVehicle',
   vehicleUpgrade: 'foundryVehicleUpgrade',
+  trap: 'foundryTrap',
+  hazard: 'foundryHazard',
+  object: 'foundryObject',
   class: 'foundryClass',
   subclass: 'foundrySubclass',
   classFeature: 'foundryClassFeature',
@@ -663,6 +669,39 @@ function vehicleFamilies(brew: Obj, resolved?: ResolvedRecords): IntakeFamily[] 
   return out;
 }
 
+/**
+ * One family per object: its own record, which is its text, and its actions.
+ * One with no text has nothing to ask about on its own record, so that is the
+ * family's `parent`, as a creature's is.
+ */
+function objectFamilies(brew: Obj, resolved?: ResolvedRecords): IntakeFamily[] {
+  const out: IntakeFamily[] = [];
+  for (const raw of list(brew, 'object')) {
+    const full = resolvedOf(resolved, 'object', raw);
+    const name = str(raw.name);
+    const source = str(raw.source);
+    if (!name) continue;
+    const { text } = readObject(full as never);
+    const parts = objectParts(full as never);
+    const own: Obj = { ...Object.fromEntries(Object.entries(full).filter(([k]) => k !== 'actionEntries')), ...(text.length && { entries: text }) };
+    const records = [makeRecord({ prop: 'object', name, source }, raw, own, text.length ? {} : { parent: true })];
+    for (const { prop, entry } of parts) {
+      const r = makeRecord({ prop, name: entry.name, source, monsterName: name, monsterSource: source }, entry, entry);
+      if (raw._copy) r.hash = valueHash([r.hash, recordHash(raw)]);
+      records.push(r);
+    }
+    out.push({
+      id: `object:${lower(name)}|${lower(source)}`,
+      kind: 'trap',
+      label: `${name} (object)`,
+      records,
+      batchable: true,
+      meta: { monsterName: name, monsterSource: source },
+    });
+  }
+  return out;
+}
+
 /** A creature's statblock without its traits and actions (they're records). */
 function summaryOf(mon: Obj): Obj {
   const out: Obj = {};
@@ -693,6 +732,9 @@ export function brewFamilies(brew: Obj, resolved?: ResolvedRecords, shown: Obj =
     ...creatureFamilies(brew, resolved),
     ...vehicleFamilies(brew, resolved),
     ...single(brew, ['vehicleUpgrade'], 'vehicle', 'vehicle upgrade', resolved),
+    ...single(brew, ['trap'], 'trap', 'trap', resolved),
+    ...single(brew, ['hazard'], 'trap', 'hazard', resolved),
+    ...objectFamilies(brew, resolved),
   ]);
 }
 

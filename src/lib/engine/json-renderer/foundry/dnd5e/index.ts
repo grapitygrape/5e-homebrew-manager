@@ -36,6 +36,7 @@ import { CLASS_KEYS, classesToFoundry } from './class.ts';
 import { expandedListCount, spellListsToFoundry } from './feature-spells.ts';
 import { spellToFoundry } from './spell.ts';
 import { creatureToFoundry } from './creature.ts';
+import { objectToFoundry, trapToFoundry } from './trap.ts';
 import { vehicleToFoundry, vehicleUpgradeToFoundry } from './vehicle.ts';
 import { itemExported, itemToFoundry } from './item.ts';
 import { featToFoundry } from './feat.ts';
@@ -95,6 +96,8 @@ export interface FoundryTypeWriter {
   write?: (
     entity: Entity,
     ctx: FoundryExportContext,
+    /** The brew key the record is under: its own, or one it covers. */
+    prop: string,
   ) => ExportedDocument | ExportedDocument[];
   /** The whole file at once, for a family whose documents link to each other. */
   writeAll?: (
@@ -191,6 +194,21 @@ export const FOUNDRY_TYPES: FoundryTypeWriter[] = [
     label: 'Vehicle Upgrades',
     documentName: 'Item',
     write: vehicleUpgradeToFoundry,
+  },
+  {
+    // To put on the map, as dnd5e's own are (`trap.ts`).
+    key: 'trap',
+    label: 'Traps and Hazards',
+    documentName: 'Actor',
+    write: trapToFoundry,
+    covers: ['hazard'],
+  },
+  {
+    // Siege weapons, barrels, doors.
+    key: 'object',
+    label: 'Objects',
+    documentName: 'Actor',
+    write: objectToFoundry,
   },
   {
     key: 'item',
@@ -544,11 +562,15 @@ export function exportForFoundry(
         const asked = peeked?.type;
         const own = recordContext(ctx, entity);
         const docs = [
-          write(entity, {
-            ...own,
-            ...(typeof asked === 'string' && { sideDataType: asked }),
-            ...sideDataGives(peeked),
-          }),
+          write(
+            entity,
+            {
+              ...own,
+              ...(typeof asked === 'string' && { sideDataType: asked }),
+              ...sideDataGives(peeked),
+            },
+            prop,
+          ),
         ].flat();
         // The record's own document comes first (a background's feature
         // after it says its own origin).

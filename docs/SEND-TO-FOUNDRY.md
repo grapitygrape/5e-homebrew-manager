@@ -32,7 +32,8 @@ Homebrew text says what a feature does; Foundry needs it as attacks, saves, uses
    - Open a kind to see its entries. **Prepared** says how far each one's translation is, and the column beside it how it stands in your world: not sent, sent and when, changed since it was sent, removed or missing in Foundry, or there in a version unknown to the app. **Send again to link** means an entry went before one it links to: send it again and the link works.
    - **Not sent** and **Changed since sent** list only those entries. With a search or one of these on, a kind's box ticks just what is shown.
    - A class goes with its features, a species with its traits, and a vehicle with its weapons and stations.
-   - Below the list, **Can't go to Foundry yet** names the entries of kinds we can't write, such as traps and objects.
+   - Below the list, **Can't go to Foundry yet** names the entries of kinds we can't write, such as cults and character creation options.
+   - A trap, a hazard or an object (a siege weapon, a barrel) is an actor to put on the map. Its one feature holds the text, and its buttons roll the saves, attacks and checks. An object's actions are features of their own.
    - A reward (a blessing, a charm, a boon, a curse) is a feature to drop on a character's sheet. When an item gives one, the AI gets the reward's text with it, so a cursed item can carry its curse.
    - Validate all content in Foundry before using, conversion can miss things ~1-5% of the time.
 3. **Look over.** You only see the entries that need you, with the book's text beside what Foundry will get:

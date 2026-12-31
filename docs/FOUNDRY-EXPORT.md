@@ -708,6 +708,24 @@ epic one, and many books have boons for lower levels. The translation says which
 are epic. A used-up charm stays on the sheet with no uses left: nothing in dnd5e
 removes a feature by itself.
 
+## Traps, hazards and objects
+
+Each is an `npc` actor, as in dnd5e's own compendia, with "Trap", "Hazard" or
+"Object" as its custom creature type:
+
+| From the site record | dnd5e |
+| --- | --- |
+| `trap`, `hazard` entries | one feature with the whole text, led by its type line |
+| an object's `ac`, `hp`, `size`, `speed`, immunities | the actor's own. The Armor Class is "natural", so cover and bonuses count |
+| an object's `hp` in words ("three times your level") | a line in its text |
+| `actionEntries` | an item each, as a creature's actions |
+| `objectType` `SW` | the Siege Weapon subtype, and a folder of its own |
+
+A trap has no fields for what it does, so the export says its text is unread and
+the translation gives the feature its buttons: a save or an attack when it goes
+off, a check to find it and one to disarm it. An Armor Class or hit points in that
+text go on the actor. Traps and hazards share a compendium; objects have one.
+
 ## Where it's built
 
 The readers, the dnd5e writers, the schema reference and `compare.ts` are

@@ -361,7 +361,8 @@ function partsBeside(ctx: IntakeContext, id: string, asked: ReadonlySet<string>,
   const { prop } = ctx.record.get(id)!.key;
   const family = ctx.family.get(ctx.familyOfRecord.get(id)!)!;
   // A subrace's or a copy's may be asked about with another's, so not all of them come with it even the first time.
-  const elsewhere = ctx.record.get(id)!.parent && (family.kind === 'creature' || family.kind === 'vehicle' || (family.kind === 'species' && mayShare(family)));
+  // An object's text says how its actions are used, so they come with it.
+  const elsewhere = prop === 'object' || ctx.record.get(id)!.parent && (family.kind === 'creature' || family.kind === 'vehicle' || (family.kind === 'species' && mayShare(family)));
   if (!rec && !elsewhere) return {};
   const parts = family.records.filter((r) => r.id !== id && !r.within);
   if (!rec) return { beside: parts.filter((r) => !asked.has(r.id) && !r.folded) };
@@ -494,7 +495,7 @@ export function replyInputs(ctx: IntakeContext, call: PlannedCall): ReplyInput[]
     const fam = ctx.family.get(ctx.familyOfRecord.get(pr.id) ?? '');
     // A species', background's, class's or subclass's native fields quote its traits' text, and a creature's summon may.
     const quoteText =
-      fam && (READS_PARTS.has(rec.key.prop) || rec.key.prop === 'monster' || rec.key.prop === 'vehicle')
+      fam && (READS_PARTS.has(rec.key.prop) || ['monster', 'vehicle', 'object'].includes(rec.key.prop))
         ? fam.records.map((r) => r.text)
         : [rec.text, ...namedConditions(rec.text, ctx.brew)];
     // dnd5e's own classes' too: most subclasses and feats are for one of them.

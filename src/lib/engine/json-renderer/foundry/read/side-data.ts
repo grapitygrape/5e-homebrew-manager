@@ -19,7 +19,7 @@
  *     (`className`, `classSource`); a class feature its class and `level`;
  *     a subclass feature also its subclass (`subclassShortName`,
  *     `subclassSource`); a creature's trait or action its creature
- *     or vehicle (`monsterName`, `monsterSource`); a species trait its species
+ *     vehicle or object (`monsterName`, `monsterSource`); a species trait its species
  *     (`raceName`, `raceSource`); a background feature its background.
  *   - Base items look in `foundryBaseitem`, then `foundryItem` (the import
  *     tool reads every item's from `foundryItem`).
@@ -79,6 +79,10 @@ export const SIDE_KEYS: Readonly<Record<string, string[]>> = {
   // go by a creature's lists.
   vehicle: ['foundryVehicle'],
   vehicleUpgrade: ['foundryVehicleUpgrade'],
+  // Nor these three. An object's actions go by a creature's list too.
+  trap: ['foundryTrap'],
+  hazard: ['foundryHazard'],
+  object: ['foundryObject'],
   trait: ['foundryMonsterTrait'],
   action: ['foundryMonsterAction'],
   bonus: ['foundryMonsterBonus'],

@@ -25,6 +25,7 @@ import { recordKeyId, type IntakeRecordKey } from './state.ts';
 import { subraceName } from '../json-renderer/race/resolve.ts';
 import { leadsOf, ownersFirst, type IntakeFamily } from './families.ts';
 import { UNLINKED_PACK } from '../json-renderer/foundry/dnd5e/ids.ts';
+import { FLAG_SCOPE } from '../json-renderer/foundry/dnd5e/spell.ts';
 
 /** The flag scope the markers use. */
 export const INTAKE_FLAG = 'hbm-intake';
@@ -188,7 +189,9 @@ export function readExport(exp: ExportLike): ExportReading {
       const creature = own && data.type === 'feat' ? byRecord.get(own) : undefined;
       if (creature?.data.type === 'npc') creature.summon = data;
       // A table in a record's text is a document of its own, not the record's.
-      if (own && !byRecord.has(own) && pack.key !== 'table')
+      // A trap's, hazard's or object's is the feature of its text, which has the marker; one with no text is its actor.
+      const onFeature = !flagOf(data) && trapKind(data);
+      if (own && !byRecord.has(own) && pack.key !== 'table' && !onFeature)
         byRecord.set(own, { pack: pack.key, data, notes, gaps: doc.gaps, ...(doc.repeats && { repeats: doc.repeats }) });
       for (const item of Array.isArray(data.items) ? data.items : []) {
         if (!isObj(item)) continue;
@@ -200,7 +203,11 @@ export function readExport(exp: ExportLike): ExportReading {
           pack: pack.key,
           data: item,
           actor: data,
-          notes: notes.filter((n) => n.startsWith(prefix)).map((n) => n.slice(prefix.length)),
+          notes: [
+            ...notes.filter((n) => n.startsWith(prefix)).map((n) => n.slice(prefix.length)),
+            // What its fields say of an object's numbers in words is for its own record.
+            ...(onFeature && id === own ? notes.filter((n) => /^(?:Armor Class|Hit Points): /.test(n)) : []),
+          ],
           gaps: doc.gaps?.filter((g) => g.text.startsWith(prefix)),
         });
       }
@@ -280,6 +287,26 @@ export function namedSpell(spell: Obj, names: ReadonlyMap<string, string>): Obj 
   return { name, ...spell, uuid: own ? "this book's own spell, linked when it is sent" : uuid };
 }
 
+const TRAPS: ReadonlySet<unknown> = new Set(['trap', 'hazard', 'object']);
+/** Which of the three an actor is, a trap, a hazard or an object; undefined for any other. */
+export function trapKind(actor: Obj | undefined): string | undefined {
+  const flags = isObj(actor?.flags) ? actor.flags[FLAG_SCOPE] : undefined;
+  const kind = String(isObj(flags) ? flags.exporter : '').split('@')[0];
+  return TRAPS.has(kind) ? kind : undefined;
+}
+
+/** The Armor Class and hit points a trap's, hazard's or object's actor has, without the ones it lacks. */
+export function trapNumbers(actor: Obj): Obj {
+  const s = isObj(actor.system) ? actor.system : {};
+  const at = isObj(s.attributes) ? s.attributes : {};
+  const ac = isObj(at.ac) ? at.ac.flat : null;
+  const hp = isObj(at.hp) ? at.hp.max : null;
+  const traits = isObj(s.traits) ? s.traits : {};
+  const set = (v: unknown): unknown[] => (isObj(v) && Array.isArray(v.value) ? v.value : []);
+  const immune = [...set(traits.di), ...set(traits.ci)];
+  return { ...(ac ? { armorClass: ac } : {}), ...(hp ? { hitPoints: hp } : {}), ...(immune.length ? { immuneTo: immune } : {}) };
+}
+
 /** A creature's document in short: what its own record is asked about. */
 export function creatureNumbers(doc: Obj): Obj {
   const s = isObj(doc.system) ? doc.system : {};
@@ -327,6 +354,7 @@ export function readingOf(doc: RecordDoc, names: ReadonlyMap<string, string>): O
   const out: Obj = { type: d.type };
   if (d.type === 'npc') return { ...out, ...creatureNumbers(d) };
   if (d.type === 'vehicle') return { ...out, ...vehicleNumbers(d) };
+  if (doc.actor && trapKind(doc.actor)) out.sheet = trapNumbers(doc.actor);
   if (isObj(s.type)) {
     const t = pruneDefaults(s.type);
     if (!empty(t)) out.subtype = t;

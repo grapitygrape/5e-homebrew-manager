@@ -242,6 +242,10 @@ const LAYOUTS: Record<string, (c: LayoutContext) => Layout> = {
       );
       return name ? [name] : undefined;
     },
+  trap: () => (doc) => [doc.origin?.prop === 'hazard' ? 'Hazards' : 'Traps'],
+  object: () => (doc) => [
+    record(doc).objectType === 'SW' ? 'Siege Weapons' : 'Objects',
+  ],
   reward: () => rewardLayout,
   boon: () => rewardLayout,
 };

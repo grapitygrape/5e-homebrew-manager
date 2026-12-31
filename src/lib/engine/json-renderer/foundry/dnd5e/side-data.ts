@@ -170,7 +170,9 @@ import {
 import { itemGrant } from './advancement.ts';
 import { itemToFoundry, retypeLoot } from './item.ts';
 import { readItem } from '../read/item.ts';
+import { objectAsCreature } from '../read/object.ts';
 import { vehicleAsCreature } from '../read/vehicle.ts';
+import { ownFeature, TRAP_PROPS } from './trap.ts';
 import { recordContext } from './rules.ts';
 import { compendiumUuid, stableId, UNLINKED_PACK } from './ids.ts';
 import {
@@ -2602,6 +2604,9 @@ const PACK_OF: Readonly<Record<string, string>> = {
   monster: 'monster',
   vehicle: 'vehicle',
   vehicleUpgrade: 'vehicleUpgrade',
+  trap: 'trap',
+  hazard: 'trap',
+  object: 'object',
   ...Object.fromEntries(CREATURE_FEATURE_PROPS.map((p) => [p, 'monster'])),
   class: 'class',
   subclass: 'class',
@@ -2902,13 +2907,18 @@ export function applySideDataToExport(
         // On a copy, so side data that can't be read leaves the document
         // as the writer made it.
         const data = clone(doc.data);
-        const { summons, rest } =
+        const { summons, rest: all } =
           origin.prop === 'monster'
             ? splitSummons(found.data)
             : { summons: [], rest: found.data };
+        // A trap's, hazard's or object's goes on the feature of its text.
+        const trap = TRAP_PROPS.has(origin.prop);
+        const { target, rest } = trap
+          ? trapTarget(data, all)
+          : { target: data, rest: all };
         let res: SideDataResult;
         try {
-          res = applySideData(data, rest, {
+          res = applySideData(target, rest, {
             ctx,
             prop: origin.prop,
             record: origin.record,
@@ -2957,7 +2967,10 @@ export function applySideDataToExport(
             (isObject(base?.custom) && base.custom.enabled === true))
         )
           doc.notes = doc.notes.filter((n) => n !== 'no damage roll');
-        doc.notes.push(...sideNote(found, res), ...res.notes);
+        const at = trap ? `${String(target.name)}: ` : '';
+        doc.notes.push(
+          ...[...sideNote(found, res), ...res.notes].map((n) => at + n),
+        );
         // Loot that now does something is written as another type.
         if (data.type === 'loot' && ITEM_PROPS.has(origin.prop)) {
           const note = retypeLoot(
@@ -2976,6 +2989,14 @@ export function applySideDataToExport(
         creatureItems(
           doc,
           vehicleAsCreature(origin.record),
+          ctx,
+          index,
+          resolve,
+        );
+      if (origin.prop === 'object')
+        creatureItems(
+          doc,
+          objectAsCreature(origin.record),
           ctx,
           index,
           resolve,
@@ -3011,7 +3032,10 @@ export function applySideDataToExport(
     const prop = PROP_OF[e.key];
     if (
       !written.has(PACK_OF[prop]) &&
-      !(CREATURE_FEATURE_PROPS.includes(prop) && written.has('vehicle'))
+      !(
+        CREATURE_FEATURE_PROPS.includes(prop) &&
+        (written.has('vehicle') || written.has('object'))
+      )
     )
       continue;
     failed.push({
@@ -3134,6 +3158,29 @@ function sideNote(
     : [];
 }
 
+/**
+ * What of a trap's, hazard's or object's side data goes on which: its Armor
+ * Class and hit points (`system.attributes`) on the actor, everything else on
+ * the feature of its text. An object with no text has no such feature, so
+ * there the rest goes on the actor, as a creature's does.
+ */
+function trapTarget(
+  actor: ExportedDocument['data'],
+  side: SideData,
+): { target: Raw & { _id: string }; rest: SideData } {
+  const system = isObject(side.system) ? side.system : {};
+  const { attributes, ...others } = system;
+  if (isObject(attributes)) {
+    const at = (actor.system as Raw).attributes as Raw;
+    for (const [k, v] of Object.entries(attributes))
+      at[k] = isObject(v) ? { ...(isObject(at[k]) ? at[k] : {}), ...v } : v;
+  }
+  return {
+    target: ownFeature(actor) ?? actor,
+    rest: { ...side, ...(side.system != null && { system: others }) },
+  };
+}
+
 /** Side data for each of a creature's traits and actions, on its items. */
 function creatureItems(
   doc: ExportedDocument,
@@ -3147,6 +3194,8 @@ function creatureItems(
   ) as (Raw & {
     _id: string;
   })[];
+  // An object's text may go by the name of its one attack.
+  const own = ownFeature(doc.data);
   for (const prop of CREATURE_FEATURE_PROPS)
     for (const e of Array.isArray(rec[prop]) ? (rec[prop] as Raw[]) : []) {
       if (!isObject(e) || !e.name) continue;
@@ -3160,8 +3209,9 @@ function creatureItems(
       const want = featureName(e.name);
       const named = items.filter(
         (i) =>
-          String(i.name).toLowerCase() === String(e.name).toLowerCase() ||
-          featureName(i.name) === want,
+          i !== own &&
+          (String(i.name).toLowerCase() === String(e.name).toLowerCase() ||
+            featureName(i.name) === want),
       );
       const item = named.find((i) => itemKind(i) === prop) ?? named[0];
       if (!item) {
@@ -3290,7 +3340,7 @@ function unmatchedReason(
   if (CREATURE_FEATURE_PROPS.includes(prop)) {
     const monster = origins.find(
       (o) =>
-        (o.prop === 'monster' || o.prop === 'vehicle') &&
+        ['monster', 'vehicle', 'object'].includes(o.prop) &&
         String(o.record.name).toLowerCase() ===
           String(e.entry.monsterName ?? '').toLowerCase(),
     );

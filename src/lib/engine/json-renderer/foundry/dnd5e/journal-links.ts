@@ -76,6 +76,7 @@ import { optionalFeatureId } from './optionalfeature.ts';
 import { rewardId } from './reward.ts';
 import { lineageId, raceId, speciesName } from './race.ts';
 import { spellId } from './spell.ts';
+import { trapId } from './trap.ts';
 import { vehicleId, vehicleUpgradeId } from './vehicle.ts';
 import type { ExportFiles } from './index.ts';
 import {
@@ -243,6 +244,18 @@ export function ownRecordLink(
         ? {
             key: 'vehicle',
             id: vehicleId(str(r.source), str(r.name)),
+            documentName: 'Actor',
+          }
+        : null;
+    }
+    case 'trap':
+    case 'hazard':
+    case 'object': {
+      const r = find(tag);
+      return r
+        ? {
+            key: tag === 'object' ? 'object' : 'trap',
+            id: trapId(str(r.source), str(r.name), tag),
             documentName: 'Actor',
           }
         : null;

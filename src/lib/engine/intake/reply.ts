@@ -31,7 +31,7 @@ import type { IntakeReference } from '../json-renderer/foundry/intake/types.ts';
 import { activity, type ActivityType } from '../json-renderer/foundry/dnd5e/activities.ts';
 import { LINK_TAGS, splitLinkTag } from '../json-renderer/core/tag-registry.ts';
 import { expandPaths } from '../json-renderer/foundry/dnd5e/side-data.ts';
-import { sideEntryKeys, taggedSpell, type RecordDoc } from './reading.ts';
+import { sideEntryKeys, taggedSpell, trapKind, type RecordDoc } from './reading.ts';
 import type { OwnCreature } from './prompt.ts';
 import { recordKeyId, valueHash, type IntakeRecordKey } from './state.ts';
 import { NATIVE_FIELDS } from './templates.ts';
@@ -706,6 +706,31 @@ function checkCreature(c: Checker, where: string, input: ReplyInput & { creature
   return other.length || Object.keys(at).length ? { ...rest, ...(Object.keys(at).length ? { attributes: at } : {}) } : undefined;
 }
 
+/**
+ * A trap's, hazard's or object's own record: its Armor Class and hit points as
+ * plain numbers, each in its text, for its actor. The rest is for the feature
+ * of its text; one with no text has none. Returns the numbers as its actor has
+ * them.
+ */
+function checkTrap(c: Checker, where: string, input: ReplyInput, r: Obj, system: Obj | undefined): Obj | undefined {
+  if (r.type) c.errors.push(`${where}: it is an actor with a feature, whatever it does: leave "type" out`);
+  if (input.doc?.data.type === 'npc')
+    for (const k of ['activities', 'effects'])
+      if (Array.isArray(r[k]) && r[k].length) c.errors.push(`${where}: it has no text of its own, so nothing to put "${k}" on: only "system" with "ac" and "hp". What it does is on its actions' records`);
+  if (!system) return undefined;
+  const { ac, hp, ...rest } = system;
+  const at: Obj = {};
+  for (const [k, v] of Object.entries({ ac, hp })) {
+    if (v == null) continue;
+    const n = typeof v === 'number' ? v : NaN;
+    if (!Number.isInteger(n) || n < 1) c.errors.push(`${where}: "${k}" is a plain number, not ${JSON.stringify(v)}`);
+    else if (!c.hasNumber(n)) c.errors.push(`${where}: ${k} ${n} isn't in the record's text (one worked out from it is assumed: name ${n} in a leftOut with "assumed": true)`);
+    else at[k] = k === 'ac' ? { calc: 'natural', flat: n } : { value: n, max: n };
+  }
+  const out = { ...rest, ...(Object.keys(at).length ? { attributes: at } : {}) };
+  return Object.keys(out).length ? out : undefined;
+}
+
 /** The numbers a vehicle's own record may give, with where its document has them and how a leftOut speaks of them. */
 const VEHICLE_NUMBERS: Readonly<Record<string, (n: number) => Obj>> = {
   ac: (n) => ({ attributes: { ac: { calc: 'natural', flat: n } } }),
@@ -1079,6 +1104,7 @@ export function checkReply(
     }
     if (input.creature) system = checkCreature(c, where, { ...input, creature: input.creature }, r, system, activitiesIn, leftOut);
     if (input.key.prop === 'vehicle') system = checkVehicle(c, where, input, r, system, leftOut);
+    if (['trap', 'hazard', 'object'].includes(input.key.prop)) system = checkTrap(c, where, input, r, system);
     if (verdict !== 'change') return finish();
 
     // Scales first: activities may use them.
@@ -1343,12 +1369,12 @@ export function checkReply(
         for (const s of Array.isArray(check.associated) ? check.associated : [])
           c.enumIs(`${aw} check`, s, [...e.skills, ...e.tools, ...e.toolTypes]);
       }
-      // A vehicle has no proficiency bonus and no one's spellcasting.
-      const onVehicle = doc?.actor?.type === 'vehicle';
+      // A vehicle has no proficiency bonus and no one's spellcasting, nor has a trap or an object any that mean something.
+      const onVehicle = doc?.actor?.type === 'vehicle' ? 'a vehicle' : { trap: 'a trap', hazard: 'a hazard', object: 'an object' }[trapKind(doc?.actor) ?? ''];
       if (onVehicle && [save?.dc, check?.dc].some((dc) => isObj(dc) && dc.calculation))
-        c.errors.push(`${aw}: a vehicle works out no DC by itself: write the text's number as "dc": {"calculation": "", "formula": "15"}. When the text gives none, leave the save out and say in leftOut what to roll`);
+        c.errors.push(`${aw}: ${onVehicle} works out no DC by itself: write the text's number as "dc": {"calculation": "", "formula": "15"}. When the text gives none, leave the save out and say in leftOut what to roll`);
       if (onVehicle && /@(?:prof|attributes\.prof|mod)\b/.test(JSON.stringify([rest.attack, rest.damage, rest.healing, rest.save])))
-        c.errors.push(`${aw}: "@prof" and "@mod" are nothing on a vehicle: write the text's own numbers`);
+        c.errors.push(`${aw}: "@prof" and "@mod" are nothing on ${onVehicle}: write the text's own numbers`);
       for (const [i, dc] of [save ? (isObj(save.dc) ? save.dc : {}) : undefined, check?.dc].entries()) {
         if (!isObj(dc)) continue;
         c.enumIs(`${aw} dc`, dc.calculation, ['', 'spellcasting', ...ABL]);
@@ -1384,9 +1410,9 @@ export function checkReply(
         c.errors.push(`${aw}: who has this casts no spells, so the DC "spellcasting" lacks an ability modifier. Write the ability it is worked out with in the text or in the class's other features ("calculation": "str"), else the one the attack or feature is used with, with "assumed": true in leftOut. If its user does have a spellcasting ability, say so there`);
       const atk = isObj(full.attack) ? full.attack : undefined;
       if (atk && onVehicle) {
-        // With an ability its weapon would add the vehicle's modifier to the damage too.
+        // With an ability its weapon would add its modifier to the damage too.
         atk.ability = 'none';
-        if (!atk.flat || !/\d/.test(String(atk.bonus ?? ''))) c.errors.push(`${aw}: a vehicle adds nothing to an attack by itself: "attack": {"flat": true, "bonus": "6"} with the whole bonus the text gives`);
+        if (!atk.flat || !/\d/.test(String(atk.bonus ?? ''))) c.errors.push(`${aw}: ${onVehicle} adds nothing to an attack by itself: "attack": {"flat": true, "bonus": "6"} with the whole bonus the text gives`);
         else if (/^\s*\+?\d+\s*$/.test(String(atk.bonus)) && !c.hasNumber(Number(atk.bonus))) c.errors.push(`${aw}: a bonus of ${String(atk.bonus)} to hit isn't in the record's text`);
       }
       if (atk) {
@@ -1399,7 +1425,7 @@ export function checkReply(
         if (crit != null && !(Number.isInteger(crit) && Number(crit) > 1 && Number(crit) <= 20)) c.errors.push(`${aw} critical threshold: ${String(crit)}`);
         // Weapons add the proficiency bonus; a ring or a wand doesn't.
         const kind = isObj(system?.type) && system.type.value ? system.type.value : ourSubtype;
-        const adds = onVehicle || finalType === 'weapon' || isSpell || !DOC_TYPES.includes(finalType) || (finalType === 'equipment' && !NO_PROFICIENCY.has(String(kind)));
+        const adds = !!onVehicle || finalType === 'weapon' || isSpell || !DOC_TYPES.includes(finalType) || (finalType === 'equipment' && !NO_PROFICIENCY.has(String(kind)));
         // Taken off ("a penalty equal to your proficiency bonus") it isn't counted twice.
         if (adds && !atk.flat && /(?<!-\s*)@(?:attributes\.)?prof\b/.test(String(atk.bonus ?? ''))) {
           // Written as the whole bonus it can only be the one dnd5e adds itself.
@@ -1819,8 +1845,8 @@ export function checkReply(
       // An empty list of effects says the item has none; the schema wants one left out.
       const { effects: listed, ...rest } = result.side?.entry ?? {};
       const shown = Array.isArray(listed) && !listed.length ? rest : result.side?.entry;
-      // A vehicle's own and a cult boon's have no place in a file (families.ts `SIDE_ARRAY`), so the schema knows none.
-      if (result.side && !['foundryVehicle', 'foundryBoon'].includes(result.side.array))
+      // Some have no place in a file (families.ts `SIDE_ARRAY`), so the schema knows none.
+      if (result.side && !['foundryVehicle', 'foundryBoon', 'foundryTrap', 'foundryHazard', 'foundryObject'].includes(result.side.array))
         for (const m of opts
           .validate({ _meta: meta, [result.side.array]: [shown] })
           .filter((m) => !fileOwn.has(m))

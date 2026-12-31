@@ -182,6 +182,7 @@ const KIND: Readonly<Record<SendGroup, string>> = {
   spell: 'Spell',
   creature: 'Creature',
   vehicle: 'Vehicle',
+  trap: 'Trap',
   feature: 'Class',
   species: 'Species',
   background: 'Background',
@@ -197,6 +198,8 @@ const KIND_OF_PROP: Readonly<Record<string, string>> = {
   optionalfeature: 'Optional feature',
   vehicleUpgrade: 'Vehicle upgrade',
   boon: 'Cult boon',
+  hazard: 'Hazard',
+  object: 'Object',
   adventure: 'Adventure',
 };
 
@@ -209,6 +212,7 @@ const PARTS: Readonly<Record<string, [string, string]>> = {
   subrace: ['trait', 'traits'],
   monster: ['trait or action', 'traits and actions'],
   vehicle: ['part', 'parts'],
+  object: ['action', 'actions'],
 };
 
 /**

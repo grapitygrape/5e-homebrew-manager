@@ -23,6 +23,8 @@ import {
   sideKey,
   creatureNumbers,
   vehicleNumbers,
+  trapKind,
+  trapNumbers,
   readExport,
   withSideData,
   type ExportLike,
@@ -144,6 +146,11 @@ export function documentLines(doc: RecordDoc | undefined): string[] {
   if (d.type === 'npc') {
     const n = creatureNumbers(d);
     lines[0] += `: Armor Class ${String(n.armorClass)}, ${String(n.hitPoints)} hit points`;
+  }
+  if (doc.actor && trapKind(doc.actor)) {
+    const n = trapNumbers(doc.actor);
+    if (n.armorClass) lines[0] += `, Armor Class ${String(n.armorClass)}`;
+    if (n.hitPoints) lines[0] += `, ${String(n.hitPoints)} hit points`;
   }
   if (doc.summon) lines.push(`  "${String(doc.summon.name)}"`, ...documentLines({ ...doc, data: doc.summon, summon: undefined }).map((l) => `  ${l}`));
   for (const a of Object.values(isObj(s.activities) ? s.activities : {})) if (isObj(a)) lines.push(`  ${activityLine(a, d)}`);

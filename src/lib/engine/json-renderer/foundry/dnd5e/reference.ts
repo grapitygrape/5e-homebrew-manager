@@ -1035,6 +1035,188 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
     ],
   },
   {
+    id: 'trap',
+    label: 'Trap, hazard or object',
+    group: 'Actors',
+    document: 'Actor',
+    foundryType: 'npc',
+    brewKeys: ['trap', 'hazard', 'object'],
+    summary:
+      'A trap, a hazard or an object (a ballista, a door) as an actor to put on the map, as dnd5e has its own: an NPC of a kind written in ("Trap"). Its text is one feature, with whatever side data has it do; an object also has its statistics, and its actions as a creature has them.',
+    maps: { 'system.abilities': '<ability>' },
+    fields: [
+      ITEM_COMMON[0],
+      { path: 'name', type: 'string', description: 'The name.', from: 'name' },
+      { path: 'type', type: 'string', description: '"npc".' },
+      FOLDER,
+      ...ITEM_COMMON.filter(
+        (f) =>
+          f.path.startsWith('system.source.') ||
+          f.path.startsWith('flags.') ||
+          f.path === 'system.identifier',
+      ),
+      {
+        path: 'system.abilities.<ability>.value',
+        type: 'number',
+        description: "An object's score; 10 where there is none.",
+        from: 'str, dex, con, int, wis, cha',
+      },
+      {
+        path: 'system.abilities.<ability>.proficient',
+        type: 'number',
+        description: '0.',
+      },
+      {
+        path: 'system.attributes.ac.calc',
+        type: '"natural" | "flat"',
+        description:
+          '"natural" with the printed value, so cover and other bonuses add to it; "flat" where there is none.',
+        from: 'ac',
+      },
+      {
+        path: 'system.attributes.ac.flat',
+        type: 'number | null',
+        description: "An object's Armor Class; null for a trap or hazard.",
+        from: 'ac',
+      },
+      {
+        path: 'system.attributes.hp.value',
+        type: 'number',
+        description: "An object's Hit Points; 0 where there are none.",
+        from: 'hp',
+      },
+      {
+        path: 'system.attributes.hp.max',
+        type: 'number',
+        description: 'The same.',
+        from: 'hp',
+      },
+      {
+        path: 'system.attributes.hp.formula',
+        type: 'string',
+        description: 'The dice beside them ("5d10"), when there are any.',
+        from: 'hp',
+      },
+      {
+        path: 'system.attributes.movement.units',
+        type: 'string',
+        description: '"ft".',
+      },
+      {
+        path: 'system.attributes.movement.hover',
+        type: 'boolean',
+        description: 'Whether it hovers.',
+        from: 'speed',
+      },
+      ...['walk', 'fly', 'swim', 'climb', 'burrow'].map((m) => ({
+        path: `system.attributes.movement.${m}`,
+        type: 'string',
+        description: `An object's ${m} speed in feet.`,
+        from: `speed.${m}`,
+      })),
+      {
+        path: 'system.attributes.senses.units',
+        type: 'string',
+        description: '"ft".',
+      },
+      {
+        path: 'system.attributes.senses.ranges',
+        type: 'object',
+        description: 'Empty where it has no senses.',
+      },
+      ...['darkvision', 'blindsight', 'tremorsense', 'truesight'].map((x) => ({
+        path: `system.attributes.senses.ranges.${x}`,
+        type: 'number',
+        description: `An object's ${x} range in feet.`,
+        from: 'senses',
+      })),
+      {
+        path: 'system.attributes.senses.special',
+        type: 'string',
+        description: 'Any sense line that is more than a range.',
+        from: 'senses',
+      },
+      {
+        path: 'system.details.cr',
+        type: 'null',
+        description: 'null: none has a Challenge Rating.',
+      },
+      {
+        path: 'system.details.type.value',
+        type: 'string',
+        description:
+          '"custom"; the creature type of an object that has one ("construct").',
+        from: 'creatureType',
+      },
+      {
+        path: 'system.details.type.custom',
+        type: '"Trap" | "Hazard" | "Object" | ""',
+        description: 'What it is.',
+      },
+      {
+        path: 'system.details.type.subtype',
+        type: 'string',
+        description: '"Siege Weapon" for one, else empty.',
+        from: 'objectType',
+      },
+      {
+        path: 'system.details.type.swarm',
+        type: 'string',
+        description: 'Empty.',
+      },
+      {
+        path: 'system.details.biography.value',
+        type: 'html',
+        description: 'Empty: its text is on its feature.',
+      },
+      {
+        path: 'system.details.biography.public',
+        type: 'html',
+        description: 'Empty.',
+      },
+      {
+        path: 'system.traits.size',
+        type: 'string',
+        description: '"med" for a trap or hazard.',
+        from: 'size',
+      },
+      ...DAMAGE_TRAITS,
+      {
+        path: 'prototypeToken.name',
+        type: 'string',
+        description: 'The name.',
+        from: 'name',
+      },
+      {
+        path: 'prototypeToken.width',
+        type: 'number',
+        description: "The token's squares.",
+        from: 'size',
+      },
+      {
+        path: 'prototypeToken.height',
+        type: 'number',
+        description: "The token's squares.",
+        from: 'size',
+      },
+      {
+        path: 'prototypeToken.disposition',
+        type: '-2 | 0',
+        description:
+          '-2 (secret) for a trap or hazard, 0 (neutral) for an object.',
+      },
+      {
+        path: 'items',
+        type: 'Item[]',
+        description:
+          "The feature of its text, and an object's actions (Creature feature, Natural weapon).",
+        from: 'entries, trigger, effect, countermeasures, actionEntries',
+        opaque: true,
+      },
+      { path: 'effects', type: 'ActiveEffect[]', description: 'Empty.' },
+    ],
+  },
+  {
     id: 'vehicle',
     label: 'Vehicle',
     group: 'Actors',
@@ -3362,9 +3544,9 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
     group: 'Embedded',
     document: 'Item',
     foundryType: 'feat',
-    brewKeys: ['monster', 'vehicle'],
+    brewKeys: ['monster', 'vehicle', 'trap', 'hazard', 'object'],
     summary:
-      "A creature's (or vehicle's) trait or action, on its actor: a trait does nothing by itself; an action forces a save or is a utility; a legendary action spends legendary actions.",
+      "A creature's (or vehicle's, or object's) trait or action, on its actor: a trait does nothing by itself; an action forces a save or is a utility; a legendary action spends legendary actions. A trap, hazard or object also has one with all its text, which side data gives its activities.",
     fields: [
       ...ITEM_COMMON.filter(
         (f) => !f.path.startsWith('flags.') && f.path !== 'img',

@@ -375,6 +375,10 @@ export function plainParts(doc: Obj): PlainPart[] {
     return out;
   }
   if (doc.type === 'vehicle') return vehicleParts(doc);
+  // What its actor has, on a trap's or an object's own feature (second-read.ts `finishedDocuments`).
+  const sheet = obj(doc.sheet);
+  if (sheet.armorClass) out.push({ label: 'Armor Class', value: str(sheet.armorClass) });
+  if (sheet.hitPoints) out.push({ label: 'Hit points', value: str(sheet.hitPoints) });
   if (s.attunement === 'required') out.push({ label: 'Attunement', value: 'Required' });
   if (s.magicalBonus) out.push({ label: 'Bonus', value: `${signed(str(s.magicalBonus))} ${doc.type === 'weapon' ? 'to attack and damage' : ''}`.trim() });
   const armor = obj(s.armor);

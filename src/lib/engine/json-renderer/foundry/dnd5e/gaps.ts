@@ -79,6 +79,7 @@ import { selfSubject } from '../read/creature-feature.ts';
 import type { SideDataIndex } from '../read/side-data.ts';
 import { isAsideEffect } from './item-effects.ts';
 import { ITEM_PROPS, itemUsesSpent, recordKey } from './side-data.ts';
+import { ownFeature, TRAP_PROPS } from './trap.ts';
 import type { ExportGap, ExportedPack, GapKind } from './types.ts';
 
 type Raw = Record<string, unknown>;
@@ -913,7 +914,7 @@ const GEAR = new Set([
   'loot',
 ]);
 
-/** A physical item's gaps: its unread text, and what its data shows by
+/** A physical item's gaps (or a trap's, on its feature): its unread text, and what its data shows by
  * itself. `told`: its side data says what the text does. */
 function gearGaps(d: Raw, told = false): ExportGap[] {
   const out: ExportGap[] = [];
@@ -1334,7 +1335,8 @@ function needsNoDamageRoll(d: Raw, record?: Raw): boolean {
  * A document's gaps: its notes, each as a gap of its kind, then what its
  * text says that it doesn't do (for an actor, each of its items).
  * `species`: a species trait's species, whose advancement counts as the
- * trait's. `told`: an item's side data says what its text does.
+ * trait's. `told`: an item's, trap's, hazard's or object's side data says
+ * what its text does.
  */
 export function documentGaps(
   doc: {
@@ -1359,9 +1361,19 @@ export function documentGaps(
   if (
     Array.isArray(d.items) &&
     ['npc', 'character', 'vehicle'].includes(String(d.type))
-  )
+  ) {
+    const own = ownFeature(d);
     for (const item of d.items as Raw[]) {
       const prefix = `${String(item.name)}: `;
+      if (item === own) {
+        out.push(
+          ...gearGaps(item, opts.told).map((g) => ({
+            ...g,
+            text: prefix + g.text,
+          })),
+        );
+        continue;
+      }
       out.push(
         ...itemGaps(item, {
           prefix,
@@ -1370,7 +1382,7 @@ export function documentGaps(
         }),
       );
     }
-  else if (GEAR.has(String(d.type))) out.push(...gearGaps(d, opts.told));
+  } else if (GEAR.has(String(d.type))) out.push(...gearGaps(d, opts.told));
   else if (d.system && typeof d.type === 'string')
     out.push(
       ...itemGaps(d, {
@@ -1417,7 +1429,7 @@ export function addRecordsAndGaps(
             : undefined,
         told:
           !!o &&
-          ITEM_PROPS.has(o.prop) &&
+          (ITEM_PROPS.has(o.prop) || TRAP_PROPS.has(o.prop)) &&
           ['activities', 'effects', 'system'].some(
             (k) => side?.peek(o.prop, o.record)?.data[k] != null,
           ),

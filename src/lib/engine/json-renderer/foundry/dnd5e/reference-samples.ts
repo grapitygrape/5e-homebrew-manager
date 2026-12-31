@@ -1111,6 +1111,56 @@ export const SAMPLE_VEHICLE_UPGRADE = {
   entries: ['Living coral grows over the hull and mends it.'],
 };
 
+export const SAMPLE_TRAP = {
+  name: 'Whispering Sluice',
+  source: SOURCE,
+  page: 42,
+  trapHazType: 'SMPL',
+  rating: [{ tier: 1, threat: 'dangerous' }],
+  entries: ['A brass sluice gate hums behind the wall.'],
+  trigger: ['A creature steps on the wet flagstone.'],
+  effect: [
+    'The sluice opens. Each creature in the corridor must make a {@dc 13} Strength saving throw, taking 9 ({@damage 2d8}) bludgeoning damage on a failed save, or half as much on a successful one.',
+  ],
+  countermeasures: ['A {@dc 12} Wisdom ({@skill Perception}) check finds it.'],
+};
+
+export const SAMPLE_HAZARD = {
+  name: 'Lantern Moss',
+  source: SOURCE,
+  page: 42,
+  trapHazType: 'WLD',
+  entries: ['Glowing moss that bursts into spores when trodden on.'],
+};
+
+export const SAMPLE_OBJECT = {
+  name: 'Harbor Winch',
+  source: SOURCE,
+  page: 43,
+  size: ['L'],
+  objectType: 'SW',
+  ac: 15,
+  hp: { special: '27 (5d10)' },
+  speed: { walk: 10 },
+  senses: ['blindsight 30 ft.'],
+  immune: ['poison', 'psychic'],
+  entries: ['It takes one action to wind the winch and one to let it go.'],
+  actionEntries: [
+    {
+      type: 'actions',
+      name: 'Loose the Hook',
+      entries: [
+        {
+          type: 'attack',
+          attackType: 'RW',
+          attackEntries: ['{@hit 6} to hit, range 60/240 ft., one target.'],
+          hitEntries: ['16 ({@damage 3d10}) piercing damage.'],
+        },
+      ],
+    },
+  ],
+};
+
 export const SAMPLE_BREW = {
   _meta: SAMPLE_META,
   baseitem: SAMPLE_BASE_ITEMS,
@@ -1130,6 +1180,9 @@ export const SAMPLE_BREW = {
   monster: [SAMPLE_CREATURE],
   vehicle: [SAMPLE_VEHICLE],
   vehicleUpgrade: [SAMPLE_VEHICLE_UPGRADE],
+  trap: [SAMPLE_TRAP],
+  hazard: [SAMPLE_HAZARD],
+  object: [SAMPLE_OBJECT],
   feat: SAMPLE_FEATS,
   background: SAMPLE_BACKGROUNDS,
   race: SAMPLE_RACES,

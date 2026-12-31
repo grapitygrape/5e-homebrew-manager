@@ -44,6 +44,8 @@ export {
   vehicleParts,
 } from './read/vehicle.ts';
 export type { VehiclePart, VehicleReading } from './read/vehicle.ts';
+export { objectParts, readObject } from './read/object.ts';
+export type { ObjectPart, ObjectReading } from './read/object.ts';
 export { readProficiencies } from './read/proficiency.ts';
 export type { ProficiencyReading } from './read/proficiency.ts';
 export {
