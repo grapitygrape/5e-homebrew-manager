@@ -110,7 +110,9 @@ Parts you added in Foundry are listed under **Added in Foundry**. The button say
 - An item or creature that Foundry gives compendium art shows that art whatever its own picture is, so Update may not list a change to the picture.
 - Undo leaves the compendiums and folders an update made, empty.
 - A link from another entry to a part that got a new id in Foundry is set right at the next send of the entry that has the link.
-- If a send or an update is cut off (the world closes partway), something can go missing in Foundry. The app keeps it, and Update says how to get it back. If you use **Replace with a new copy…** on the Send card instead, the question says what's lost for good. For the rest, **Undo last update** can still bring Foundry's version back, until that entry's next update.
+- If a send or an update is cut off (the world closes partway), something can go missing in Foundry. The app keeps it, and Update says how to get it back. If you use **Replace with a new copy…** on the Send card instead, the question says what's lost for good. For the rest, **Undo last update** can still bring Foundry's version back, until that entry's next update. **Replace everything** and **Empty each compendium first** say the same before they send.
 - The first time you use a book with bridge 1.20.0 in a world, the app moves its records from the world's address to the world's own id. Nothing is deleted.
+- An older version of the app doesn't find the records once they're under the world's id. Opened on the same data, it reads the entries as not sent, or as there in a version unknown to it, and a send from it writes over what's in Foundry, your edits too.
+- A world copied to another Foundry install under the same folder name keeps its id, so the app takes the two for one world. An entry can read as sent, or as **Up to date**, in one of them from what went to the other.
 - Restoring a Foundry backup from before the world had that id gives it a new one, so the app no longer knows what it sent there.
 - Don't send or update the same book from the desktop app and the web app at once: they can save over each other's records.

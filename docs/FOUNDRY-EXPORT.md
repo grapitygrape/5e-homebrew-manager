@@ -227,7 +227,9 @@ removal.
   back that very version as things stand: that of an entry in the file, at least
   as new as the loss, with every compendium it writes to in Foundry (`lost` and
   `drops` in `foundry-compare.ts`; the cards and the Send to Foundry page both go
-  by it). An undo file that may have it and can't be read counts as lost too, and
+  by it). One an Undo keeps is named with that entry (`keptBy`), on the
+  card and on the page, as its next update drops it. An undo file that may have
+  it and can't be read counts as lost too, and
   is named.
 - A document that left the file and stays in Foundry keeps its copy, though its
   entry's line drops it: only that tells whether "Empty first" loses an edit
