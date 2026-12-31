@@ -152,8 +152,8 @@ refuses, as an old `packWrite` would ignore `remove` without a word.
 **With a module before 1.20.0** (`lib/api/foundry.ts` and the pages):
 
 - View and Update say the module needs updating.
-- Prepare and Send work. A send can't read what's there, so it replaces it: the
-  page warns first, or asks.
+- Prepare works, and so does Send from 1.16.0 (`tooOldToSend`). Before 1.20.0 a
+  send can't read what's there, so it replaces it: the page warns first, or asks.
 - `packWrite`'s `remove` is refused before anything is written.
 - The world says no id of its own, so it's told by its address.
 

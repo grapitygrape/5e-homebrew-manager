@@ -147,8 +147,11 @@ made in Foundry stay, and one changed in both keeps Foundry's and is named.
   what was there when it asked; what changed since is asked about again, or left
   and named.
 - Only an explicit yes writes over what's there: **Replace everything**, **Empty
-  each compendium first**, or a module export, whose compendia are its own. The
-  first two first count the edits that would be lost.
+  each compendium first**, the Send card's **Replace with a new copy…**, a
+  "Replace" answer to a send's question, or a module export, whose compendia are
+  its own. With an older bridge, pressing Send is also the yes for what the page
+  named as overwritten. With 1.20.0, the first three show what would be lost
+  first.
 - A send of one entry asks about that entry's documents. What only goes along
   with it is merged by its own copy, or left alone and named.
 - Left alone and named: an entry that can't be compared, a lost document (below),
@@ -562,8 +565,8 @@ Choices made in the exporter, and why:
   table column's identifier is its label's slug.
 - **Ids are stable** from what a document is: `class:<source>:<name>`,
   `subclass:<class source>:<class>:<source>:<short name>`, a feature's uid
-  parts; an advancement's from its owner's id, its purpose and level. A second
-  export replaces the first in place, and characters keep their choices.
+  parts; an advancement's from its owner's id, its purpose and level. A later
+  send finds the same documents, and characters keep their choices.
 
 Not carried over yet, and noted in the export report: choices from other
 content (`optionalfeatureProgression`, `featProgression` other than Epic
