@@ -67,6 +67,13 @@
     untrack(() => void tab.read(saved));
   });
 
+  // A save of a big book is read when something needs it (`tab.unreadSave`).
+  const unreadEntry = $derived(tab.unreadEntry);
+  $effect(() => {
+    void unreadEntry;
+    return untrack(() => tab.readSoon());
+  });
+
   // Derived first: the bridge is polled, and only another question is news.
   const toFind = $derived(tab.toFind);
   $effect(() => {

@@ -16,6 +16,12 @@
  *   from disk. `read` is called with the number of each save, and reads again
  *   once the page has nothing else to do. `act` saves unsaved edits and waits
  *   for every read before it does anything, or `problem` says why it can't.
+ *   Reading builds the whole book. Where that would hold the editor up at each
+ *   save (`page.slowToBuild`), a save is read only once something needs it: a
+ *   card is opened or open, `act`, or the cursor rests in a saved entry there's
+ *   no row for (`readSoon`). Until then (`unreadSave`) no card says what the
+ *   file was before: Prepare, View and Update say to open them, and Send says
+ *   what the log and the world do.
  *
  * WHAT COMES NEXT
  *   Each card says whether it's something to do now (`next`); `cards` leaves
@@ -187,8 +193,7 @@ const PARTS: Readonly<Record<string, [string, string]>> = {
  * another's, or only a read of the file. `noting`: the end of a comparison
  * (entry-update.svelte.ts), with nothing sent.
  */
-type RunState =
-  '' | 'preparing' | 'sending' | 'noting' | 'other' | 'reading';
+type RunState = '' | 'preparing' | 'sending' | 'noting' | 'other' | 'reading';
 
 const DOING: Readonly<Record<Written['did'] | 'note', string>> = {
   send: 'Sending',
@@ -234,6 +239,8 @@ const isWhole = (row: SendRow, part: RowPart): boolean =>
   part.id.startsWith(`${row.prop.toLowerCase()}|`);
 
 const GONE = "This entry isn't in the saved file any more.";
+/** Prepare's line while the last save isn't read. */
+const UNREAD = 'Open to read the saved file';
 /** The cards that can be the next step, the first to do first. */
 const STEPS: readonly FoundryCard[] = ['prepare', 'send', 'update'];
 
@@ -253,6 +260,8 @@ export class FoundryTab {
   #saved = $state(0);
   #read = $state(-1);
   #reading: Promise<void> | null = null;
+  /** The last save wasn't read, as that would hold the editor up and nothing needed it. */
+  #putOff = $state(false);
   /** `act` is saving, and reads the file itself after. */
   #saving = false;
   #acting = $state(false);
@@ -326,9 +335,19 @@ export class FoundryTab {
       this.page.promptMissing = false;
     }
     this.#say('');
-    if (card === 'view') void this.look();
-    if (card === 'update' || this.sendCompares)
-      void this.updating.compareOnce();
+    const ask = () => {
+      if (card === 'view') void this.look();
+      if (card === 'update' || this.sendCompares)
+        void this.updating.compareOnce();
+    };
+    if (!this.#held || !this.unreadSave) ask();
+    else {
+      // The card is about the file as saved: read that before anything is asked.
+      const turns = this.#turns;
+      void this.#catchUp().then(() => {
+        if (turns === this.#turns) ask();
+      });
+    }
   }
 
   /** Nobody is there to answer them any more: the card or the pane was left. */
@@ -399,7 +418,9 @@ export class FoundryTab {
     if (row.id.startsWith('rule:'))
       return { name: row.name, about: 'One journal' };
     const kind = KIND_OF_PROP[row.prop] ?? KIND[row.group];
-    return { name: row.name, about: `${kind}${this.withParts}` };
+    // Its parts are the last read's.
+    const parts = this.unreadSave ? '' : this.withParts;
+    return { name: row.name, about: `${kind}${parts}` };
   }
 
   /** Why there are no cards, or only Image; '' when there are. */
@@ -411,7 +432,8 @@ export class FoundryTab {
     if (!this.#at) return 'Put the cursor in an entry.';
     if (this.#at.dirty) return 'Save the file to see this entry here.';
     // Saved, but the page hasn't come to it.
-    if (page.phase === 'reading-file') return 'Reading the file…';
+    if (page.phase === 'reading-file' || this.unreadSave)
+      return 'Reading the file…';
     if (this.#saved !== this.#read)
       return 'A new entry shows here once Send to Foundry is done with this book.';
     return "This doesn't go to Foundry.";
@@ -438,6 +460,7 @@ export class FoundryTab {
         page.phase === 'reading-file' || this.#saved !== this.#read;
       return this.#at && (this.#at.dirty || unread) ? [this.#image()] : [];
     }
+    if (this.unreadSave) return this.#unreadCards(page, row);
     const cards = [
       this.#image(),
       this.#prepare(row, this.#parts(row), TODO.has(page.prepared(row))),
@@ -449,6 +472,31 @@ export class FoundryTab {
       ? undefined
       : STEPS.find((id) => cards.some((c) => c.id === id && c.next));
     return cards.map((c) => ({ ...c, next: c.id === next }));
+  }
+
+  /** While the last save isn't read: what holds whatever it changed, and nothing is next. */
+  #unreadCards(page: SendPage, row: SendRow): CardLine[] {
+    const card = { tone: 'plain', off: false, next: false } as const;
+    const { world } = this;
+    const [view, update] = [this.#view(), this.updating.line];
+    // Those that are off, or ask for a newer module, say so of the world.
+    const asIs = (c: CardLine) => c.off || c.line === OLD_MODULE;
+    return [
+      this.#image(),
+      { ...card, id: 'prepare', line: UNREAD },
+      // The log and the world say this, not the file.
+      { ...this.#send(page, row), next: false },
+      asIs(view) || !world
+        ? view
+        : { ...card, id: 'view', line: `Open to look in ${world.world}` },
+      asIs(update) || !world
+        ? { ...update, next: false }
+        : {
+            ...card,
+            id: 'update',
+            line: `Open to compare with ${world.world}`,
+          },
+    ];
   }
 
   #parts(row: SendRow): RowPart[] {
@@ -1268,12 +1316,19 @@ export class FoundryTab {
     return this.#saved;
   }
 
-  /** Read the file for the save numbered `saved`, unless that's done; while the page is busy, call it again after. */
-  async read(saved: number): Promise<void> {
+  /**
+   * Read the file for the save numbered `saved`, unless that's done; while the
+   * page is busy, call it again after. Where the build would hold the editor
+   * up, only when `needed` or a card is open.
+   */
+  async read(saved: number, needed = false): Promise<void> {
     this.#saved = saved;
     if (!this.page || this.#saving || this.page.busy) return;
     this.#closeLost();
     if (saved === this.#read) return;
+    this.#putOff =
+      !needed && this.#read >= 0 && this.page.slowToBuild && !this.#held;
+    if (this.#putOff) return;
     this.#read = saved;
     await this.#track(this.page.open());
     this.#openAsked();
@@ -1290,6 +1345,30 @@ export class FoundryTab {
       this.#read = -1;
       void this.read(this.#saved);
     } else void this.#track(page.refresh());
+  }
+
+  /** The last save isn't read yet: nothing needed it, and the cards say so. */
+  get unreadSave(): boolean {
+    return this.#putOff && this.#saved !== this.#read;
+  }
+
+  /** The cursor is in a saved entry that only reading that save can show. */
+  get unreadEntry(): boolean {
+    return (
+      this.unreadSave &&
+      !!this.#at &&
+      !this.#at.dirty &&
+      !this.row &&
+      !this.page?.busy
+    );
+  }
+
+  /** Read the save in a moment, when the cursor still rests in such an entry. Returns what calls it off. */
+  readSoon(): () => void {
+    const timer = setTimeout(() => {
+      if (this.unreadEntry) void this.#catchUp();
+    }, REST_MS);
+    return () => clearTimeout(timer);
   }
 
   /** Keep a read, for `act` to wait for. */
@@ -1354,7 +1433,7 @@ export class FoundryTab {
   }
 
   #catchUp(): Promise<void> {
-    return this.#reading ?? this.read(this.#saved);
+    return this.#reading ?? this.read(this.#saved, true);
   }
 
   /** Save unsaved edits: '' when saved, and the file is to be read again; else why not. `read` waits meanwhile. */

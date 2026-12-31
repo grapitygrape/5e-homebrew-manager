@@ -75,7 +75,7 @@ A send asks you only when it can't tell what you edited:
 
 ## The Foundry tab
 
-In the **Homebrew File Builder**, the **Foundry** tab is about the entry your cursor is in; a feature stands for its whole class. It has the same world choice as the Send to Foundry page. Each card says where the entry stands, and the next thing to do is marked. An open **Prepare**, **Send**, **View** or **Update** card stays on its entry until you press **Back**; **Image** follows the cursor. **Prepare**, **Send** and **Update** save the file first.
+In the **Homebrew File Builder**, the **Foundry** tab is about the entry your cursor is in; a feature stands for its whole class. It has the same world choice as the Send to Foundry page. Each card says where the entry stands, and the next thing to do is marked. An open **Prepare**, **Send**, **View** or **Update** card stays on its entry until you press **Back**; **Image** follows the cursor. **Prepare**, **Send** and **Update** save the file first. In a big book the tab reads a save only once you open a card, so typing isn't held up: until then Prepare says **Open to read the saved file**.
 
 - **Image** picks icons for the entry. It's there only where the app can list Foundry's icons (a development build for now).
 - **Prepare for Foundry** does the Translate and Look over steps for this entry: **Prepare**, then **Looks right**, **Ask again** or **Text only** on what needs a look. It also lists the edits you saved from Foundry, each with **Remove**.

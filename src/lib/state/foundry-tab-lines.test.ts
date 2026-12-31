@@ -1141,3 +1141,115 @@ describe('What the cards say, and the one that is next', () => {
     expect(lib.compareEntry).not.toHaveBeenCalled();
   });
 });
+
+describe('A save of a book that is slow to build', () => {
+  const STALE = 'Open to read the saved file';
+  let builds: number;
+  const lines = (tab: FoundryTab) =>
+    Object.fromEntries(tab.cards.map((c) => [c.id, c.line]));
+  /** The tab on the deck, the book read once. */
+  const slowTab = async (open: FoundryCard | null = null) => {
+    extra = { slowToBuild: true };
+    builds = 0;
+    onDisk = () => void builds++;
+    const tab = await tabOf(open);
+    expect(builds).toBe(1);
+    return tab;
+  };
+
+  it('builds nothing, and no card says what it said before the save', async () => {
+    const tab = await slowTab();
+    const before = lines(tab);
+    expect(before.send).toMatch(/^Sent /);
+    // The save changed the entry: only a build would tell.
+    onDisk = () => {
+      builds++;
+      version = 'v2';
+      stands = {};
+    };
+    await tab.read(2);
+    await rest(tab);
+    expect(builds).toBe(1);
+    expect(lines(tab)).toEqual({
+      image: before.image,
+      prepare: STALE,
+      // The log and the world say that, not the file.
+      send: before.send,
+      view: 'Open to look in greyhollow',
+      update: 'Open to compare with greyhollow',
+    });
+    expect(tab.cards.filter((c) => c.next || c.off)).toEqual([]);
+    expect(tab.heading).toEqual({ name: DECK.name, about: 'Deck' });
+  });
+
+  it('still says there is no world, which no build would change', async () => {
+    const tab = await slowTab();
+    bridge.clients = [];
+    (tab.page as { worldOpen: boolean }).worldOpen = false;
+    await tab.read(2);
+    expect(builds).toBe(1);
+    expect(lines(tab)).toMatchObject({
+      prepare: STALE,
+      send: 'No world is open',
+      view: 'No world is open',
+    });
+  });
+
+  it.each(['prepare', 'send', 'view', 'update'] as const)(
+    'builds when the %s card is opened, which then is about that save',
+    async (card) => {
+      const tab = await slowTab();
+      await tab.read(2);
+      tab.open = card;
+      await settle();
+      expect(builds).toBe(2);
+      tab.open = null;
+      expect(lines(tab).prepare).not.toBe(STALE);
+      expect(lines(tab).send).toMatch(/^Sent /);
+    },
+  );
+
+  it('builds at once while a card is open: it is about the saved file', async () => {
+    const tab = await slowTab('prepare');
+    await tab.read(2);
+    expect(builds).toBe(2);
+  });
+
+  it('builds before a send', async () => {
+    const tab = await slowTab();
+    read();
+    lib.compareEntry.mockResolvedValue(found([]));
+    line = undefined;
+    await tab.read(2);
+    expect(builds).toBe(1);
+    await tab.send();
+    expect(builds).toBeGreaterThan(1);
+  });
+
+  it('builds once the cursor rests in a saved entry it has no row for', async () => {
+    const tab = await slowTab();
+    await tab.read(2);
+    tab.follow({
+      prop: 'spell',
+      entity: { name: 'Cinder Veil', source: 'TTR' },
+      dirty: false,
+    });
+    expect(tab.nothing).toBe('Reading the file…');
+    expect(tab.unreadEntry).toBe(true);
+    const off = tab.readSoon();
+    await vi.advanceTimersByTimeAsync(500);
+    off();
+    expect(builds).toBe(2);
+    expect(tab.unreadEntry).toBe(false);
+    expect(tab.nothing).toBe("This doesn't go to Foundry.");
+  });
+
+  it('a quick book is read at each save, as before', async () => {
+    builds = 0;
+    onDisk = () => void builds++;
+    const tab = await tabOf();
+    await tab.read(2);
+    expect(builds).toBe(2);
+    expect(lines(tab).send).toMatch(/^Sent /);
+  });
+});
