@@ -63,12 +63,13 @@ connection and has a **Rebuild index** button. **Scan Characters for
 Replacements** finds replaced items on every character sheet and swaps the
 ones you pick.
 
-## Export to Foundry
+## Send to Foundry
 
-**Export to Foundry** in the manager (a homebrew file's ⋮ menu) builds Foundry
+**Send to Foundry** in the manager (a homebrew file's ⋮ menu) builds Foundry
 documents from the file and writes them into world compendia here, one per
-type. Exporting again replaces the earlier export's documents in place. The
-manager does the conversion; this module only writes what it's sent.
+type. Sending again writes to the same documents and keeps what was edited in
+them (with a module before 1.20.0 it replaces them). The manager does the
+conversion; this module only writes, reads back and finds what it's asked to.
 
 Since 1.16.0 a book's compendia sit in a Compendium folder named for the
 book, with short names ("Spells") in a fixed order: book, adventure, rules,

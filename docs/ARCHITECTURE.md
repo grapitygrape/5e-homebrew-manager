@@ -88,6 +88,44 @@ routes/ (Svelte 5 UI) -> lib/api/ (Tauri or HTTP) -> lib/services/ -> lib/data/ 
   Customize Site (`/customize`), Deploy Site (`/deploy`), Source Data
   (`/sources`), Settings (`/settings`), and First-Run Setup (`/setup`).
 
+### Send to Foundry and the Foundry tab
+
+How they work is in [`docs/FOUNDRY-EXPORT.md`](./FOUNDRY-EXPORT.md).
+
+`src/lib/engine/foundry/` (pure):
+
+- **`send-log.ts` & `sent-copies.ts`** — what went to each world, and each document as it went and as Foundry stored it.
+- **`doc-merge.ts` & `entry-merge.ts`** — what differs between the file, the last send and Foundry, for a document and for an entry.
+- **`doc-parts.ts`** — pairs a document's parts (activities, effects and the like) between versions.
+- **`doc-units.ts`, `doc-values.ts` & `doc-words.ts`** — which fields are one thing a person would name, when two are the same, and their words.
+- **`html-tidy.ts` & `differing-part.ts`** — text as Foundry stores it, and the part of two long texts that differs.
+- **`entry-undo.ts` & `held-docs.ts`** — what an undo puts back, and what sends were writing over.
+- **`saved-edits.ts`, `make-edit.ts` & `apply-edits.ts`** — the values kept from Foundry, and putting them on a build.
+- **`world-merge.ts`** — makes one world's two sets of records one.
+- **`found-copies.ts`** — what the View card says of each copy.
+
+`src/lib/`:
+
+- **`foundry-compare.ts`** — compares entries with a world; writes nothing.
+- **`foundry-update.ts` & `foundry-undo.ts`** — updates one entry there, and undoes it.
+- **`foundry-keep.ts`, `foundry-merge.ts` & `foundry-steps.ts`** — what a send does about what's there already.
+- **`foundry-hold.ts`** — keeps what a send writes over until it's seen in Foundry again.
+
+`src/lib/state/`:
+
+- **`foundry-tab.svelte.ts`** — which entry the tab is about, its cards and which is next.
+- **`entry-update.svelte.ts`** — the Update card: comparing, picks, saving edits, updating, undo.
+- **`foundry-work.svelte.ts`** — results of writes, and asking a world one thing at a time.
+- **`book-send.svelte.ts`** — one send from the Send to Foundry page, and what it asks first.
+
+`src/lib/components/`:
+
+- **`parser/foundry-tab/`** — `FoundryTabPane`, `CardList` and the `Prepare`, `Send`, `View` and `Update` cards, with `DifferenceTable`, `RunNote` and `press.ts` (where focus goes).
+- **`foundry-send/`** — pieces the page and the cards share, such as `ReplaceQuestion`, `KeptEntries`, `SendProblems`, `LookDecisions` and `WaitingCalls`.
+
+The bridge's part is `scripts/copies.js` with `scripts/lib/copies.js` (finds an
+entry's copies, reads a compendium) and `scripts/world-uid.js` (the world's own id).
+
 ## 3. Shared Rust core (`crates/hm-core/`) & shells
 
 `crates/hm-core/` holds all Tauri-free backend logic; `crates/hm-backend/`

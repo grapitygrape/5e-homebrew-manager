@@ -14,8 +14,8 @@ isn't the first conversion. It's keeping the Foundry version working every
 time Foundry or dnd5e changes how it stores data. So the knowledge of
 dnd5e's shapes lives in one place, the dnd5e writer (`foundry/dnd5e/`). When the system
 changes, that writer changes, and everyone exports again. Stable ids mean
-the new export replaces the old documents in place, so links into them
-keep working.
+a new send writes to the same documents, so links into them keep working, and
+what was edited in them stays ("Sending over what's there").
 
 ---
 
@@ -51,11 +51,11 @@ document another writer builds. Batching keeps every command inside the
 bridge's default 15-second command timeout (no Rust change), and it moves the
 progress bar: 391 spells write in about 2.4 s.
 
-Every document gets a stable id from what it is (`ids.ts`: type, source, name).
-A second export replaces the first export's documents in place, and anything
-linked to them keeps working. **Empty each compendium first** is there for an
-export that should leave nothing from the last one behind. It needs the whole
-book ticked: with less, the rest of the compendium would be lost.
+Every document gets a stable id from what it is (`ids.ts`: type, source, name),
+so a second send finds the first one's documents and anything linked to them
+keeps working. **Empty each compendium first** is there for a send that should
+leave nothing from the last one behind. It needs the whole book ticked: with
+less, the rest of the compendium would be lost.
 
 ## Sending part of a book
 
@@ -77,194 +77,260 @@ export with a `choose` that says which of the built documents go:
   type's documents. A module's ids are in its `module.json`.
 - An entry sent before what it links to is logged with that (`unlinked`), and
   reads "Send again to link" once it has arrived.
-- After each compendium, every entry Foundry took whole, with what goes along
-  with it, is noted in `foundry-send.json` (`engine/foundry/send-log.ts`) with
-  the hash of its text, the creator's own Foundry data, its translation and the
-  values it keeps from Foundry (below). Another hash later reads as "Changed since sent"; one
-  whose documents the world no longer has, as "Removed in Foundry". An export as
-  a module leaves that of an entry that went to the world itself, until nothing
-  it names is there any more and the app holds none of it as lost by an update or
-  a send: then it becomes the module's. The book and
-  the rules its documents name as their source are noted beside the hash
-  (`source`). They come from the file's first source and its edition, so when
-  one of those changes, every entry whose documents then name another reads
-  "Changed since sent" too. Not one that was sent before this was noted. It says
-  what was sent, not what someone edited in Foundry since.
-- The log, the copies in `foundry-sent/`, `state.json` and `overlay.json` are
-  read, changed and written back. Only a file that isn't there counts as empty:
-  one that's locked or damaged is an error with its path, and nothing is
-  written, as the next save would otherwise lose the rest of it.
+
+## What the app keeps of a world
+
+All of it is beside the book's run, in `content/intake/<book file>/`
+(`services/intake-service.ts`). Undo in Look over touches none of it. Only a
+file that isn't there counts as empty: one that's locked or damaged is an error
+with its path, and nothing is written over it, as the next save would lose the
+rest.
+
+| File | What's in it |
+| --- | --- |
+| `foundry-send.json` | The ticks, and the log: a line for each entry in each world (`engine/foundry/send-log.ts`). |
+| `foundry-sent/<world>/<compendium>.json` | The copies: each document as it last went (`engine/foundry/sent-copies.ts`). |
+| `foundry-sent/<world>/undo/` | What each entry's last update replaced (`entry-undo.ts`), and one file of documents sends were writing over (`held-docs.ts`). |
+| `foundry-edits.json` | The values saved from Foundry, for every world ("Values kept from Foundry" below). |
+
+**The log.** After each compendium, every entry Foundry took whole, with what
+goes along with it, gets a line: when it went, the hash of its text, the
+creator's own Foundry data, its translation and the saved edits, the book and
+rules its documents name as their source (`source`), and its documents'
+uuids. It says what was sent, not what someone edited in Foundry since.
+
+- Another hash later reads as "Changed since sent". So does another source,
+  which comes from the file's first source and its edition; not on a line from
+  before this was noted.
+- A document the world no longer has reads as "Removed in Foundry", or "Missing
+  in Foundry" when an update or a send took it out by accident.
+- An entry sent before what it links to is logged with that (`unlinked`), and
+  reads "Send again to link" once it has arrived.
+- `prepared` says whether anything prepared for the entry may be in Foundry. It's
+  noted before the first write, as one can stop halfway; when it can't be saved,
+  nothing is written.
+- An export as a module leaves the line of an entry that went to the world
+  itself, until nothing it names is there any more and the app holds none of it
+  as lost. Then it becomes the module's.
+
+**The copies** have `sent`, the document as it went to the bridge, and `stored`,
+what the compendium took, read back after the write. An edit in Foundry is a
+difference from `stored`, as a write changes a little itself; a change in the
+file is a difference from `sent`. The send is logged before it's read back, so a
+world that stops answering costs no log line. After one read that fails, that
+send reads nothing more, and a document it didn't get has no `stored`.
+
+**The world's key** is its own id with a module from 1.20.0, else its address
+(`worldKey`, `state/world-pick.svelte.ts`; "Which world it is" in
+FOUNDRY-BRIDGE.md). What was kept under the address is merged into the id's when
+a book is opened, compared, undone or sent there: the newer line of each entry,
+the newer copy of each document, the newer undo with the lost documents only the
+older one holds, the held documents, and the worlds the saved edits note
+(`engine/foundry/world-merge.ts`). The log follows the files and the old folder
+is renamed last, so a step that fails is said, the world's records can't be used,
+and the next try finishes it. A damaged file is named, to be mended or moved out. An update at work meanwhile keeps its
+own undo; an undo at work stops, and can be tried again.
+
+The desktop app and the web app each save these files in turns of their own, so
+two of them at work on one book can save over each other.
+
+## Sending over what's there
+
+Before its first write a send looks at what the world has
+(`lib/foundry-keep.ts`), whoever sends and whatever a page showed. What's there
+is compared and merged as an update is (below), with the picks a comparison
+starts with, and what isn't there goes whole. So changes in the file go, edits
+made in Foundry stay, and one changed in both keeps Foundry's and is named.
+
+- A document with no copy that differs, or a module that can't hand its
+  documents over: nothing is written, and the send asks first. The yes is for
+  what was there when it asked; what changed since is asked about again, or left
+  and named.
+- Only an explicit yes writes over what's there: **Replace everything**, **Empty
+  each compendium first**, or a module export, whose compendia are its own. The
+  first two first count the edits that would be lost.
+- A send of one entry asks about that entry's documents. What only goes along
+  with it is merged by its own copy, or left alone and named.
+- Left alone and named: an entry that can't be compared, a lost document (below),
+  and an entry deleted in Foundry while something that went with it is still
+  there.
+- The Manual Steps journal is merged the same way (`lib/foundry-steps.ts`). One a
+  GM deleted stays away until its notes change.
 
 ## Updating an entry
 
 `lib/foundry-update.ts` brings one entry in a world's compendia up to the file,
-as `lib/foundry-compare.ts` finds it and `lib/foundry-undo.ts` takes it back,
-without losing what was edited there. It never touches a world item or an actor
-on a sheet, and refuses an entry that only went to a module.
+as `lib/foundry-compare.ts` finds it and `lib/foundry-undo.ts` takes it back. It
+never touches a world item or an actor on a sheet, and refuses an entry that only
+went to a module.
 
-- `compareEntry` builds the entry for this world and compares it with the last
-  copy sent and with what Foundry has, all in the form Foundry stores
-  (`packRead`). Each difference starts with the file's version picked where only
-  the file changed, and Foundry's where the GM edited. Without a copy each one
-  has to be picked.
+- `compareEntry` builds the entry for this world and compares it with the copies
+  and with what Foundry has, all in the form Foundry stores (`packRead`). Each
+  difference starts with the file's version picked where only the file changed,
+  and Foundry's where the GM edited (also for something the file no longer has).
+  Without a copy each one has to be picked.
 - `updateEntry` compares again. When anything differs from the list it was
   given, it writes nothing and returns the new one. Else it writes Foundry's own
-  documents with only the picked differences changed, so their folder,
-  ownership and other modules' flags stay. Each batch is read once more just
-  before it's written: a document edited while the update runs is left alone and
-  named. A new document left out is offered again, not picked.
+  documents with only the picked differences changed, so their folder, ownership
+  and other modules' flags stay. Each batch is read once more just before it's
+  written: a document edited while the update runs is left alone and named.
 - Parts someone added in Foundry, such as an activity, aren't differences:
   nothing is picked for them and they stay. `compareEntry` names them in `added`.
-- What it replaces is saved first, in `foundry-sent/<world>/undo/`; when that
-  can't be saved, the update doesn't start. `undoUpdate` puts back the
-  documents, the copies and the log line, also after an update that stopped
-  halfway, and can be tried again itself. When a document was edited since, or it
-  or the entry was sent again, it says so and does nothing unless told to. Told
-  to, it keeps what that send logged, deletes nothing an entry was sent with, and
-  names what it left. The undo is dropped only then, or once everything is back.
-- An update that writes nothing isn't one to undo: Undo is still of the one
-  before it. The copies and the line of what an update left as it was say when
-  that last went (`written`), so it doesn't pass for a send.
-- When the copies can't be saved, the line isn't either: the entry reads as
-  changed since it was sent, and is compared with the copies of the last send.
-- An entry can read as changed with nothing left to send: an update stopped once
-  its edits were saved, or a saved edit that wasn't used was removed.
-  `noteVersion` is an update that keeps all of Foundry's, so it notes the version
-  and can't write anything there.
-- The bridge replaces a document by deleting it first, so one can be lost: the
-  world closes in between, or Foundry takes neither version. `compareEntry` names
-  it in `lost`, later updates leave it alone, and their undo files carry its only
-  copy along until Undo puts it back or a send really writes it again. After such
-  a send Undo asks first, and told to go on puts the lost one back. An entry that
-  shares the document finds it in the other's undo file: its `lost` names it with
-  the `row` whose Undo has it. Undo never puts an older one there: told to go on,
-  it leaves the document to that other Undo, and names it. `bySend` says that a
-  send lost it. An Undo puts back all it holds or nothing, so it's stuck while any
-  compendium it writes to is missing in Foundry, and works again once that's there.
-- One rule says what replacing loses of a lost document, for the cards and the
-  Send to Foundry page alike (`lost` and `drops` in `foundry-compare.ts`): its
-  edits count as lost, unless an Undo can bring back that very version as things
-  stand now. That's the Undo of an entry in the file, at least as new as the loss,
-  with every compendium it writes to in Foundry. Nothing looks ahead to what the
-  send will make. An undo file that may have it and can't be read counts as lost
-  too, and is named. What a send took out, and no update has taken along since,
-  goes with a replacement.
-- A document that left the file and stays in Foundry keeps its copy, though its entry's
-  line drops it: only that tells whether "Empty first" loses an edit there. Without
-  one it's named, and not counted. A send that makes a compendium anew drops the
-  copies from before: what they were of went with the old one.
-- What Undo leaves because it can't tell whether another entry needs it, as the
-  book or an undo file couldn't be read, comes with what that was (`unread`).
-- An undo file can hold the only copy of a document. When the entry's own can't
-  be read, nothing is compared, updated or undone, and it's never written over; an
-  update that comes to that partway stops there. When it's another entry's, the
-  rest goes on, but a missing document that entry has too may be lost: its removal
-  has no pick, `unsure` names it with the files that can't be read, and Undo
-  leaves it out and stays, to try again.
+- A new document left out is offered again, not picked.
+- Each write is read back at once, then the compendium's copies are saved, then
+  the line. So when it stops in between, the copies it finds still tell the GM's
+  edits; a line newer than its copies would make them count as none. When the
+  copies can't be saved, the line isn't either. A document it didn't get back is
+  kept as it was written.
+- The copies and the line of what it left as it was say when that last went
+  (`written`), so an update doesn't pass for a send.
+- `noteVersion` is an update that keeps all of Foundry's, so it notes the version
+  and writes nothing there. It's for an entry that reads as changed with nothing
+  left to send.
 
-The Homebrew Builder's Foundry tab has all of this on its Update card
-(`UpdateCard.svelte`, over `lib/state/entry-update.svelte.ts`). It compares the
-entry under the cursor once that rests there, and again after a save, a send, an
-update or an undo, or when asked. Before an entry is replaced with a new copy it
-always compares anew, to name the edits that would be lost. Each comparison
-builds the book a few times, so for a book where that would hold the editor up
-for over a tenth of a second at a time (`SendBook.holdMs`) it waits until the
-card is open. The Send card compares too when the world has none of the entry's
-documents left: an update or a send may have lost one, and a send must not write
-over that without asking. An entry's line in the log says whether anything
-prepared for it may be in Foundry (`prepared`). That is noted before the first
-write, as one can stop halfway; when it can't be saved, nothing is written. With
-that note, a new or changed text is to be prepared before Update compares it, or
-set to text only once an answer to it needs a look. One that went as text is
-updated as text. For a line from before this was noted, only losing an activity
-or effect, or a value of one, asks for Prepare first. The rule for each card's
-line, and for the one that is the next step, is in `FoundryTab.cards`. An update
-or undo holds the book as a send does (`SendPage.writing`), so only one of them
-goes at a time. A comparison that leaves nothing to send, pick or prepare notes
-the version by itself (`EntryUpdate`, NOTING). It doesn't for an entry that is
-partly removed in Foundry: its line would lose that document, and Send would no
-longer say so. When a comparison finds a document gone that the world's list
-still has, the list is read again, and the entry compared again, once: the two
-can go on differing.
+### Undo
 
-What it can't do:
+What an update replaces is saved first, in the entry's undo file; when that can't
+be saved, the update doesn't start. There's one step for each entry in each
+world, and an update that writes nothing leaves the one before it.
 
-- Mend a damaged undo file. The message has its path; moved away, the entry can
-  be updated again, without what the file held.
-- Undo leaves the compendia and folders an update made, empty.
-- Undo can't put anything back into a compendium that's missing in Foundry. Sending
-  something of that type makes the compendium anew, and Undo works after that.
-- A picture from Foundry's compendium art reads as the document's own, on both
-  sides, so the list can't say that's where it's from.
-- A link into a part of another document, such as a deck's table to a card's
-  page, follows Foundry's id for that part within the entry. One from another
-  entry waits for that entry's next send.
-- After an update that stopped, what it wrote before its copies were saved counts
-  as edited in Foundry once the file changes there again, so Foundry's version
-  is picked.
+`undoUpdate` puts back the documents, the copies and the log line, also after an
+update that stopped halfway, and can be tried again itself. When a document was
+edited since, or it or the entry was sent again, it says so and does nothing
+unless told to. Told to, it keeps what that send logged, deletes nothing an entry
+was sent with, and names what it left. The undo is dropped only then, or once
+everything is back. What it can't judge, as the book or an undo file couldn't be
+read, comes with what that was (`unread`).
+
+### Lost documents
+
+The bridge replaces a document by deleting it first, so one can be lost: the
+world closes in between, or Foundry takes neither version. That isn't the GM's
+removal.
+
+- An update's undo file has the only copy. Later updates leave the document alone
+  and carry it along until Undo puts it back or a send really writes it again.
+- A send keeps what Foundry has of each document before it writes over it
+  (`lib/foundry-hold.ts`), in one file for the world, until it's seen there
+  again. The entry's Undo puts those back first, and the next press undoes its
+  last update.
+- `compareEntry` names them in `lost`, with `bySend` for a send's. An entry that
+  shares the document finds it in the other's undo file, and its `lost` names the
+  `row` whose Undo has it; its own Undo leaves it to that one.
+- An Undo puts back all it holds or nothing, so it's stuck while a compendium it
+  writes to is missing in Foundry. Sending something of that type makes the
+  compendium anew.
+- A replacement counts a lost document's edits as lost unless an Undo can bring
+  back that very version as things stand: that of an entry in the file, at least
+  as new as the loss, with every compendium it writes to in Foundry (`lost` and
+  `drops` in `foundry-compare.ts`; the cards and the Send to Foundry page both go
+  by it). An undo file that may have it and can't be read counts as lost too, and
+  is named.
+- A document that left the file and stays in Foundry keeps its copy, though its
+  entry's line drops it: only that tells whether "Empty first" loses an edit
+  there. A send that makes a compendium anew drops the copies from before.
+- An undo file can hold the only copy, so one that can't be read is never written
+  over. When it's the entry's own, nothing is compared, updated or undone. When
+  it's another's, the rest goes on, but a missing document that entry has too has
+  no pick (`unsure` names it with the files), and Undo leaves it out and stays.
+
+## The Foundry tab
+
+The Homebrew File Builder's Foundry tab (`components/parser/foundry-tab/`, over
+`state/foundry-tab.svelte.ts`) has cards for Image, Prepare, Send, View and
+Update. View asks the world for every copy of the entry (`findCopies`). Update
+(`state/entry-update.svelte.ts`) compares the entry once the cursor rests there,
+and again after a save, a send, an update or an undo, or when asked; before a
+replacement it always compares anew.
+
+- A comparison builds the book a few times, so where that would hold the editor
+  up (`SendBook.holdMs`) it waits for the card to be open. The Send card compares
+  too when the world has none of the entry's documents left, as one may be lost.
+- A new or changed text is to be prepared before Update compares it, when
+  something prepared for the entry is in the app or, by its line, in Foundry. One
+  that went as text is updated as text. For a line from before `prepared` was
+  noted, only a comparison that would remove an activity or effect asks for it.
+- A comparison that leaves nothing to send, pick or prepare notes the version by
+  itself, except for an entry that's partly removed in Foundry.
+- An update or an undo holds the book as a send does (`SendPage.writing`), so
+  only one of them goes at a time.
 
 ## Values kept from Foundry
 
 A creator who sets something right in Foundry can keep it in the app, so the next
 build has it, in every world. The brew file isn't changed. `editFrom`
 (`lib/foundry-compare.ts`) makes a `SavedEdit` of a difference or an added part,
-and `changeSavedEdits` keeps it in `foundry-edits.json`, beside the send log.
+and `changeSavedEdits` keeps it in `foundry-edits.json`.
 
-In the Homebrew Builder's Foundry tab, Update has a "Save in the app too" on each
-difference picked as Foundry's and on each part added there, off with the reason
-when it can't be saved. The ticked ones are saved before the update is written,
-all or none, and only when Foundry and the file are still as listed. An update
-always follows, also when there's nothing else in it, or this world would read as
-changed since it was sent. When it stops after that, the edits stay saved, and
-the card says so. It counts what the app has afterwards (`savedOf`): several can
-become one edit, and one with the file's own value only takes an earlier one out.
-Prepare lists an entry's edits under their feature, with Remove
-and with why one isn't used.
+**Where they're applied.** `applyEdits` (`engine/foundry/apply-edits.ts`) puts
+them on the built documents, after the prepared data and before the pictures: for
+a send, an update, a module export, the Foundry version Build New Source saves,
+and what the Send to Foundry page shows. The second read doesn't see them, as it
+judges the translation.
 
-- An edit holds the value the exporter wrote (`was`) and Foundry's (`now`).
-  `applyEdits` (`engine/foundry/apply-edits.ts`) puts them on the built documents,
-  after the prepared data and before the pictures: for a send, an update, a module
-  export, a saved Foundry version, and what the Send to Foundry page shows. The
-  second read doesn't see them, as it judges the translation.
-- Once the build has another value than `was`, the edit is set aside: it changes
-  nothing, and `compareEntry` names it in `aside`. A send, an update or a module
-  export of its document says so in its warnings (`asideNote`), for the reason
-  Prepare gives (`whyAside`). In a world that got it, the
-  difference is then listed under both, with Foundry's picked. Saved again, it
-  stands on the file's new value.
-- A part's id means something only in one place. The exporter's follow position,
-  so two builds can give one id to different parts. Foundry's are those of the
-  send that made them, so two worlds can as well. An edit therefore goes by what
-  the build it was saved from says of the part: its id, type, name, and marks of
-  the parts beside it. It's set aside when they don't say for sure which part it
-  was. Foundry's id is kept with the edit too, by world. It's only used in that
-  world, where no other part gets it, until the document is sent there whole.
-- A part kept from Foundry (added there, or gone from the file) gets an id of its
-  own when it's saved, `kept` and a hash, which no build makes. In the world it
-  came from it's still paired with the id it has there, so nothing is listed. In
-  another world it's new, unless that was sent the same part before.
-- Foundry may store a field under a newer name than the exporter writes
-  (`rarity`, `rarities`). Then the old field is taken out with the edit, or
-  dnd5e would read that one.
+**Saving.** Update has "Save in the app too" on each difference picked as
+Foundry's and on each part added there, off with the reason when it can't be
+saved. The ticked ones are saved before the update is written, all or none, and
+only when Foundry and the file are still as listed. An update always follows,
+also when there's nothing else in it, or this world would read as changed since
+it was sent. When it stops after that, the edits stay saved, and the card says
+so. It counts what the app has afterwards (`savedOf`): several can become one
+edit, and one with the file's own value only takes an earlier one out. Prepare
+lists an entry's edits, with Remove, and with why one isn't used.
+
 - Not kept: long text, a removed document, a part or value that points into this
   world (its compendiums, its documents, files in its folder), and what a
   creature's gear takes from a compendium's item.
+- An edit holds the value the exporter wrote (`was`) and Foundry's (`now`). Once
+  the build has another value than `was`, the edit is set aside: it changes
+  nothing, and `compareEntry` names it in `aside`. A send, an update or a module
+  export of its document says so in its warnings, and Prepare says why. In a
+  world that got it, the difference is listed under both, with Foundry's picked.
+  Saved again, it stands on the file's new value.
+- A part's id means something only in one place. The exporter's follow position,
+  and Foundry's are those of the send that made them. So an edit goes by what the
+  build it was saved from says of the part: its id, type, name, and marks of the
+  parts beside it. It's set aside when they don't say for sure which part it was.
+  Foundry's id is kept with the edit too, by world, and only used in that world.
+- A part kept from Foundry (added there, or gone from the file) gets an id of its
+  own, `kept` and a hash, which no build makes. In the world it came from it's
+  still paired with the id it has there.
+- Foundry may store a field under a newer name than the exporter writes
+  (`rarity`, `rarities`). Then the old field goes with the edit, or dnd5e would
+  read that one.
 - An edit that names added parts (`needs`) isn't used without them, so a tick on
   it ticks those too. `editsFrom` makes the edits of several ticked at once:
   changes in one part that was kept from Foundry are a single edit.
-- With one saved, the app can pair another part than before, so the list may be
-  another one. Then nothing is written yet, and the card shows the new list.
+- With one saved, the app can pair another part than before. Then nothing is
+  written yet, and the card shows the new list.
 - An edit is part of the entry's hash, so the other worlds read "Changed since
   sent". So does this one, until its next comparison notes it.
 - When the file can't be read, nothing is sent, updated, compared, exported or
-  saved, and it's never written over. Without the edits a build would undo them.
-- Undo of an update leaves them alone, as it's about one world and they're the
-  book's. The undo file has the ids of those saved with the update, so the card
-  can say that they stay.
+  saved, and it's never written over.
+- Undo of an update leaves them alone, as they're the book's and it's about one
+  world. The card says that they stay.
 - Taken out with Remove, one that a world's noted version has is listed there as
   the file's change with the file's version picked, so the next update puts that
-  back. An update notes the version, and so does a comparison that leaves nothing
-  to send. One that was never noted there is listed as edited in Foundry again.
+  back. One that was never noted there is listed as edited in Foundry again.
+
+## What it can't do
+
+- Tell every activity without a name apart. After the file changes one, it can be
+  listed as new beside the old, and an edit saved for it set aside.
+- Always apply an edit to a creature's gear, or one with compendium links, to a
+  saved Foundry version or the page's shown documents: those builds copy gear or
+  have no compendium links.
+- Say whether a picture from Foundry's compendium art was changed: it's on both
+  sides, so it reads as the document's own.
+- Follow a link from another entry to a part whose id is another in Foundry,
+  before that entry's next send. A link within one entry, such as a deck's table
+  to a card's page, follows.
+- Remove the compendia and folders an update made: Undo leaves them, empty.
+- Mend a damaged undo file. The message has its path; moved away, the entry can
+  be updated again, without what the file held.
+- After an update that stopped, what it wrote before its copies were saved counts
+  as edited in Foundry once the file changes there again, so Foundry's version is
+  picked.
 
 ## Tables
 
@@ -305,12 +371,13 @@ run from a text, whose file it made itself, writes them unasked.
 | `src/lib/foundry-export.ts` | The orchestration above. `ExportIo` is injectable, so the flow is tested against a fake world (`state/foundry-export.test.ts`). |
 | `src/lib/engine/json-renderer/foundry/dnd5e/reference.ts`, `reference-samples.ts` (synced) | **Pure.** The Foundry half of the Schema Reference: every document type the writers make (items, advancement, activities, damage parts, effects), each field with its type, what it holds and the homebrew field it comes from; examples are the made-up sample records exported. |
 | `src/routes/reference/` | The Schema Reference page: a **Homebrew JSON** tab and a **Foundry (dnd5e)** tab. `?type=` carries the type across, so switching tabs shows a homebrew type as the document it exports to and back. |
-| `src/lib/foundry-send.ts` | Sending what is ticked, and the log of it ("Sending part of a book" above). `readPresent` reads what a world has. |
-| `src/lib/foundry-compare.ts`, `foundry-update.ts`, `foundry-undo.ts` | Comparing one entry with a world, updating it there, and undoing that ("Updating an entry" above). |
+| `src/lib/foundry-send.ts` | Sending what is ticked, and logging it. `readPresent` reads what a world has. |
+| `src/lib/foundry-keep.ts`, `foundry-merge.ts`, `foundry-steps.ts`, `foundry-hold.ts` | What a send does about what's there already, and keeping what it writes over. |
+| `src/lib/foundry-compare.ts`, `foundry-update.ts`, `foundry-undo.ts` | Comparing entries with a world, updating one there, and undoing that. |
 | `src/lib/engine/foundry/doc-merge.ts`, `entry-merge.ts`, `entry-undo.ts` | **Pure.** What differs between the file, the last send and Foundry, for a document and for an entry; and what an undo puts back. |
-| `src/lib/engine/foundry/saved-edits.ts`, `make-edit.ts`, `apply-edits.ts` | **Pure.** The values kept from Foundry: the list and its file, making one of a difference, and putting them on a build ("Values kept from Foundry" above). |
+| `src/lib/engine/foundry/saved-edits.ts`, `make-edit.ts`, `apply-edits.ts` | **Pure.** The values kept from Foundry: the list and its file, making one of a difference, and putting them on a build. |
 | `src/lib/engine/foundry/differing-part.ts` | **Pure.** Two versions of a long text, cut to where they differ. |
-| `src/lib/state/foundry-tab.svelte.ts`, `entry-update.svelte.ts`, `foundry-work.svelte.ts` | The Homebrew Builder's Foundry tab: which entry it's about, its cards and which is next; Update; and what these share: results, and asking a world one thing at a time. |
+| `src/lib/state/foundry-tab.svelte.ts`, `entry-update.svelte.ts`, `foundry-work.svelte.ts` | The Homebrew File Builder's Foundry tab: which entry it's about, its cards and which is next; Update; and what these share: results, and asking a world one thing at a time. |
 | `src/lib/state/send-page.svelte.ts` | The Send to Foundry page: what is ticked, how far each entry is, and the run that translates them. |
 | `src/lib/state/source-fixes.svelte.ts` | Fixes to the homebrew file: how many wait, writing them all, and the undo. |
 | `src/lib/engine/foundry/left-out.ts` | **Pure.** The entries of kinds the exporter can't write, for the page to name. |

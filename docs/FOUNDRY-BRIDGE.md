@@ -149,6 +149,14 @@ refuses, as an old `packWrite` would ignore `remove` without a word.
   `packWrite` finds locked is locked again when it's done; an export's was
   unlocked by `packOpen` and stays unlocked.
 
+**With a module before 1.20.0** (`lib/api/foundry.ts` and the pages):
+
+- View and Update say the module needs updating.
+- Prepare and Send work. A send can't read what's there, so it replaces it: the
+  page warns first, or asks.
+- `packWrite`'s `remove` is refused before anything is written.
+- The world says no id of its own, so it's told by its address.
+
 **Which world it is** (module 1.20.0, `scripts/world-uid.js`). A world's id is
 its folder's name, so two installs can each have a "test". The bridge keeps a
 random id in a world setting that isn't shown (`world-uid`) and says it when it
@@ -165,8 +173,9 @@ opened, compared, undone or sent there: the newer line of each entry, the newer
 copy of each document, and the newer undo with the lost documents only the older
 one holds (`engine/foundry/world-merge.ts`). What was kept at another address
 stays there until the world is opened at that one, as it could be another
-install's. The old folder is kept as `foundry-sent/merged-...`, which nothing
-reads. If a step fails, that's said, the world's records can't be used, and the
+install's. When records were under both, they're merged, and the old folder is
+renamed `foundry-sent/merged-...`, which nothing reads or deletes; else the old
+folder is just renamed to the new key's. If a step fails, that's said, the world's records can't be used, and the
 next try finishes it. A damaged file is named, to be mended or moved out. An
 update that's at work meanwhile keeps its own undo, with what was lost elsewhere
 added; an undo at work stops, and can be tried again. A world copied to another
