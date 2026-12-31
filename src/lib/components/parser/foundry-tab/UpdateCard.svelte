@@ -840,5 +840,10 @@
     inset-block-end: calc(-1 * var(--hm-space-1-5));
     padding-block: var(--space-2);
     background: var(--bg-panel);
+
+    /* It names all it does, which can be longer than the pane is wide. */
+    & :global(.button) {
+      white-space: normal;
+    }
   }
 </style>
