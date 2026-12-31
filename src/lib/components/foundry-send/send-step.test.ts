@@ -133,6 +133,14 @@ describe('SendStep', () => {
     expect(hasAction(html(pageOf(TWO, { fixes: { ...FIXES, written } })), 'undo-fixes')).toBe(false);
   });
 
+  it('offers to copy official features only for a book whose classes list some', () => {
+    bridge.clients = [world('a', 'http://localhost:30000')];
+    const box = (over: object) => actionTag(dialog(pageOf(TWO, over)), 'copy-official');
+    expect(hasAction(dialog(pageOf(TWO)), 'copy-official')).toBe(false);
+    expect(box({ listsOfficial: true })).not.toContain('checked');
+    expect(box({ listsOfficial: true, copyOfficial: true })).toContain('checked');
+  });
+
   it('with nothing ticked, Send is off', () => {
     bridge.clients = [world('a', 'http://localhost:30000')];
     expect(sendOff(html(pageOf([])))).toBe(true);

@@ -26,6 +26,7 @@
  *   POST { op: 'to-file', expected, text, overlay, state } → { backup, path }
  *                                                "apply to file": accepted native fields into the brew
  *   POST { op: 'send-ticked', all, ticked }      → { ok }        the entries ticked on Send to Foundry
+ *   POST { op: 'copy-official', on }             → { ok }        whether official features its classes list are copied
  *   POST { op: 'send-log', update }              → { ok }        what a send put in a world
  *   POST { op: 'world-log', world: { key, was? } } → { log }     what was sent; what was kept under a world's address is merged into its own id's
  *   POST { op: 'copies', update }                → { ok }        the documents themselves, a slice of a compendium's
@@ -65,6 +66,7 @@ import {
   retireCalls,
   setAsideReplies,
   saveIntakeSettings,
+  saveCopyOfficial,
   saveTicked,
   setAsideIntakeFolder,
   setIntakeCallTokens,
@@ -166,6 +168,10 @@ export const POST = apiHandler(async ({ params, request }) => {
     case 'send-ticked':
       if (typeof body.all !== 'boolean' || !Array.isArray(body.ticked)) throw badRequest('Expected { all, ticked }.');
       await saveTicked(file, { all: body.all, ticked: body.ticked.map(String) });
+      return json({ ok: true });
+    case 'copy-official':
+      if (typeof body.on !== 'boolean') throw badRequest('Expected { on }.');
+      await saveCopyOfficial(file, body.on);
       return json({ ok: true });
     case 'send-log': {
       const u = body.update;

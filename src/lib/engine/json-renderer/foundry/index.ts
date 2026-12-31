@@ -31,6 +31,11 @@ export {
   writeBatches,
 } from './dnd5e/index.ts';
 export { plainTables } from './dnd5e/table.ts';
+export {
+  featuresNotInFile,
+  isOfficialEntry,
+  officialFeaturesFrom,
+} from './dnd5e/official-features.ts';
 export { readClass, readSubclass } from './read/class.ts';
 export type { ClassReading, SubclassReading } from './read/class.ts';
 export { readProficiencies } from './read/proficiency.ts';

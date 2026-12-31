@@ -55,6 +55,7 @@ import {
   getItemPrices,
   getPreviewData,
   getSavedEdits,
+  getSendLog,
   getPreviewSiteFiles,
   openFoundryPack,
   readFoundryPack,
@@ -88,7 +89,8 @@ import { docKey } from '#lib/engine/foundry/send-rows.ts';
 import type { EntryComparison } from '#lib/foundry-compare.ts';
 import { textHash } from '#lib/engine/intake/state.ts';
 import { bringPictures, type PictureIo } from '#lib/foundry-pictures.ts';
-import type { Obj } from '#lib/util.ts';
+import { readOfficialFeatures } from '#lib/foundry-official.ts';
+import { errorText, type Obj } from '#lib/util.ts';
 import { siteDataPaths } from '#lib/engine/json-renderer/api/site.ts';
 import {
   brewRules,
@@ -392,6 +394,9 @@ export interface ExportIo {
   /** The values taken from Foundry that go on what's built. Throws when they
    * can't be read. None: there are none. */
   edits?: (file: string) => Promise<SavedEdit[]>;
+  /** Whether the book's copies of official features are asked for
+   * (`SendLog.copyOfficial`). None: they aren't. */
+  copyOfficial?: (file: string) => Promise<boolean>;
   openPack: (
     clientId: string,
     label: string,
@@ -470,6 +475,7 @@ export const apiIo: ExportIo = {
   // Looked up when called, so a test's partial mock of lib/api needn't name it.
   intake: (file) => getIntakeOverlay(file),
   edits: (file) => getSavedEdits(file),
+  copyOfficial: async (file) => !!(await getSendLog(file)).copyOfficial,
   worldInfo: getFoundryWorldInfo,
   openPack: openFoundryPack,
   writePack: writeFoundryPack,
@@ -510,6 +516,7 @@ export function readOnce(io: ExportIo): ExportIo {
     prices: once(io.prices),
     intake: once(io.intake),
     edits: once(io.edits),
+    copyOfficial: once(io.copyOfficial),
   };
 }
 
@@ -589,6 +596,15 @@ async function readyToBuild(
   const world = await io.worldInfo(req.clientId, {
     worldDocuments: req.worldTargets ?? false,
   });
+  const copyOfficial = (await io.copyOfficial?.(req.file)) ?? false;
+  const officialFeatures = io.readPack
+    ? await readOfficialFeatures(brew, req.clientId, world, io.readPack).catch((e) => {
+        warnings.push(
+          `Couldn't read this world's official classes, so the official features this book's classes list are ${copyOfficial ? 'copied' : 'left out'}. (${errorText(e)})`,
+        );
+        return [];
+      })
+    : [];
   const source = brewSource(brew);
   const layout: ExportLayout = (await io.layout?.().catch(() => {
     warnings.push(
@@ -605,8 +621,9 @@ async function readyToBuild(
       {
         source,
         rules: brewRules(brew),
-        world,
+        world: { ...world, ...(officialFeatures.length && { officialFeatures }) },
         references: req.references ?? 'links',
+        ...(copyOfficial && { copyOfficial }),
         ...(layout.siteImage && { img: { site: layout.siteImage } }),
         packs,
       },

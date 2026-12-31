@@ -616,7 +616,17 @@ What a class carries over:
 | `multiclassing.proficienciesGained` | Trait advancements for a multiclass (`secondary`); a kind both grant the same is one advancement with no restriction |
 | `classTableGroups` columns, `cantripProgression`, `preparedSpellsProgression`, `spellsKnownProgression` | ScaleValue advancements (`@scale.<class>.<id>`): numbers, dice and distances, only the levels where they change. Cantrips and prepared spells are `cantrips-known` and `max-prepared`, as dnd5e's own classes name them |
 | `casterProgression`, `spellcastingAbility`, `preparedSpells` | spellcasting progression and ability; the prepared count from the scale, or the site's formula with `@classes.<class>.levels` and `@abilities.<ability>.mod` |
-| `classFeatures` | an ItemGrant per level. "Ability Score Improvement" and "Epic Boon" levels are AbilityScoreImprovement advancements; the first subclass level is a Subclass advancement; a feature listed again later (a use count going up) is granted once; a variant feature (`isClassFeatureVariant`) is an optional grant |
+| `classFeatures` | an ItemGrant per level. "Ability Score Improvement" and "Epic Boon" levels are AbilityScoreImprovement advancements; the first subclass level is a Subclass advancement; a feature listed again later (a use count going up) is granted once; a variant feature (`isClassFeatureVariant`) is an optional grant; an official feature the file doesn't have links to the entry the world's official class grants, or is copied when the creator asks (see "Official features a class lists") |
+
+**Official features a class lists.** A homebrew class can list features of an
+official one that its file doesn't have ("Rage|Barbarian||1"). The app reads the
+official class and subclass documents of the world (dnd5e's own and the
+`dnd-…` modules', `lib/foundry-official.ts`), which say what they grant at each
+level, and links to those entries. One the world has nowhere is left out, with a
+note, unless "Copy official features this world doesn't have" is ticked in the
+send's options: then it is written with the class, from the site's data. The
+choice is kept with the book's ticks (`foundry-send.json`), so an update of one
+entry builds the same. It counts for Export as a module too.
 
 A subclass gets its `classIdentifier` from its class's name, so a subclass
 for a class the file doesn't have (an official class) still finds its class

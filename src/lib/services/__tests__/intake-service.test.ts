@@ -27,6 +27,7 @@ import {
   loadSendLog,
   recordSent,
   saveIntakeState,
+  saveCopyOfficial,
   saveTicked,
   setIntakeCallTokens,
   readCallPrompt,
@@ -255,6 +256,15 @@ describe('the log of what was sent', () => {
     const log = await loadSendLog('Log.json');
     expect(log.all).toBe(true);
     expect(Object.keys(log.worlds.a.rows)).toEqual(['spell:x']);
+  });
+
+  it('keeps the choice to copy official features through a send and a tick, until it is taken back', async () => {
+    await saveCopyOfficial('Copies.json', true);
+    await recordSent('Copies.json', sent);
+    await saveTicked('Copies.json', { all: true, ticked: [] });
+    expect((await loadSendLog('Copies.json')).copyOfficial).toBe(true);
+    await saveCopyOfficial('Copies.json', false);
+    expect(await loadSendLog('Copies.json')).not.toHaveProperty('copyOfficial');
   });
 
   it('a line can be taken out again', async () => {

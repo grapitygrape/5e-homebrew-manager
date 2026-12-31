@@ -17,6 +17,7 @@
  * through the site's index files, read with `readIndex`.
  */
 import { embedFromEntry, propOfTag } from '../core/embed.ts';
+import { featuresNotInFile } from '../foundry/dnd5e/official-features.ts';
 import type { EntryObject } from '../core/types.ts';
 
 type Rec = Record<string, unknown>;
@@ -321,6 +322,13 @@ export function siteDataPaths(
     )
   )
     add('item', {});
+  // The official features a homebrew class lists, and what they do.
+  if (castSpells) {
+    const owners = featuresNotInFile(file);
+    for (const { className } of owners) add('class', { name: className });
+    if (owners.length && [...paths].some((p) => p.startsWith('class/class-')))
+      paths.add('class/foundry.json');
+  }
   // A weapon or armor whose numbers are only in the base item it names.
   if (
     castSpells &&

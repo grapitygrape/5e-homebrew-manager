@@ -753,7 +753,7 @@ Classes are validated against `5etools-utils/schema/brew/class/class.json`.
 1. **Wrong classFeatures format:** Use `"Name|ClassName|ClassSource|Level|Source"` with pipe separators. Empty fields use `||`.
 2. **Forgetting gainSubclassFeature:** Subclass selection levels need `{ "classFeature": "...", "gainSubclassFeature": true }`.
 3. **Mismatched identifiers:** `classFeature` objects must have `className` and `classSource` matching the class.
-4. **Missing classFeature definitions:** Every entry in `classFeatures` must have a corresponding object in the `classFeature` array.
+4. **Missing classFeature definitions:** Every entry in `classFeatures` must have a corresponding object in the `classFeature` array. This includes a feature that has an official name: when the book prints its text ("Extra Attack"), write that text as the class's own feature, with the class's name and source. List an official feature (`"Extra Attack|Fighter||5"`) only when the book names it without printing it.
 5. **Wrong cantripProgression length:** Must be exactly 20 integers (levels 1–20).
 
 ---

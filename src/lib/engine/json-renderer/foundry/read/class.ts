@@ -110,6 +110,8 @@ export interface FeatureRef {
   /** "Choose one of the following" optional features (`options` of
    * `refOptionalfeature` with a `count`): the player picks `count`. */
   optionalOptions?: OptionalOptions;
+  /** Not in the file: the official class's own. */
+  official?: boolean;
 }
 
 /** A feature's choice of optional features, by name and source. */
@@ -166,6 +168,8 @@ export interface SubclassReading {
   classIdentifier: string;
   /** The opening feature's own text, without the features it grants. */
   intro: unknown[];
+  /** The opening feature is the official subclass's, and so is its text. */
+  officialIntro?: boolean;
   spellcasting: Spellcasting;
   scales: ScaleReading[];
   /** Features by level, ascending; each level has at least one. */
@@ -749,6 +753,9 @@ const ASI_NAMES = new Set([
   'epic boon',
 ]);
 
+/** A level's ability score step, which every class has as its own. */
+export const isAsiName = (name: string): boolean => ASI_NAMES.has(norm(name));
+
 /** The lowest level a subclass of this class has a feature at, or Infinity. */
 const firstSubclassLevel = (cls: Entity, subclasses: Entity[]): number =>
   Math.min(
@@ -1130,18 +1137,21 @@ export function multiclassAbilities(
 
 /** `rules`: under the 2014 rules the feature that brings the subclass is granted,
  * as dnd5e's own 2014 classes do; `subclasses`: the file's, whose first feature says when one is picked if
- * the class's own list marks a later feature first. */
+ * the class's own list marks a later feature first; `official`: the site's
+ * records, for the features it lists that the file doesn't have. */
 export function readClass(
   rec: Entity,
   classFeatures: Entity[],
   subclasses: Entity[] = [],
   rules: '2014' | '2024' = '2024',
+  official: Entity[] = [],
 ): ClassReading {
   const name = String(rec.name);
   const source = String(rec.source ?? '');
   const notes: string[] = [];
   const choices = readChoices(rec, notes);
   const find = featureIndex(classFeatures, 'classFeature');
+  const findOfficial = featureIndex(official, 'classFeature');
   const tableScales = scales(rec, 'classTableGroups');
   // A slot table dnd5e's progression doesn't match: noted, kept as scales.
   const slots = slotMismatch(
@@ -1188,7 +1198,7 @@ export function readClass(
       )
         continue;
     }
-    if (ASI_NAMES.has(norm(u.name))) {
+    if (isAsiName(u.name)) {
       steps.push({
         level: u.level,
         type: 'asi',
@@ -1196,11 +1206,14 @@ export function readClass(
       });
       continue;
     }
-    const record = find(uid);
+    const own = find(uid);
+    const record = own ?? findOfficial(uid);
     if (!record) {
       notes.push(`feature "${u.name}" (level ${u.level}) isn't in the file`);
       continue;
     }
+    // Official text only goes with an official feature.
+    const from = own ? find : findOfficial;
     const same = [...byLevel.values()]
       .flat()
       .filter((f) => norm(f.record.name) === norm(record.name));
@@ -1223,13 +1236,14 @@ export function readClass(
       withOptions(
         {
           level: u.level,
-          record: inlineRefs(record, find, 'classFeature'),
+          record: inlineRefs(record, from, 'classFeature'),
           kind: 'classFeature',
           ...(record.isClassFeatureVariant === true && { optional: true }),
           ...(title && { title }),
+          ...(!own && { official: true }),
         },
         record,
-        find,
+        from,
         notes,
       ),
     ]);
@@ -1284,30 +1298,42 @@ export function readClass(
 export function readSubclass(
   rec: Entity,
   subclassFeatures: Entity[],
+  official: Entity[] = [],
 ): SubclassReading {
   const notes: string[] = [];
   const choices = readChoices(rec, notes);
   const find = featureIndex(subclassFeatures, 'subclassFeature');
+  const findOfficial = featureIndex(official, 'subclassFeature');
   const tableScales = scales(rec, 'subclassTableGroups');
   let intro: unknown[] = [];
+  let officialIntro = false;
   const byLevel = new Map<number, FeatureRef[]>();
   const granted = new Set<string>();
-  let first = true;
+  // The file's opening feature, and an official one listed before it.
+  const opened = { own: false, official: false };
   for (const item of (rec.subclassFeatures as unknown[]) ?? []) {
     const { uid } = uidOf(item, 'subclassFeature');
     const u = unpackSubclassFeatureUid(uid);
-    const record = find(uid);
+    const own = find(uid);
+    const record = own ?? findOfficial(uid);
     if (!record) {
       notes.push(`feature "${u.name}" (level ${u.level}) isn't in the file`);
       continue;
     }
-    const refs = first ? refsIn(record.entries, 'subclassFeature') : [];
-    if (refs.length) intro = withoutRefs(record.entries, 'subclassFeature');
-    first = false;
+    // Official text only goes with an official feature.
+    const from = own ? find : findOfficial;
+    const whose = own ? 'own' : 'official';
+    const refs = opened[whose] ? [] : refsIn(record.entries, 'subclassFeature');
+    // The creator's words before the official ones.
+    if (refs.length && (own || !intro.length)) {
+      intro = withoutRefs(record.entries, 'subclassFeature');
+      officialIntro = !own;
+    }
+    opened[whose] = true;
     const list = refs.length
       ? refs
           .map((r) => {
-            const f = find(r);
+            const f = find(r) ?? findOfficial(r);
             if (!f)
               notes.push(
                 `feature "${unpackSubclassFeatureUid(r).name}" isn't in the file`,
@@ -1318,6 +1344,8 @@ export function readSubclass(
       : [record];
     for (const f of list) {
       const level = Number(f.level ?? u.level);
+      const isOwn = subclassFeatures.includes(f);
+      const from = isOwn ? find : findOfficial;
       let title: string | undefined;
       if (granted.has(norm(f.name))) {
         const same = [...byLevel.values()]
@@ -1337,13 +1365,14 @@ export function readSubclass(
         withOptions(
           {
             level,
-            record: inlineRefs(f, find, 'subclassFeature'),
+            record: inlineRefs(f, from, 'subclassFeature'),
             kind: 'subclassFeature',
             ...(f.isClassFeatureVariant === true && { optional: true }),
             ...(title && { title }),
+            ...(!isOwn && { official: true }),
           },
           f,
-          find,
+          from,
           notes,
         ),
       ]);
@@ -1361,6 +1390,7 @@ export function readSubclass(
     identifier: subclassIdentifier(String(rec.name)),
     classIdentifier: slugify(className),
     intro,
+    ...(officialIntro && { officialIntro }),
     spellcasting: spellcasting(rec, tableScales),
     scales: tableScales,
     levels: [...byLevel.entries()]

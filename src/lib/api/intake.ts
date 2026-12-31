@@ -37,6 +37,7 @@ import {
   retireCalls,
   setAsideReplies,
   saveIntakeSettings,
+  saveCopyOfficial as writeCopyOfficial,
   saveTicked as writeTicked,
   setAsideIntakeFolder,
   setIntakeCallTokens,
@@ -100,6 +101,15 @@ export const saveTicked = (file: string, ticked: Pick<SendLog, 'all' | 'ticked'>
     () => writeTicked(file, ticked),
     async () => {
       await postJson(intakeUrl(file), { op: 'send-ticked', all: ticked.all, ticked: ticked.ticked });
+    },
+  );
+
+/** Keep whether official features its classes list are copied. */
+export const saveCopyOfficial = (file: string, on: boolean): Promise<void> =>
+  rpc(
+    () => writeCopyOfficial(file, on),
+    async () => {
+      await postJson(intakeUrl(file), { op: 'copy-official', on });
     },
   );
 

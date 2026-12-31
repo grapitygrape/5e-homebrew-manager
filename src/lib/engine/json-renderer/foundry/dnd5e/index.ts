@@ -452,7 +452,15 @@ export function exportForFoundry(
   };
   // The side data: the file's, its dependencies', and what the caller
   // passes (`opts.sideData`). The item writer asks it for an item's type.
-  const sideIndex = readSideData(brew, opts.dependencies, opts.sideData);
+  // A copy of an official feature does what the site's side data says.
+  const sideIndex = readSideData(
+    brew,
+    [
+      ...(opts.dependencies ?? []),
+      ...(ctx.copyOfficial ? (opts.siteFiles ?? []) : []),
+    ],
+    opts.sideData,
+  );
   for (const writer of FOUNDRY_TYPES) {
     // Decks the selected text links come with it (`linked`).
     const linked = writer.linked?.(brew, files) ?? 0;

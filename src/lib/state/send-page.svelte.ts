@@ -58,6 +58,7 @@ import {
   keepIntakePrepared,
   openExternalTarget,
   savePastedIntakeReply,
+  saveCopyOfficial,
   saveTicked,
   stopAgentRun,
   undoIntakeApply,
@@ -94,7 +95,7 @@ import { isEditOf, ownDocuments, SEND_GROUPS, versionHash, type SendGroup, type 
 import type { BridgeClientInfo, WantedCopy } from '#lib/engine/foundry/types.ts';
 import { manualStepsJournal, type ExportOutcome } from '#lib/foundry-export.ts';
 import { editsLost, type LostEdits } from '#lib/foundry-keep.ts';
-import { brewSource, type ExportedPack } from '#lib/engine/json-renderer/foundry/index.ts';
+import { brewSource, featuresNotInFile, type ExportedPack } from '#lib/engine/json-renderer/foundry/index.ts';
 import { compendiaFor, copyNeedsBuild, linksLeftOut, readPresent, readSendBook, sendTicked, wantedCopy, type SendBook, type TickedSend } from '#lib/foundry-send.ts';
 import { sendTarget, type SendProvider } from '#lib/intake-send.ts';
 import {
@@ -193,6 +194,7 @@ export interface SendPageIo {
   /** What is ticked, and what went to which world: with `world`, as it's kept now. */
   log: (file: string, world?: WorldRef) => Promise<SendLog>;
   saveTicked: (file: string, ticked: Pick<SendLog, 'all' | 'ticked'>) => Promise<void>;
+  saveCopyOfficial: (file: string, on: boolean) => Promise<void>;
   /** What a world has now. */
   present: (clientId: string, logged?: WorldLog) => Promise<Present>;
   send: (req: TickedSend) => Promise<ExportOutcome>;
@@ -217,6 +219,8 @@ const appIo: SendPageIo = {
   book: readSendBook,
   log: getSendLog,
   saveTicked,
+  // Looked up when called, like `edits`.
+  saveCopyOfficial: (file, on) => saveCopyOfficial(file, on),
   present: readPresent,
   send: (req) => sendTicked(req),
   lost: editsLost,
@@ -242,6 +246,10 @@ export class SendPage {
   title = $state('');
   /** The file, for a look at an entry. */
   brew = $state.raw<Obj | null>(null);
+  /** `SendLog.copyOfficial`. */
+  copyOfficial = $state(false);
+  /** A class or subclass of the book lists features the book doesn't have. */
+  listsOfficial = $derived(!!this.brew && featuresNotInFile(this.brew).length > 0);
   phase = $state<SendPhase>('');
   stopping = $state(false);
   /** Why the run stopped short, or what it couldn't do; empty when neither. */
@@ -610,6 +618,18 @@ export class SendPage {
       });
   }
 
+  /** Copy the official features its classes list where a world doesn't have them, from now on. */
+  setCopyOfficial(on: boolean): void {
+    this.copyOfficial = on;
+    this.#saving = this.#saving
+      .then(() => this.#io.saveCopyOfficial(this.file, on))
+      .catch((e) => {
+        this.copyOfficial = !on;
+        this.problemOf = '';
+        this.problem = `Your choice to copy official features couldn't be saved: ${errorText(e)}`;
+      });
+  }
+
   /** Tick what the ticked entries link to, and go back to step 1 when some of it has to be translated. */
   addLinked = (): void => {
     const rows = this.linksOut.map((l) => l.row);
@@ -645,7 +665,9 @@ export class SendPage {
   }
 
   /** What sending the ticked entries over what's in a world would lose. `emptied`: with its compendia emptied first. */
-  editsLost(to: BridgeClientInfo, { emptied, onProgress }: { emptied?: boolean; onProgress?: (done: number, total: number) => void } = {}): Promise<LostEdits> {
+  async editsLost(to: BridgeClientInfo, { emptied, onProgress }: { emptied?: boolean; onProgress?: (done: number, total: number) => void } = {}): Promise<LostEdits> {
+    // What is built reads what is kept.
+    await this.#saving;
     return this.#io.lost({ ...this.#target(to), rows: this.allTicked ? 'all' : this.#tickedIds, emptied, manualSteps: this.manual }, { onProgress });
   }
 
@@ -763,6 +785,7 @@ export class SendPage {
       const log = await this.#readLog();
       this.allTicked = log.all;
       this.#ticked = new Set(log.ticked);
+      this.copyOfficial = !!log.copyOfficial;
       const ctx = await this.#context(true);
       // The second: a run that ended between the second read and saving what passed it.
       if (await this.#alone(() => redoUnseenCastsIn(this.file, { ctx }))) await this.load();
@@ -1145,6 +1168,7 @@ export class SendPage {
     this.sending = about;
     let started = false;
     try {
+      await this.#saving;
       await this.settle();
       started = true;
       return await fn();

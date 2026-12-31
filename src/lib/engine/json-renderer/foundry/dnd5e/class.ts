@@ -125,6 +125,12 @@ import {
   readStartingEquipment,
 } from '../read/equipment.ts';
 import { startingEquipment } from './equipment.ts';
+import {
+  featuresNotInFile,
+  officialRecords,
+  placeOfficial,
+  type OfficialRecords,
+} from './official-features.ts';
 import { recordContext, recordRules } from './rules.ts';
 import { FLAG_SCOPE } from './spell.ts';
 import { SKILLS, traitConfig, type TraitConfig } from './traits.ts';
@@ -533,6 +539,11 @@ function featureDoc(f: FeatureRef, fc: FeatureContext): ExportedDocument {
   const id = featureId(f);
   const does = featureDoes(id, name, f, fc);
   const notes: string[] = [];
+  const from = f.official ? String(r.source) : '';
+  if (from)
+    notes.push(
+      `copied from ${from}: the ${fc.owner} lists it, and this world's modules don't have it`,
+    );
   const data = {
     _id: id,
     name,
@@ -543,7 +554,12 @@ function featureDoc(f: FeatureRef, fc: FeatureContext): ExportedDocument {
         chat: '',
       },
       source: source(
-        fc.ctx,
+        from
+          ? {
+              ...fc.ctx,
+              source: { json: from, abbreviation: from, full: from },
+            }
+          : fc.ctx,
         fc.rules,
         typeof r.page === 'number' ? r.page : undefined,
       ),
@@ -582,6 +598,8 @@ interface ChoicePools {
   borrowed?: Map<Entity, ExportedDocument>;
   /** The copies a choice offers: only those are written. */
   used?: Set<Entity>;
+  /** The site's records of the official features the file lists. */
+  official?: OfficialRecords;
 }
 
 /** The UUID a choice offers an optional feature by: the export's Optional
@@ -815,6 +833,14 @@ function ownerFeatures(o: {
   features: ExportedDocument[];
 } {
   const { ownerId, rules, ctx, notes } = o;
+  const { links, left } = placeOfficial(
+    o.levels.flatMap((l) => l.features),
+    o.pools.official,
+    ctx,
+    notes,
+  );
+  /** Those that get a document here. */
+  const written = (f: FeatureRef) => !links.has(f) && !left.has(f);
   const pack = ctx.packs?.[CLASS_PACK_KEY];
   const on2024 = rules === '2024';
   const progs = o.progressions.filter((c) => c.kind === 'optionalfeature');
@@ -826,13 +852,16 @@ function ownerFeatures(o: {
   const lists = new Set(
     o.levels
       .flatMap((l) => l.features)
+      .filter(written)
       .filter((f) => onlyListsOptions(f, o.pools, progressions)),
   );
   for (const f of lists)
     notes.push(
       `"${String(f.record.name)}" only lists the options of a choice, so it isn't granted`,
     );
-  const all = o.levels.flatMap((l) => l.features).filter((f) => !lists.has(f));
+  const all = o.levels
+    .flatMap((l) => l.features)
+    .filter((f) => written(f) && !lists.has(f));
   const attach = new Map<FeatureRef, AdvancementData[]>();
   const own: AdvancementData[] = [];
   const place = (f: FeatureRef | undefined, a: AdvancementData) => {
@@ -1045,8 +1074,10 @@ function ownerFeatures(o: {
       purpose,
     );
   for (const { level, features: listed } of o.levels) {
-    const list = listed.filter((f) => !lists.has(f));
+    const list = listed.filter((f) => !lists.has(f) && !left.has(f));
     const uuids = list.map((f) => {
+      const link = links.get(f);
+      if (link) return { uuid: link, optional: f.optional };
       // "Choose one of the following" optional features: a choice of
       // exactly those, unless a progression already offers them.
       const oo = f.optionalOptions;
@@ -1235,7 +1266,13 @@ function classDocs(
 ): ExportedDocument[] {
   // The record's own edition, else the file's (`rules.ts`).
   const rules = recordRules(rec, ctx.rules);
-  const r = readClass(rec, merged.classFeature, subclasses, rules);
+  const r = readClass(
+    rec,
+    merged.classFeature,
+    subclasses,
+    rules,
+    pools.official?.classFeature,
+  );
   const id = classId(r);
   const pack = ctx.packs?.[CLASS_PACK_KEY];
   const notes = [...r.notes];
@@ -1340,7 +1377,11 @@ function subclassDocs(
   classChoices: Map<string, ChoiceReading[]> = new Map(),
   classCasting: Map<string, Spellcasting> = new Map(),
 ): ExportedDocument[] {
-  const r: SubclassReading = readSubclass(rec, merged.subclassFeature);
+  const r: SubclassReading = readSubclass(
+    rec,
+    merged.subclassFeature,
+    pools.official?.subclassFeature,
+  );
   const rules = recordRules(rec, ctx.rules);
   const id = subclassId(r);
   const pack = ctx.packs?.[CLASS_PACK_KEY];
@@ -1389,7 +1430,10 @@ function subclassDocs(
     type: 'subclass',
     system: {
       description: {
-        value: renderEntry(describable(r.intro), 'foundry'),
+        value: renderEntry(
+          describable(r.officialIntro && !ctx.copyOfficial ? [] : r.intro),
+          'foundry',
+        ),
         chat: '',
       },
       source: source(ctx, rules, r.page),
@@ -1533,6 +1577,16 @@ export function classesToFoundry(
       return rec;
     },
   };
+  if (featuresNotInFile(brew).length)
+    pools.official = officialRecords(
+      (files.siteFiles ?? [])
+        .filter((f) =>
+          CLASS_KEYS.some((k) =>
+            Array.isArray((f as Record<string, unknown>)?.[k]),
+          ),
+        )
+        .map((f) => ({ ...resolveBrewClasses(f as never).merged })),
+    );
   // A subclass's features may count on its class's table.
   const classReadings = classes.map(
     (c) =>

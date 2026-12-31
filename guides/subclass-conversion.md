@@ -588,7 +588,7 @@ Subclasses are validated against `5etools-utils/schema/brew/class/class.json` (s
 1. **Wrong shortName:** `shortName` must exactly match `subclassShortName` in all subclassFeature objects.
 2. **Mismatched className/classSource:** Must match the parent class the subclass extends.
 3. **Wrong subclassFeatures format:** Use `"Name|ClassName|ClassSource|SubclassShortName|SubclassSource|Level|Source"` with pipes.
-4. **Missing subclassFeature definitions:** Every entry in `subclassFeatures` must have a corresponding object in the `subclassFeature` array.
+4. **Missing subclassFeature definitions:** Every entry in `subclassFeatures` must have a corresponding object in the `subclassFeature` array. This includes a feature that has an official name: when the book prints its text, write that text as the subclass's own feature, with the subclass's short name and source. List an official subclass's feature only when the book names it without printing it.
 5. **Confusing name vs shortName:** `name` is the full display name; `shortName` is the identifier used in all references.
 
 ---

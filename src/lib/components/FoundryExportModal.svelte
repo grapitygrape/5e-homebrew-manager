@@ -105,7 +105,7 @@
   // Derived first: the bridge is polled, and only another question is news.
   const toLook = $derived(
     loses && !outcome && !running
-      ? [loses, client!.clientId, page.written].join(' ')
+      ? [loses, client!.clientId, page.written, page.copyOfficial].join(' ')
       : '',
   );
   $effect(() => {
@@ -327,6 +327,23 @@
             world's sidebar, then to one of the world's actors.</span
           >
         </label>
+        {#if page.listsOfficial}
+          <label class="export-clear">
+            <input
+              type="checkbox"
+              data-action="copy-official"
+              checked={page.copyOfficial}
+              onchange={(e) => page.setCopyOfficial(e.currentTarget.checked)}
+            />
+            Copy official features this world doesn't have
+            <span class="export-muted"
+              >This book's classes list features of official classes. Each one
+              links to this world's official modules. Without a copy, any they
+              don't have are left out. In a module you publish, a copy puts
+              the official text in it.</span
+            >
+          </label>
+        {/if}
         {#if modulePacks}
           <label class="export-clear">
             <input type="checkbox" bind:checked={asModule} />

@@ -47,6 +47,19 @@ export interface ContentReplacement {
   entry?: CompendiumEntry;
 }
 
+/** A feature an official class or subclass document grants
+ * (`official-features.ts`). */
+export interface OfficialFeature {
+  uuid: string;
+  name: string;
+  level: number;
+  /** The class's identifier ("barbarian"). */
+  class: string;
+  /** The subclass's name, when it's a subclass's. */
+  subclass?: string;
+  rules: '2014' | '2024';
+}
+
 /** What the target world reports about itself, so an export uses only what it knows. */
 export interface FoundryWorldInfo {
   system?: string;
@@ -63,6 +76,10 @@ export interface FoundryWorldInfo {
    * the export's world option the world's own items and actors are here
    * too, tagged by `origin`. */
   compendium?: CompendiumEntry[];
+  /** What the world's official classes and subclasses grant
+   * (`officialFeaturesFrom`), for a homebrew class that lists their
+   * features. */
+  officialFeatures?: OfficialFeature[];
   /** What the GM replaces. A link to the original goes to its replacement
    * when the world or the file has that, else to the original. */
   replacements?: ContentReplacement[];
@@ -92,6 +109,9 @@ export interface FoundryExportContext {
    * they lack; `copies` writes every one onto the creature. Default links.
    */
   references?: 'links' | 'copies';
+  /** Copy the official features a homebrew class lists when the world's
+   * modules don't have them. Default: they are left out and noted. */
+  copyOfficial?: boolean;
   /** A spell's record by name and source, for copies (`exportForFoundry`
    * sets it from the file and the files loaded with it). */
   findSpell?: (name: string, source: string) => Entity | undefined;

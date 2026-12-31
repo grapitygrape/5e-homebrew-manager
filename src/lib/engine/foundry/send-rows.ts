@@ -15,7 +15,8 @@
  *   row, so it goes with whichever of them goes. The
  *   conditions of a book are one journal, so one row, and so are a book's
  *   chapters, and so are the tables nobody rolls on. A document that names no entry (a spell choice's helper, a
- *   deck's cards, an item another entry brings) is in no row: it goes when
+ *   deck's cards, an item another entry brings, a copy of an official feature its
+ *   classes list) is in no row: it goes when
  *   something that goes links to it.
  *
  * WHICH ROW AN OBJECT OF THE FILE IS IN
@@ -275,7 +276,12 @@ export function sendRows(brew: Obj, families: IntakeFamily[], packs: BuiltPack[]
       const owner = ownerOf(r);
       const family = familyOf.get(recordKeyId(r)) ?? (owner && byId.get(owner.id));
       if (family) return familyPlace(firstOf.get(family.id) ?? family);
-      if (owner) return { ...owner, entity: entity(owner.prop, owner.name, r.source) };
+      if (owner) {
+        const its = entity(owner.prop, owner.name, r.source);
+        // A copy of an official feature a class here lists.
+        if (!its && /^(class|subclass)Feature$/.test(r.prop) && linked.has(idOf(d))) return null;
+        return { ...owner, entity: its };
+      }
       if ((r.prop === 'item' || r.prop === 'optionalfeature') && pack !== 'table' && linked.has(idOf(d))) return null;
       if (!group) return null;
       // A table group's tables are one entry; a table inside a record that has no row goes by its own name.

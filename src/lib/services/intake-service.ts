@@ -205,6 +205,10 @@ const changeSendLog = (brewFile: string, change: (log: SendLog) => SendLog): Pro
 export const saveTicked = (brewFile: string, { all, ticked }: Pick<SendLog, 'all' | 'ticked'>): Promise<void> =>
   changeSendLog(brewFile, (log) => ({ ...log, all, ticked }));
 
+/** Whether official features its classes list are copied. */
+export const saveCopyOfficial = (brewFile: string, on: boolean): Promise<void> =>
+  changeSendLog(brewFile, ({ copyOfficial: _, ...log }) => ({ ...log, ...(on && { copyOfficial: true }) }));
+
 /** What a send put in a world. */
 export const recordSent = (brewFile: string, update: SentUpdate): Promise<void> =>
   changeSendLog(brewFile, (log) => withSent(log, update));

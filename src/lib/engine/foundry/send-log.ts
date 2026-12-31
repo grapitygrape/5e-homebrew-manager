@@ -52,6 +52,11 @@ export interface SendLog {
   all: boolean;
   /** The rows ticked, by id; empty with `all`. */
   ticked: string[];
+  /**
+   * Official features its classes list are copied where a world's modules don't
+   * have them. Kept, as an update of one entry builds the same as the send did.
+   */
+  copyOfficial?: true;
   /** By `worldKey` (state/world-pick.svelte.ts). */
   worlds: Record<string, WorldLog>;
 }
@@ -104,7 +109,7 @@ export function parseSendLog(text: string): SendLog {
   if (!isObj(raw) || raw.version !== VERSION)
     throw new Error(`version ${isObj(raw) ? String(raw.version) : '?'} isn't one this app reads (${VERSION})`);
   const worlds = Object.entries(isObj(raw.worlds) ? raw.worlds : {}).flatMap(([key, w]) => (isObj(w) ? [[key, readWorld(w)] as const] : []));
-  return { version: VERSION, all: raw.all === true, ticked: strings(raw.ticked), worlds: Object.fromEntries(worlds) };
+  return { version: VERSION, all: raw.all === true, ticked: strings(raw.ticked), ...(raw.copyOfficial === true && { copyOfficial: true }), worlds: Object.fromEntries(worlds) };
 }
 
 export const sendLogText = (log: SendLog): string => `${JSON.stringify(log, null, 2)}\n`;
