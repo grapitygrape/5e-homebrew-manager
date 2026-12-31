@@ -271,14 +271,16 @@ export async function withFileOffers(
   }
 }
 
-/** Whether just these of a comparison's offers still come out right together. */
+/** The changes for just these differences; null when they don't come out right together, or not all have one. */
 export async function fitInFile(
   c: EntryComparison,
   ids: ReadonlySet<string>,
   io: ExportIo = apiIo,
   loadValidate = brewErrors,
-): Promise<boolean> {
+): Promise<FileOffer[] | null> {
   const trial = await trialOf(c, io, loadValidate);
   const some = trial?.all.filter((o) => o.ids.some((id) => ids.has(id))) ?? [];
-  return some.length > 0 && trial!.fits(some);
+  const covered = new Set(some.flatMap((o) => o.ids));
+  if (!some.length || ![...ids].every((id) => covered.has(id))) return null;
+  return (await trial!.fits(some)) ? some.map(offerOf) : null;
 }

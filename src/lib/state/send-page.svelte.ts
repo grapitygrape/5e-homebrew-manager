@@ -33,6 +33,8 @@
  *   run's files, and are in every version, count and document shown here, as
  *   they're in what is sent. The second read doesn't see them: it judges the
  *   translation. `changeEdits` saves or removes some, or takes back what an update did.
+ *   One that the file has a field for goes into the file instead, by the editor;
+ *   `keepPrepared` then keeps what was prepared for the entry with its new text.
  *
  * REUSE NOTES
  *   - Thin: the steps are lib/intake-run.ts and lib/agent-answer.ts; this keeps
@@ -53,6 +55,7 @@ import {
   getLostDocs,
   getSavedEdits,
   getSendLog,
+  keepIntakePrepared,
   openExternalTarget,
   savePastedIntakeReply,
   saveTicked,
@@ -65,6 +68,7 @@ import {
   buildReview,
   entryState,
   finishedDocuments,
+  movedRecord,
   pastePrompt,
   plainParts,
   promptFromCallFile,
@@ -85,6 +89,7 @@ import { wentAt } from '#lib/engine/foundry/sent-copies.ts';
 import { leftOutOf } from '#lib/engine/foundry/left-out.ts';
 import { applyEdits } from '#lib/engine/foundry/apply-edits.ts';
 import type { SavedEdit } from '#lib/engine/foundry/saved-edits.ts';
+import type { RecordRef } from '#lib/engine/foundry/json-edit.ts';
 import { isEditOf, ownDocuments, SEND_GROUPS, versionHash, type SendGroup, type SendRow } from '#lib/engine/foundry/send-rows.ts';
 import type { BridgeClientInfo, WantedCopy } from '#lib/engine/foundry/types.ts';
 import { manualStepsJournal, type ExportOutcome } from '#lib/foundry-export.ts';
@@ -187,6 +192,7 @@ export interface SendPageIo {
   /** The values taken from Foundry. Throws when they can't be read. */
   edits: (file: string) => Promise<SavedEdit[]>;
   changeEdits: (file: string, change: EditChanges) => Promise<SavedEdit[]>;
+  keepPrepared: typeof keepIntakePrepared;
   ask: (ask: AgentAsk) => Promise<AgentAnswer>;
   stop: (run: string) => Promise<void>;
   /** The file's entries, for the picker. */
@@ -212,6 +218,7 @@ const appIo: SendPageIo = {
   // Looked up when called, so a test's partial mock of lib/api needn't name them.
   edits: (file) => getSavedEdits(file),
   changeEdits: (file, change) => changeSavedEdits(file, change),
+  keepPrepared: (file, moved) => keepIntakePrepared(file, moved),
   ask: (ask) => askAgent(ask),
   stop: stopAgentRun,
   book: readSendBook,
@@ -561,6 +568,15 @@ export class SendPage {
       this.loadError ||= errorText(e);
     }
     return before;
+  }
+
+  /** The app changed an entry's record in the file itself: what was prepared for it goes with its new text. Call it before the file is read again. */
+  async keepPrepared(key: RecordRef, before: Obj, after: Obj): Promise<void> {
+    const { state, overlay } = this.files ?? {};
+    if (![state, overlay].some((of) => Object.keys(of?.records ?? {}).length)) return;
+    await this.#alone(() => this.#io.keepPrepared(this.file, movedRecord(key, before, after)));
+    // Undo would put back a decision with the text it was for.
+    this.#saved(false);
   }
 
   /** Some of it goes with what was prepared, for its text now or an earlier one. */

@@ -1056,13 +1056,15 @@ export class ParserController implements BuilderFile {
    * the file nor the editor changed.
    */
   changeFields = async (
+    file: string,
     record: RecordRef,
     sets: readonly FieldSet[],
   ): Promise<Pick<FieldsPlan, 'before' | 'after'> | { no: string }> => {
     const editor = this.#editor;
     const saved = this.#savedDoc;
     const name = this.fileName;
-    if (!editor || !saved || !this.canSave || this.isNew)
+    const isOpen = file === this.fileParam;
+    if (!isOpen || !editor || !saved || !this.canSave || this.isNew)
       return { no: "This file can't be changed from here." };
     const whyNot = (): string => {
       if (this.diskChanged)

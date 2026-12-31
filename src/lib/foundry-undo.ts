@@ -5,9 +5,9 @@
  *
  * FLOW
  *   Read what Foundry has now → changed since, or sent again since: nothing is
- *   done unless told to → put back its documents, and those an earlier update
- *   lost → the copies → the log line → take back the edits it saved in the app →
- *   drop the undo.
+ *   done unless told to → put the homebrew file's values back → its documents, and
+ *   those an earlier update lost → the copies → the log line → take back the edits
+ *   it saved in the app → drop the undo.
  *
  * WHAT HOLDS
  *   - One that stops halfway can be tried again: what is back already isn't
@@ -37,6 +37,11 @@
  *   - They stay in a document that went again since, by whichever entry and
  *     logged or not, or that's left alone (`keepsEdits`): a copy that has them
  *     counts there. Others of the same update still go.
+ *   - What it wrote into the homebrew file goes back first, by the caller
+ *     (`putBack`), as only the open editor can change the file: when it can't,
+ *     as the file changed on disk, nothing is undone anywhere. A value that was
+ *     changed in the file since stays. It goes back also after a later send: the
+ *     file is the creator's, and reads as changed until it's sent.
  *   - Compendia and folders the update made stay.
  *
  * One at a time, as an update is.
@@ -65,6 +70,7 @@ import {
   stampOf,
   withBack,
   type EntryUndo,
+  type FileDone,
   type WorldLosses,
 } from '#lib/engine/foundry/entry-undo.ts';
 import { heldIn, SENDS } from '#lib/engine/foundry/held-docs.ts';
@@ -166,6 +172,8 @@ export interface UndoStep {
   at: string;
   /** What it takes back of the edits saved in the app, and in which documents it leaves them; null for nothing. */
   edits: EditsUndo | null;
+  /** What it wrote into the homebrew file, which goes back where it's still so. */
+  file?: FileDone;
   /** It's of what a send took out since the last update, which goes back first. */
   bySend?: true;
 }
@@ -190,6 +198,7 @@ export async function undoOf(
   return {
     at: step.at,
     edits,
+    ...(step.file && { file: step.file }),
     ...(bySend && { bySend }),
   };
 }
@@ -491,8 +500,9 @@ async function planOf(
 
 /**
  * Put back what the last update replaced or lost: Foundry's documents, the
- * copies, the log line and the edits saved in the app (`takeBack` does that, for
- * a caller that shows them). When one of the documents isn't as the update left
+ * copies, the log line, the edits saved in the app (`takeBack` does that, for
+ * a caller that shows them) and the homebrew file (`putBack`, by a caller that has
+ * it open). When one of the documents isn't as the update left
  * it, or it or the entry was sent again since, nothing is done, unless
  * `evenIfChanged`. `kept`: the names of documents that are as they were then:
  * made by the update, but sent again since, or another entry's too; or lost by a
@@ -505,6 +515,7 @@ export async function undoUpdate(
   opts: {
     evenIfChanged?: boolean;
     takeBack?: (undo: EditsUndo) => Promise<void>;
+    putBack?: (file: FileDone) => Promise<void>;
   } = {},
   io: ExportIo = apiIo,
 ): Promise<'done' | 'changed' | { kept: string[]; unread?: string[] }> {
@@ -538,6 +549,15 @@ export async function undoUpdate(
     throw new Error(
       `This compendium is missing in Foundry, so nothing can be put back in it: ${gone.join(', ')}.`,
     );
+
+  // Tried again, it's back already.
+  if (undo.file) {
+    if (!opts.putBack)
+      throw new Error(
+        'This update also changed the homebrew file. Undo it in the Homebrew Builder.',
+      );
+    await opts.putBack(undo.file);
+  }
 
   // Before anything is deleted: stopped there, what's missing isn't someone's edit.
   if (todo.size) await saveUndo({ ...undo, undoing: new Date().toISOString() });

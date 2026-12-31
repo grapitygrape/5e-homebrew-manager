@@ -20,21 +20,44 @@
  *   - Stopped halfway, a finished compendium has its new copies and the rest its
  *     old ones, so both a new comparison and Undo work.
  *
+ * BEFORE IT
+ *   The caller may write some of Foundry's values into the homebrew file and save
+ *   others in the app, for this same press. `appUndo` keeps what undoes that,
+ *   with the same time, so the update's own takes its place: a press that stops
+ *   before Foundry can be undone. It's kept before the file is written, and
+ *   dropped when that couldn't be.
+ *
  * `noteVersion` is an update that takes nothing: only the app's own files change.
  *
  * The caller sees to it that one update, undo or send runs at a time in the app
  * (`SendPage.sending`), and that the file is saved first. Nothing here checks.
  */
-import { saveEntryUndo } from '#lib/api/index.ts';
+import {
+  getEntryUndo,
+  getSendLog,
+  getSentCopies,
+  saveEntryUndo,
+} from '#lib/api/index.ts';
 import type {
   Difference,
   Pick,
   Versions,
 } from '#lib/engine/foundry/doc-merge.ts';
-import type { EntryUndo, UndoUpdate } from '#lib/engine/foundry/entry-undo.ts';
+import type {
+  EntryUndo,
+  FileDone,
+  UndoUpdate,
+} from '#lib/engine/foundry/entry-undo.ts';
 import type { EditsDone } from '#lib/engine/foundry/saved-edits.ts';
 import { BRIDGE_FEATURES } from '#lib/engine/foundry/types.ts';
-import { isAsShown, look, type EntryComparison } from '#lib/foundry-compare.ts';
+import { valueHash } from '#lib/engine/intake/state.ts';
+import {
+  isAsShown,
+  look,
+  split,
+  worldLine,
+  type EntryComparison,
+} from '#lib/foundry-compare.ts';
 import {
   apiIo,
   readOnce,
@@ -45,18 +68,76 @@ import { mergeInto, touchedBy } from '#lib/foundry-merge.ts';
 import { sendTicked } from '#lib/foundry-send.ts';
 import { errorText } from '#lib/util.ts';
 
+/** What was done in the app for an update, just before it: to the saved edits, and to the homebrew file. */
+export interface AppDone {
+  /** The time of the press. */
+  at: string;
+  edits?: EditsDone;
+  file?: FileDone;
+}
+
+/** Keeps what undoes a press that so far has changed only the app's own files. */
+export interface AppUndo {
+  /** The time of the press. */
+  at: string;
+  /** With all that was done until now, or is about to be. */
+  keep: (did: Omit<AppDone, 'at'>) => Promise<void>;
+  /** Nothing was done after all: the update before is the last again. */
+  drop: () => Promise<void>;
+}
+
+/** Reads how the entry's line and copies are now, before anything changes, so that nothing does when they can't be. */
+export async function appUndo(c: EntryComparison): Promise<AppUndo> {
+  const { file, world, row } = c.target;
+  const kept = () => getEntryUndo(file, world.key, row);
+  const last = await kept();
+  const log = (await getSendLog(file, world)).worlds[world.key];
+  const copies: EntryUndo['copies'] = {};
+  for (const key of Object.keys(c.docs)) {
+    const [type, id] = split(key);
+    const pack = log?.packs[type];
+    const sent = pack ? await getSentCopies(file, world.key, pack) : {};
+    copies[key] = sent[id] ?? null;
+  }
+  const save = (undo: EntryUndo | null, of?: string) =>
+    saveEntryUndo(file, {
+      world: world.key,
+      row,
+      undo,
+      ...(of !== undefined && { of }),
+    });
+  const at = new Date().toISOString();
+  const undo: EntryUndo = {
+    row,
+    at,
+    packs: {},
+    before: {},
+    wrote: {},
+    after: {},
+    copies,
+    line: worldLine(log, row) ?? null,
+    sentAt: log?.at ?? '',
+    lost: {},
+  };
+  return {
+    at,
+    keep: (did) => save({ ...undo, ...did }),
+    drop: async () => save(last, valueHash(await kept())),
+  };
+}
+
 /**
  * Write the picked differences. `picks`: by the difference's id; one that isn't
  * there goes as it's picked at first. When the file or Foundry has changed since
  * `c` was made, nothing is written and the new list comes back. A difference
  * that's gone is no reason for that: there's nothing left to write for it.
- * `edits`: what was done to those saved in the app just before it, for its Undo.
+ * `did`: what was done in the app just before it, for its Undo.
  */
 export async function updateEntry(
   c: EntryComparison,
   picks: Readonly<Record<string, Pick>>,
   io: ExportIo = apiIo,
-  { edits }: { edits?: EditsDone } = {},
+  { did }: { did?: AppDone } = {},
 ): Promise<{ outcome: ExportOutcome } | { changed: EntryComparison }> {
   const open = c.differences.filter((d) => !(picks[d.id] ?? d.pick));
   if (open.length)
@@ -77,7 +158,7 @@ export async function updateEntry(
   const touched = touchedBy(now, picked);
   const versionsOf = (key: string): Versions => now.docs[key].versions;
 
-  const at = new Date().toISOString();
+  const at = did?.at ?? new Date().toISOString();
   const { file, world, row, clientId } = target;
   const { undo: last } = now;
   const undo: EntryUndo = {
@@ -95,7 +176,7 @@ export async function updateEntry(
     lost: Object.fromEntries(
       Object.entries(now.lost).filter(([, one]) => !one.row),
     ),
-    ...(edits && { edits }),
+    ...did,
     ...(last && { was: last }),
   };
   await saveEntryUndo(file, { world: world.key, row, undo });

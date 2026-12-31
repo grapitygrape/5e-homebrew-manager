@@ -3,7 +3,8 @@
   of: a row for each with a radio and what it has there. Of a long text only the
   part that differs is shown, until "Show all". A part someone added in Foundry
   has one row and nothing to pick. With `saving` it has a checkbox under it that
-  saves Foundry's version in the app, and what goes with that or why it's off.
+  keeps Foundry's version, in the file or in the app, and what goes with that or
+  why it's off.
   An edit that's saved there already has what goes to Foundry and what the file
   itself has (`words`), with Remove. What can't be told now has no row. One that
   isn't used (`aside`) says why.
@@ -87,9 +88,14 @@
       ? ''
       : saving.no ||
           [
-            saving.takes.length &&
+            saving.inFile &&
+              saving.takes.length &&
+              `Changes with it: ${saving.takes.join('; ')}.`,
+            !saving.inFile &&
+              saving.takes.length &&
               `Saved with it, as it uses ${plural(saving.takes.length, 'this', 'these')}: ${saving.takes.join('; ')}.`,
-            saving.usedBy.length &&
+            !saving.inFile &&
+              saving.usedBy.length &&
               `Without it, ${plural(saving.usedBy.length, "this isn't", "these aren't")} saved either: ${saving.usedBy.join('; ')}.`,
           ]
             .filter(Boolean)

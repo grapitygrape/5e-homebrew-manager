@@ -16,6 +16,7 @@ import {
   isOtherVersion,
   type SentLine,
 } from '#lib/engine/foundry/send-log.ts';
+import type { FileValue } from '#lib/engine/foundry/entry-undo.ts';
 import type { SendRow } from '#lib/engine/foundry/send-rows.ts';
 import type { BridgeClientInfo } from '#lib/engine/foundry/types.ts';
 import type { EntryComparison } from '#lib/foundry-compare.ts';
@@ -109,7 +110,11 @@ export interface Written extends Went {
   back?: number;
   /** How many of the update's edits an undo left in the app, as their document was sent or updated since. */
   stay?: number;
-  /** How many saved edits it took out of the app, as Foundry has the file's own value again. */
+  /** What an update wrote into the homebrew file, or an undo put back there, also when that stopped after it. */
+  inFile?: FileValue[];
+  /** What an undo left in the file, as it was changed there since. */
+  fileStay?: FileValue[];
+  /** How many saved edits it took out of the app, as Foundry has the file's own value. */
   taken?: number;
   /** How many it left there for part of their values, as Foundry has the file's own for the rest. */
   cut?: number;

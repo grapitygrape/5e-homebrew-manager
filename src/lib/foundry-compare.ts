@@ -248,7 +248,7 @@ export interface LookedRows {
 /** An entry as `compareEntry` finds it, with what an update of it needs. */
 export interface Looked extends LookedRows {
   comparison: EntryComparison;
-  /** The last update that wrote anything. */
+  /** The last update that did anything. */
   undo: EntryUndo | null;
   line: SentLine | undefined;
 }

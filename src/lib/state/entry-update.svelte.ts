@@ -42,35 +42,49 @@
  *   the same two values. None changes from a press on Update until the answer
  *   (`isLocked`), so what is shown is what is written.
  *
- * SAVING IN THE APP
- *   A value picked as Foundry's, or a part added there, can be ticked to be
- *   saved in the app (`savings`), so every later build has it. One that uses
- *   parts added in Foundry takes those along, as without them it isn't used.
- *   Update saves the ticked ones first, then writes, also when nothing is picked
+ * KEEPING A VALUE OF FOUNDRY'S
+ *   A value picked as Foundry's, or a part added there, can be ticked to be kept
+ *   (`savings`), so every later build has it: in the file, where that has a field
+ *   for it (lib/foundry-file.ts says so, as part of comparing), or else saved in
+ *   the app. One that uses parts added in Foundry takes those along, as without
+ *   them it isn't used.
+ *   The file is the one true version of the book, so it goes first. An edit in the
+ *   app for the same value goes then: the file would say something else than it was
+ *   saved for. When the file can't be written, nothing is changed anywhere.
+ *   Update keeps the ticked ones first, then writes, also when nothing is picked
  *   from the file: only an update tells this world that it has them. Before that
  *   it compares once more, as what is saved goes to every world: when anything
  *   isn't as it was shown, nothing is saved either. Several can become one edit,
  *   and one with the file's own value only takes an earlier one out, so what is
  *   told of it is what the app has afterwards (`savedOf`).
+ *   What undoes all this is kept before Foundry is touched (`appUndo`), so a press
+ *   that stops there, or has nothing to write in Foundry, can be undone too.
  *
  * WRITING
  *   Update and Undo go through the tab's `act`, so on the saved file, and hold
  *   the book as a send does (`page.writing`). What they came to is in `Writes`.
  *   Undo first puts back what a send took out since the last update
  *   (`undoesSend`), and the next press undoes the update. That also takes back
- *   the edits the update saved in the app (`takesBack`), so Foundry's are listed
- *   as edited there again. Those in a document that went again since stay.
+ *   the edits the update saved in the app (`takesBack`) and what it wrote into
+ *   the file (`putsBack`), so Foundry's are listed as edited there again. Edits in
+ *   a document that went again since stay, and so does a value that was changed in
+ *   the file since.
  *   When the list had changed underneath, nothing was written, and the new one
  *   takes its place (`moved`).
  */
 import type { Added, Difference, Pick } from '#lib/engine/foundry/doc-merge.ts';
+import type { FileDone, FileValue } from '#lib/engine/foundry/entry-undo.ts';
+import {
+  hasFields,
+  placeOfRecord,
+  turned,
+} from '#lib/engine/foundry/json-edit.ts';
 import {
   changedEdits,
   editsDone,
   isAdding,
   savedOf,
   undoneEdits,
-  type EditsDone,
   type EditsUndo,
   type SavedEdit,
 } from '#lib/engine/foundry/saved-edits.ts';
@@ -93,8 +107,18 @@ import {
   type EntryComparison,
   type EntryTarget,
 } from '#lib/foundry-compare.ts';
+import {
+  fitInFile,
+  withFileOffers,
+  type FileOffer,
+} from '#lib/foundry-file.ts';
 import { undoOf, undoUpdate, type UndoStep } from '#lib/foundry-undo.ts';
-import { noteVersion, updateEntry } from '#lib/foundry-update.ts';
+import {
+  appUndo,
+  noteVersion,
+  updateEntry,
+  type AppDone,
+} from '#lib/foundry-update.ts';
 import type { CardLine, FoundryTab } from '#lib/state/foundry-tab.svelte.ts';
 import {
   BUSY,
@@ -109,7 +133,7 @@ import {
   type Written,
 } from '#lib/state/foundry-work.svelte.ts';
 import { worldOf } from '#lib/state/world-pick.svelte.ts';
-import { errorText, formatNumber, plural } from '#lib/util.ts';
+import { errorText, formatNumber, plural, type Obj } from '#lib/util.ts';
 
 /** Where the card lists a difference: 'pick' is one nobody can pick for you, 'left' something new that was left out before. */
 export type Section = 'pick' | 'both' | 'file' | 'left' | 'foundry';
@@ -123,36 +147,45 @@ export function sectionOf(d: Difference): Section {
 }
 
 /**
- * The checkbox that saves one of Foundry's values in the app, and what that does.
- * Each listed one brings its own (`Saving`), so another kind can have other words.
+ * The checkbox that keeps one of Foundry's values, and what that does: in the app,
+ * or in the file for one that has a field there. Each listed one brings its own
+ * (`Saving`).
  */
 const EVERY_SEND = {
   label: 'Use this in every send to Foundry',
   does: "It's kept in the app and goes to other worlds as well. The file itself doesn't change.",
 };
 
+const IN_FILE = {
+  label: 'Change it in this file too',
+  does: 'Update writes it into this file and saves that, so every send has it.',
+};
+
 /** What the checkbox says of one that's listed. */
 export interface Saving {
   label: string;
+  /** It goes into the file. */
+  inFile: boolean;
   /** What ticking it does. */
   does: string;
   /** Ticked: it goes with the next press on Update. */
   on: boolean;
   /** Why it can't be saved; '' when it can. */
   no: string;
-  /** What it uses, which is saved with it. */
+  /** What it uses, which is saved with it; in the file, what follows from it there. */
   takes: string[];
   /** The ticked ones that use it. */
   usedBy: string[];
 }
 
-/** A listed one as an edit, or why it can't be one. */
+/** A listed one as an edit or as a change of the file, or why it can't be one. */
 interface Offer {
   of: Difference | Added;
   name: string;
   no: string;
-  /** The ids of listed ones that its edit needs. */
+  /** The ids of listed ones that its edit needs, or that change with it in the file. */
   needs: string[];
+  file?: FileOffer;
 }
 
 /** A new document that isn't in Foundry: nothing there to save. */
@@ -184,6 +217,12 @@ function offersOf(c: EntryComparison): ReadonlyMap<string, Offer> {
         needs: [],
       };
       if ('no' in edit) return [of.id, { ...offer, no: edit.no }];
+      const file = c.inFile?.find((o) => o.ids.includes(of.id));
+      if (file)
+        return [
+          of.id,
+          { ...offer, file, needs: file.ids.filter((id) => id !== of.id) },
+        ];
       const needs = (edit.needs ?? []).filter((id) => !saved.has(id));
       return [
         of.id,
@@ -201,13 +240,12 @@ function offersOf(c: EntryComparison): ReadonlyMap<string, Offer> {
 }
 
 /** An offer's needs, and what those need. */
-function allNeeds(
-  all: ReadonlyMap<string, Offer>,
-  id: string,
-  found: Set<string> = new Set(),
-): Set<string> {
-  for (const need of all.get(id)?.needs ?? [])
-    if (need !== id && !found.has(need)) allNeeds(all, need, found.add(need));
+function allNeeds(all: ReadonlyMap<string, Offer>, id: string): Set<string> {
+  // Two can need each other.
+  const found = new Set([id]);
+  for (const one of found)
+    for (const need of all.get(one)?.needs ?? []) found.add(need);
+  found.delete(id);
   return found;
 }
 
@@ -220,9 +258,11 @@ interface Question {
   id: string;
 }
 
-/** How many edits an update saved in the app, took out, and cut down (`savedOf`). */
-type Did = Required<globalThis.Pick<Written, 'saved' | 'taken' | 'cut'>>;
-const NONE: Did = { saved: 0, taken: 0, cut: 0 };
+/** How many edits an update saved in the app, took out, and cut down (`savedOf`), and what it wrote into the file. */
+type Did = Required<
+  globalThis.Pick<Written, 'saved' | 'taken' | 'cut' | 'inFile'>
+>;
+const NONE: Did = { saved: 0, taken: 0, cut: 0, inFile: [] };
 
 /** What an Undo does to the edits its update saved, and to earlier ones: how many it takes out, has back, and leaves. */
 type TakenBack = Required<globalThis.Pick<Written, 'saved' | 'back' | 'stay'>>;
@@ -233,6 +273,45 @@ function takenBack(
   if (!undo) return { saved: 0, back: 0, stay: 0 };
   const { out, back, stayed } = undoneEdits(edits, undo);
   return { saved: out, back, stay: stayed };
+}
+
+/** What an Undo does to what its update wrote into the file: what goes back, and what was changed there since. */
+interface PutBack {
+  back: FileValue[];
+  stay: FileValue[];
+}
+function putBackIn(
+  brew: Obj | null,
+  { record, values }: FileDone = {
+    record: { prop: '', name: '', source: '' },
+    values: [],
+  },
+): PutBack {
+  const now = brew && placeOfRecord(brew, record)?.record;
+  const has = (v: FileValue, which: 'was' | 'now') =>
+    !!now && hasFields(now, v.sets, which);
+  return {
+    back: values.filter((v) => has(v, 'now')),
+    stay: values.filter((v) => !has(v, 'now') && !has(v, 'was')),
+  };
+}
+
+/** What the file has of some values now, in the card's words. `side`: Foundry's after an update, its own after an undo. */
+export function fileText(
+  values: readonly FileValue[],
+  side: Pick,
+  when = side === 'foundry' ? 'now' : 'again',
+): string {
+  return values
+    .map((v) => {
+      // "Hit points", but "Armor Class".
+      const isMany = /[^s]s$/.test(v.what);
+      const value = v[side];
+      return value === null
+        ? `${v.what} ${isMany ? "aren't" : "isn't"} in this file ${side === 'foundry' ? 'any more' : when}.`
+        : `${v.what} ${isMany ? 'are' : 'is'} ${value} in this file ${when}.`;
+    })
+    .join(' ');
 }
 
 /** What an entry's Undo has; `step` null: nothing. `problem`: why that can't be read. */
@@ -520,7 +599,9 @@ export class EntryUpdate {
     let comparison: EntryComparison | null = null;
     let problem = '';
     try {
-      comparison = await compareEntry(this.#entry(q.row, q.world));
+      comparison = await this.#withOffers(
+        await compareEntry(this.#entry(q.row, q.world)),
+      );
     } catch (e) {
       problem = errorText(e);
     }
@@ -531,6 +612,11 @@ export class EntryUpdate {
       this.#keep(q.target, q.id, comparison, { problem, present, apart });
     }
     await this.#note(q);
+  }
+
+  /** With what of it can go into the file, when that can be written. */
+  #withOffers(c: EntryComparison): Promise<EntryComparison> {
+    return this.#tab.canChangeFile ? withFileOffers(c) : Promise.resolve(c);
   }
 
   /** The file has nothing to send, though the log has another version. */
@@ -574,7 +660,8 @@ export class EntryUpdate {
     writes.doing = 'note';
     try {
       await page!.noting(q.world, q.row.id, async () => {
-        changed = await noteVersion(c);
+        const got = await noteVersion(c);
+        changed = got && (await this.#withOffers(got));
       });
     } catch {
       // It still reads as changed, and is noted after the next comparison.
@@ -817,9 +904,28 @@ export class EntryUpdate {
     return Object.fromEntries(this.#toSave.map((id) => [id, true]));
   }
 
-  /** How many that are. */
+  /** Those of them that go into the file, and the others. */
+  #kinds(c: EntryComparison): { file: string[]; app: string[] } {
+    const all = offersOf(c);
+    const isFile = (id: string) => !!all.get(id)?.file;
+    return {
+      file: this.#toSave.filter(isFile),
+      app: this.#toSave.filter((id) => !isFile(id)),
+    };
+  }
+
+  /** How many are saved in the app. */
   get toSave(): number {
-    return this.#toSave.length;
+    return this.comparison ? this.#kinds(this.comparison).app.length : 0;
+  }
+
+  /** How many go into the file: what changes along with one isn't counted. */
+  get toFile(): number {
+    const { comparison } = this;
+    if (!comparison) return 0;
+    const all = offersOf(comparison);
+    return new Set(this.#kinds(comparison).file.map((id) => all.get(id)!.file))
+      .size;
   }
 
   /** What the checkbox says, by id, for each that's picked as Foundry's or was added there. */
@@ -840,12 +946,13 @@ export class EntryUpdate {
           [
             id,
             {
-              ...EVERY_SEND,
+              ...(offer.file ? IN_FILE : EVERY_SEND),
+              inFile: !!offer.file,
               on: on.includes(id),
               no:
                 offer.no ||
                 (out.length
-                  ? `It uses ${out.join(' and ')}, which isn't kept from Foundry.`
+                  ? `${offer.file ? 'It changes' : 'It uses'} ${out.join(' and ')}, which isn't kept from Foundry.`
                   : ''),
               takes: names(needs),
               usedBy: names(on.filter((o) => allNeeds(all, o).has(id))),
@@ -955,7 +1062,7 @@ export class EntryUpdate {
     differences,
     lost,
   }: EntryComparison): globalThis.Pick<CardLine, 'line' | 'tone' | 'next'> {
-    const { toSave: saving, keep } = this;
+    const { toSave: saving, toFile, keep } = this;
     const rest = differences.filter((d) => !keep[d.id]);
     const under = (s: Section) => rest.filter((d) => sectionOf(d) === s).length;
     const toPick = under('pick') + under('both');
@@ -969,7 +1076,7 @@ export class EntryUpdate {
       `new ${isFeatures ? 'features' : 'documents'} left out`,
     );
     // Edits made in Foundry are the creator's: they don't make it out of date.
-    if (!lost.length && !toPick && !toSend && !saving)
+    if (!lost.length && !toPick && !toSend && !saving && !toFile)
       return {
         line: ['Up to date', ...leftOut].join(', '),
         tone: 'good',
@@ -979,6 +1086,7 @@ export class EntryUpdate {
       line: [
         ...some(lost.length, 'document lost', 'documents lost'),
         ...some(toSend, 'change to send', 'changes to send'),
+        ...some(toFile, 'edit for this file', 'edits for this file'),
         ...some(saving, 'edit to save', 'edits to save'),
         ...some(under('foundry'), 'edit kept', 'edits kept'),
         ...some(toPick, 'to pick', 'to pick'),
@@ -1012,7 +1120,7 @@ export class EntryUpdate {
     const { differences = [] } = this.comparison ?? {};
     return (
       !!this.toWrite ||
-      !!this.toSave ||
+      !!this.#toSave.length ||
       differences.some((d) => ['pick', 'both', 'file'].includes(sectionOf(d)))
     );
   }
@@ -1027,54 +1135,132 @@ export class EntryUpdate {
     );
   }
 
-  /** Save the ticked edits, then write the picked differences. When Foundry or the file changed since the list was made, nothing is written and the list is made again. */
+  /** Write the ticked ones into the file or save them in the app, then write the picked differences. When Foundry or the file changed since the list was made, nothing is written and the list is made again. */
   async update(): Promise<void> {
     const { comparison: shown, picks, toWrite } = this;
-    const ticked = new Set(this.#toSave);
     if (!shown || !this.canUpdate) return;
+    const ticked = this.#kinds(shown);
+    const isTicked = ticked.file.length + ticked.app.length > 0;
     await this.#write('update', 'Updating', async (row, world) => {
-      const page = this.#tab.page!;
-      let edits: EditsDone | undefined;
-      let did = NONE;
       const target = targetOf(row, world);
-      const again = (changed: EntryComparison) => () => {
-        this.#keep(target, this.#idOf(row, world), changed, {
-          moved: changed.foundry === shown.foundry ? 'file' : 'foundry',
-          did,
-        });
+      let did = NONE;
+      const again = async (changed: EntryComparison) => {
+        const next = await this.#withOffers(changed);
+        return () => {
+          this.#keep(target, this.#idOf(row, world), next, {
+            moved: next.foundry === shown.foundry ? 'file' : 'foundry',
+            did,
+          });
+        };
       };
-      if (ticked.size) {
+      let done: AppDone | undefined;
+      if (isTicked) {
         const now = await compareEntry(this.#entry(row, world));
-        const all = allOf(now).filter((d) => ticked.has(d.id));
-        if (!isAsShown(shown, now) || all.length < ticked.size)
+        const listed = new Set(allOf(now).map((d) => d.id));
+        if (
+          !isAsShown(shown, now) ||
+          ![...ticked.file, ...ticked.app].every((id) => listed.has(id))
+        )
           return again(now);
-        const add = editsFrom(now, all);
-        // The file's: another window can have changed it since this page read it.
-        let before: SavedEdit[];
-        try {
-          before = await page.changeEdits({ add });
-        } catch (e) {
-          throw new Error(
-            `Couldn't save the edits in the app, so nothing was changed in Foundry. ${errorText(e)}`,
-          );
+        const kept = await this.#keepTicked(now, ticked, (d) => (did = d));
+        // Nothing went to Foundry yet, and the rest can be tried again.
+        if ('error' in kept) {
+          if (did !== NONE) this.#untick(target);
+          return { ...kept, ...did };
         }
-        // They were saved, also when they can't be read back.
-        const after = page.loadError
-          ? changedEdits(before, { add })
-          : page.edits;
-        edits = editsDone(add, before, after);
-        const got = savedOf(add, before, after);
-        did = { ...got, saved: got.saved.length };
+        ({ done } = kept);
       }
       try {
-        const done = await updateEntry(shown, picks, undefined, { edits });
-        if ('changed' in done) return again(done.changed);
-        return { outcome: done.outcome, picked: toWrite, ...did };
+        const got = await updateEntry(shown, picks, undefined, { did: done });
+        if ('changed' in got) return again(got.changed);
+        return { outcome: got.outcome, picked: toWrite, ...did };
       } catch (e) {
-        if (ticked.size) this.#untick(target);
+        if (isTicked) this.#untick(target);
         return { error: errorText(e), ...did };
       }
     });
+  }
+
+  /**
+   * Keep the ticked ones of a comparison, the file's first, and what undoes that.
+   * `tell`: what was done so far. `error`: why it stopped; when the file couldn't
+   * be written, nothing changed.
+   */
+  async #keepTicked(
+    c: EntryComparison,
+    ticked: { file: string[]; app: string[] },
+    tell: (did: Did) => void,
+  ): Promise<{ done: AppDone } | { error: string }> {
+    const page = this.#tab.page!;
+    const all = allOf(c);
+    const byId = (id: string) => all.find((d) => d.id === id) as Difference;
+    let file: FileDone | undefined;
+    // With the file's own value, once that is Foundry's, an edit only takes earlier ones out.
+    const asFile = editsFrom(c, ticked.file.map(byId)).map((e) => ({
+      ...e,
+      changes: e.changes.map((ch) => ({ ...ch, was: ch.now })),
+    }));
+    const toSave = editsFrom(
+      c,
+      all.filter((d) => ticked.app.includes(d.id)),
+    );
+    // Its time is no earlier than that of what it saves.
+    const undo = await appUndo(c);
+    if (ticked.file.length) {
+      const offers = await fitInFile(c, new Set(ticked.file));
+      if (!offers)
+        return {
+          error:
+            "The ticked values can't go into this file together, so nothing was changed. Untick one of them and try again.",
+        };
+      const { prop, name, source } = c.entry!;
+      file = {
+        record: { prop, name, source },
+        values: offers.map(({ ids: [id], sets }) => {
+          const { what, foundry, file: own } = byId(id);
+          return { what, foundry, file: own, sets };
+        }),
+      };
+      await undo.keep({ file });
+      const got = await this.#tab.changeFile(
+        file.record,
+        file.values.flatMap((v) => v.sets),
+      );
+      if ('no' in got) {
+        // Left, it would undo nothing.
+        await undo.drop().catch(() => undefined);
+        return {
+          error: `The file couldn't be changed, so nothing was changed in Foundry either. ${got.no}`,
+        };
+      }
+      tell({ ...NONE, inFile: file.values });
+      if (got.problem)
+        return { error: `Nothing was changed in Foundry yet. ${got.problem}` };
+    }
+    const inFile = file?.values ?? [];
+    const add = [...(page.edits.length ? asFile : []), ...toSave];
+    if (!add.length) return { done: { at: undo.at, file } };
+    // The app's file of them: another window can have changed it since this page read it.
+    let before: SavedEdit[];
+    try {
+      before = await page.changeEdits({ add });
+    } catch (e) {
+      return {
+        error: `Couldn't save the edits in the app, so nothing was changed in Foundry. ${errorText(e)}`,
+      };
+    }
+    // They were saved, also when they can't be read back.
+    const after = page.loadError ? changedEdits(before, { add }) : page.edits;
+    const edits = editsDone(add, before, after);
+    const got = savedOf(add, before, after);
+    tell({ ...got, saved: got.saved.length, inFile });
+    const did = { ...(file && { file }), ...(edits && { edits }) };
+    try {
+      if (edits) await undo.keep(did);
+    } catch (e) {
+      return { error: `Nothing was changed in Foundry yet. ${errorText(e)}` };
+    }
+    return { done: { at: undo.at, ...did } };
   }
 
   /**
@@ -1188,6 +1374,12 @@ export class EntryUpdate {
     return takenBack(this.#tab.page!.edits, edits);
   }
 
+  /** What Undo does to what that update wrote into the file. */
+  get putsBack(): PutBack {
+    const { file } = this.#undos[this.#target]?.step ?? {};
+    return putBackIn(this.#tab.page!.brew, file);
+  }
+
   /** Foundry isn't as the update left it: the creator is asked first. */
   get asksUndo(): boolean {
     return !!this.#asked && this.#asked === this.#tab.asking;
@@ -1214,19 +1406,51 @@ export class EntryUpdate {
       const takeBack = async (undo: EditsUndo) => {
         took = takenBack(await page.changeEdits({ undo }), undo);
       };
+      let inFile: FileValue[] = [];
+      let fileStay: FileValue[] = [];
+      const putBack = async (file: FileDone) => {
+        if (!this.#tab.canChangeFile)
+          throw new Error(
+            'This update also changed the homebrew file. Open that in the Homebrew Builder and undo it there.',
+          );
+        const { back, stay } = putBackIn(page.brew, file);
+        // Back already, as it's tried again: what was prepared may still have to move along.
+        const its = back.length
+          ? back
+          : file.values.filter((v) => !stay.includes(v));
+        if (its.length) {
+          const got = await this.#tab.changeFile(
+            file.record,
+            turned(its.flatMap((v) => v.sets)),
+          );
+          if ('no' in got)
+            throw new Error(
+              `The file couldn't be changed, so nothing was undone. ${got.no}`,
+            );
+          inFile = back;
+          if (got.problem)
+            throw new Error(
+              `Nothing was changed in Foundry yet, and Undo can be tried again. ${got.problem}`,
+            );
+        }
+        fileStay = stay;
+      };
       let got: Awaited<ReturnType<typeof undoUpdate>>;
       try {
         got = await undoUpdate(this.#entry(row, world), {
           evenIfChanged,
           takeBack,
+          putBack,
         });
       } catch (e) {
-        return { error: errorText(e), bySend, ...took };
+        return { error: errorText(e), bySend, inFile, fileStay, ...took };
       }
       if (got === 'changed') return () => void (this.#asked = asking);
       return {
         undid: undoable,
         bySend,
+        inFile,
+        fileStay,
         ...took,
         ...(got !== 'done' && got),
       };

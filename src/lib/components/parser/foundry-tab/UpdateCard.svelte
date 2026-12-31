@@ -2,8 +2,9 @@
   UpdateCard - the Foundry tab's Update: what differs between the file and the
   chosen world for the entry, a side to pick of each difference
   (DifferenceTable), what was added in Foundry, Update, and Undo of the last one.
-  Foundry's side can be ticked to go with every send, which saves it in the app.
-  Under the list are the entry's edits that are saved there, with Remove, also
+  Foundry's side can be ticked to go with every send, which writes it into the
+  file, or saves it in the app where the file has no field for it.
+  Under the list are the entry's edits saved in the app, with Remove, also
   when nothing differs: they're why the file reads as Foundry does. Above it, it
   says what the last update or undo came to, and what an update or a send lost:
   who took it out, and what puts it back.
@@ -24,6 +25,7 @@
   } from '#lib/engine/foundry/saved-edits.ts';
   import { shortDay } from '#lib/engine/foundry/send-log.ts';
   import {
+    fileText,
     sectionOf,
     type Section,
   } from '#lib/state/entry-update.svelte.ts';
@@ -114,8 +116,10 @@
   let removed = $state({ row: '', text: '' });
   /** What a press on Update does. */
   const does = $derived.by(() => {
-    const { toWrite, toSave, unpicked } = updating;
+    const { toWrite, toSave, toFile, unpicked } = updating;
     const all = [
+      toFile &&
+        `change ${formatNumber(toFile)} ${plural(toFile, 'value')} in this file`,
       toWrite && `update ${formatNumber(toWrite)} ${plural(toWrite, 'change')}`,
       toSave && `save ${formatNumber(toSave)} ${plural(toSave, 'edit')}`,
     ].filter((s) => typeof s === 'string');
@@ -124,6 +128,12 @@
     return text[0].toUpperCase() + text.slice(1);
   });
   const takesBack = $derived(updating.takesBack);
+  const putsBack = $derived(updating.putsBack);
+  /** What was changed in the file since the update, so an undo leaves it. */
+  const fileStayText = (values: readonly { what: string }[]) =>
+    values.length
+      ? `${values.map((v) => v.what).join(' and ')} ${plural(values.length, 'was', 'were')} changed in this file since, so that stays.`
+      : '';
   /** Of the edits the update saved, those an undo leaves. `others`: some that it doesn't. */
   const stayText = (n: number, others: number) =>
     !n
@@ -131,13 +141,18 @@
       : others
         ? `${formatNumber(n)} ${plural(n, "stays, as what it's", "stay, as what they're")} in was sent or updated since.`
         : "The edits it saved in the app stay, as what they're in was sent or updated since.";
-  /** What an undo did to the edits in the app; '' for nothing. */
+  /** What an undo did to the file and the edits in the app; '' for nothing. */
   const tookBackText = ({
     saved: out = 0,
     back = 0,
     stay = 0,
-  }: Partial<typeof takesBack>) =>
+    inFile = [],
+    fileStay = [],
+  }: Partial<typeof takesBack> &
+    Pick<NonNullable<typeof result>, 'inFile' | 'fileStay'>) =>
     [
+      fileText(inFile, 'file'),
+      fileStayText(fileStay),
       out &&
         `${formatNumber(out)} ${plural(out, 'edit')} it saved in the app ${plural(out, 'was', 'were')} taken back too.`,
       back &&
@@ -146,21 +161,29 @@
     ]
       .filter(Boolean)
       .join(' ');
+  /** What an update wrote into the file; '' for nothing. */
+  const inFileText = $derived(
+    result?.did === 'update' ? fileText(result.inFile ?? [], 'foundry') : '',
+  );
   const savedText = (n: number) =>
     `${formatNumber(n)} ${plural(n, 'edit is', 'edits are')} saved in the app`;
   /** What became of earlier edits; '' for nothing. */
   const lessText = ({ taken = 0, cut = 0 }: { taken?: number; cut?: number }) =>
     [
       taken &&
-        `${formatNumber(taken)} ${plural(taken, 'edit was', 'edits were')} taken out of the app, as Foundry has this file's own value again.`,
+        `${formatNumber(taken)} ${plural(taken, 'edit was', 'edits were')} taken out of the app, as this file has the same value as Foundry now.`,
       cut &&
-        `${formatNumber(cut)} saved ${plural(cut, 'edit covers', 'edits cover')} less now, as Foundry has part of this file's own value again.`,
+        `${formatNumber(cut)} saved ${plural(cut, 'edit covers', 'edits cover')} less now, as this file has part of Foundry's value itself.`,
     ]
       .filter(Boolean)
       .join(' ');
   const movedText = $derived.by(() => {
     const { moved, movedAfter: did } = updating;
-    const told = [did.saved && `${savedText(did.saved)}.`, lessText(did)]
+    const told = [
+      fileText(did.inFile, 'foundry'),
+      did.saved && `${savedText(did.saved)}.`,
+      lessText(did),
+    ]
       .filter(Boolean)
       .join(' ');
     // A saved part can be what the app took another one for.
@@ -282,6 +305,10 @@
 </script>
 
 {#snippet alsoTakesBack()}
+  {#each putsBack.back as v, i (i)}
+    {v.what} goes back to {v.file ?? 'nothing'} in this file.
+  {/each}
+  {fileStayText(putsBack.stay)}
   {#if takesBack.saved && takesBack.stay}
     {formatNumber(takesBack.saved)} of the edits it saved in the app {plural(
       takesBack.saved,
@@ -406,6 +433,7 @@
                 ? "Couldn't put back what a send took out"
                 : "Couldn't undo the last update"}: {result.error}
           </StatusText>
+          {#if inFileText}<p>{inFileText}</p>{/if}
           {#if result.did === 'update' && result.saved}
             <p>
               {savedText(result.saved)} all the same.
@@ -447,13 +475,14 @@
               ? `Not all of it was updated in ${result.world}.`
               : result.picked
                 ? `Updated in ${result.world}.`
-                : result.saved || lessText(result)
+                : inFileText || result.saved || lessText(result)
                   ? ''
                   : "Nothing was sent: Foundry's versions are kept."}{result.outcome.packs.some(
               (p) => p.reload,
             )
               ? ' Reload Foundry (F5) to see all of it.'
               : ''}
+            {inFileText}
             {#if result.saved}
               {savedText(result.saved)}, so later sends have {plural(
                 result.saved,

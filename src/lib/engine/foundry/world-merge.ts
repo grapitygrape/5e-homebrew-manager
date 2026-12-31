@@ -27,6 +27,7 @@
  * Pure.
  */
 import {
+  didAnything,
   inEffect,
   mayBeLost,
   withLosses,
@@ -112,9 +113,9 @@ export function mergeUndo(
   if (!others) return mine;
   // Emptied by an undo: the other matters only for what it lost.
   if (!mine) return Object.keys(mayBeLost(others)).length ? others : mine;
-  const nothingWritten = !Object.keys(mine.wrote).length;
+  const nothingDone = !didAnything(mine);
   const running = !Object.keys(mine.after).length && isLater(mine, others);
-  if (nothingWritten || running) {
+  if (nothingDone || running) {
     const was = mine.was ? mergeUndo(mine.was, others)! : others;
     return { ...withLosses(mine, was, mine.was), was };
   }

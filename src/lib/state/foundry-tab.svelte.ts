@@ -25,6 +25,13 @@
  *   before, and View and Update too, but for what Update has of the log and
  *   the world alone.
  *
+ * WRITING TO THE FILE
+ *   Only the editor writes it (`deps.changeFile`), so Ctrl+Z and what's typed
+ *   meanwhile are safe. `changeFile` is that for Foundry's values, from inside
+ *   `act`: written and saved, what was prepared moved along with the text, and
+ *   the file read again, so all here is of the new text. Without it nothing is
+ *   offered for the file (`canChangeFile`).
+ *
  * WHAT COMES NEXT
  *   Each card says whether it's something to do now (`next`); `cards` leaves
  *   that to the first of Prepare, Send and Update, and to none while something
@@ -61,7 +68,7 @@
  *   their turn with View's.
  *
  * EDITS SAVED FROM FOUNDRY
- *   Update saves them (`keep`), and both Update and Prepare list and remove them
+ *   Update saves them (`keep`) for what the file has no field for, and both Update and Prepare list and remove them
  *   (`savedEdits`, `removeEdit`). So Prepare can be opened for an entry that has
  *   some, also when there's nothing to prepare. While their file can't be read
  *   nothing of the book can be prepared, sent or updated, and `nothing` says so.
@@ -80,6 +87,14 @@ import {
   type LabelledCopy,
 } from '#lib/engine/foundry/found-copies.ts';
 import type { SavedEdit } from '#lib/engine/foundry/saved-edits.ts';
+import {
+  hasFields,
+  placeOfRecord,
+  turned,
+  withFields,
+  type FieldSet,
+  type RecordRef,
+} from '#lib/engine/foundry/json-edit.ts';
 import { iconSlots } from '#lib/engine/foundry/icon-edit.ts';
 import {
   inModule,
@@ -246,10 +261,19 @@ const UNREAD = 'Open to read the saved file';
 /** The cards that can be the next step, the first to do first. */
 const STEPS: readonly FoundryCard[] = ['prepare', 'send', 'update'];
 
+/** Set fields of a record in the open file and save it. `no`: why that couldn't be, and then nothing changed. */
+export type ChangeFile = (
+  /** Another can have been opened meanwhile. */
+  file: string,
+  record: RecordRef,
+  sets: readonly FieldSet[],
+) => Promise<{ before: Obj; after: Obj } | { no: string }>;
+
 export class FoundryTab {
   /** Send to Foundry for this file; null for one that isn't in the homebrew folder. */
   readonly page: SendPage | null;
   readonly #saveFirst: () => Promise<string>;
+  readonly #changeFile: ChangeFile | null;
 
   #problem = $state('');
   /** Where the cursor was when `#problem` was said. */
@@ -298,10 +322,12 @@ export class FoundryTab {
   constructor(deps: {
     page: SendPage | null;
     saveFirst: () => Promise<string>;
+    changeFile?: ChangeFile;
   }) {
     this.page = deps.page;
     this.#writes = deps.page ? writesOf(deps.page) : null;
     this.#saveFirst = deps.saveFirst;
+    this.#changeFile = deps.changeFile ?? null;
   }
 
   // ---- which entry ----
@@ -1483,6 +1509,46 @@ export class FoundryTab {
       }
       if (!waited && this.#read === read) return;
     }
+  }
+
+  /** Values from Foundry can go into the file. */
+  get canChangeFile(): boolean {
+    return !!this.#changeFile;
+  }
+
+  /**
+   * Set fields of an entry's record in the file and save it, for `act`'s `fn`.
+   * `no`: why that couldn't be, and nothing changed. `problem`: what went wrong
+   * after it was written; '' for nothing. One that has these values already is
+   * left, but what was prepared for it still moves along, as that may be what
+   * went wrong the last time.
+   */
+  async changeFile(
+    record: RecordRef,
+    sets: readonly FieldSet[],
+  ): Promise<{ no: string } | { problem: string }> {
+    const page = this.page!;
+    const now = page.brew && placeOfRecord(page.brew, record)?.record;
+    let problem = '';
+    this.#saving = true;
+    try {
+      const got =
+        now && hasFields(now, sets, 'now')
+          ? { before: withFields(now, turned(sets)), after: now }
+          : await this.#changeFile!(page.file, record, sets);
+      if ('no' in got) return got;
+      try {
+        await page.keepPrepared(record, got.before, got.after);
+      } catch (e) {
+        problem = `What was prepared for ${record.name} couldn't be kept with its new text. ${errorText(e)}`;
+      }
+      this.#read = -1;
+    } finally {
+      this.#saving = false;
+    }
+    while (this.#behind) await this.#catchUp();
+    const isRead = this.#read === this.#saved;
+    return { problem: problem || page.loadError || (isRead ? '' : BUSY) };
   }
 
   /** Save unsaved edits: '' when saved, and the file is to be read again; else why not. `read` waits meanwhile. */

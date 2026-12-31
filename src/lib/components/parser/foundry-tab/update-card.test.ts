@@ -50,6 +50,7 @@ vi.mock('#lib/state/foundry.svelte.ts', () => ({
 const lib = vi.hoisted(() => ({
   compareEntry: vi.fn(),
   updateEntry: vi.fn(),
+  appUndo: vi.fn(),
   undoOf: vi.fn(),
   undoUpdate: vi.fn(),
 }));
@@ -57,7 +58,10 @@ vi.mock('#lib/foundry-compare.ts', async (original) => ({
   ...(await original<object>()),
   compareEntry: lib.compareEntry,
 }));
-vi.mock('#lib/foundry-update.ts', () => ({ updateEntry: lib.updateEntry }));
+vi.mock('#lib/foundry-update.ts', () => ({
+  updateEntry: lib.updateEntry,
+  appUndo: lib.appUndo,
+}));
 vi.mock('#lib/foundry-undo.ts', () => ({
   undoOf: lib.undoOf,
   undoUpdate: lib.undoUpdate,
@@ -273,6 +277,11 @@ beforeEach(() => {
   sendOnly.mockReset().mockResolvedValue(wrote().outcome);
   lib.compareEntry.mockReset().mockResolvedValue(compared([]));
   lib.updateEntry.mockReset().mockResolvedValue(wrote());
+  lib.appUndo.mockReset().mockImplementation(async () => ({
+    at: new Date().toISOString(),
+    keep: async () => {},
+    drop: async () => {},
+  }));
   lib.undoOf.mockReset().mockResolvedValue(null);
   lib.undoUpdate.mockReset().mockResolvedValue('done');
 });
@@ -993,7 +1002,7 @@ describe('Using an edit in every send', () => {
   });
 
   it('one that only took an earlier one out is told as that, not as saved', async () => {
-    const TAKEN = `1 edit was taken out of the app, as Foundry has this file's own value again.`;
+    const TAKEN = '1 edit was taken out of the app, as this file has the same value as Foundry now.';
     const range = { id: 'range' };
     extra = { edits: [range] };
     const opened = async () => {
@@ -1025,7 +1034,7 @@ describe('Using an edit in every send', () => {
   });
 
   it('one that was only cut down is told as that', async () => {
-    const CUT = `1 saved edit covers less now, as Foundry has part of this file's own value again.`;
+    const CUT = `1 saved edit covers less now, as this file has part of Foundry's value itself.`;
     const range = { id: 'range', changes: [1, 2] };
     extra = { edits: [range] };
     const tab = await open(compared([inFoundry('a')]));
@@ -1061,6 +1070,37 @@ describe('Using an edit in every send', () => {
     expect(asides()).toEqual([true, false]);
     await rest(tab);
     expect(asides()).toEqual([false, true]);
+  });
+
+  it('two that are one field of the file go there together, and the rest to the app', async () => {
+    const tab = await open(
+      compared(
+        [
+          inFoundry('size', { what: 'Size' }),
+          inFoundry('token', { what: 'Token size' }),
+          inFoundry('other'),
+        ],
+        { inFile: [{ ids: ['size', 'token'], sets: [] }] },
+      ),
+    );
+    const { savings } = tab.updating;
+    expect(['size', 'token', 'other'].map((id) => savings[id].inFile)).toEqual([
+      true,
+      true,
+      false,
+    ]);
+    tick(tab, 'size', 'other');
+    expect(tab.keep).toEqual({ size: true, token: true, other: true });
+    const body = card(tab);
+    expect(body).toContain('Changes with it: Heading token, Token size.');
+    expect(button(body)).toBe('Change 1 value in this file, save 1 edit');
+    expect(cardLine(tab).line).toContain('1 edit for this file, 1 edit to save');
+    // The file's own token size can't stay with another size.
+    tab.updating.pick('token', 'file');
+    expect(tab.keep).toEqual({ other: true });
+    expect(tab.updating.savings.size.no).toBe(
+      "It changes Heading token, Token size, which isn't kept from Foundry.",
+    );
   });
 
   it('no tick changes while something else goes on', async () => {

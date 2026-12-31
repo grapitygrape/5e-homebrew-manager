@@ -461,18 +461,26 @@ describe('A value from Foundry written into the file', () => {
 
   it('changes that value and saves, with every other character as it was', async () => {
     const ctl = await openBrew();
-    const got = await ctl.changeFields(PEN, weight);
+    const got = await ctl.changeFields(BREW, PEN, weight);
     expect(got).toMatchObject({ before: { weight: 1 }, after: { weight: 2 } });
     expect(await onDisk()).toBe(text.replace('"weight": 1', '"weight": 2'));
     expect(await editorText()).toBe(await onDisk());
     expect(ctl.dirty).toBe(false);
   });
 
+  it('writes nothing when the editor has another file by then', async () => {
+    const ctl = await openBrew();
+    expect(await ctl.changeFields('Other.json', PEN, weight)).toHaveProperty(
+      'no',
+    );
+    expect(await onDisk()).toBe(text);
+  });
+
   it("writes nothing over a file that changed on disk, though the poll hasn't seen it", async () => {
     const ctl = await openBrew();
     const theirs = text.replace('Ink.', 'Blue ink.');
     await writeFile(file(), theirs);
-    expect(await ctl.changeFields(PEN, weight)).toEqual({
+    expect(await ctl.changeFields(BREW, PEN, weight)).toEqual({
       no: expect.stringContaining('changed on disk'),
     });
     expect(await onDisk()).toBe(theirs);
@@ -484,7 +492,7 @@ describe('A value from Foundry written into the file', () => {
     const ctl = await openBrew();
     const typed = text.replace('Ink.', 'Red ink.');
     (await typedEditor()).replaceAll(typed);
-    expect(await ctl.changeFields(PEN, weight)).toEqual({
+    expect(await ctl.changeFields(BREW, PEN, weight)).toEqual({
       no: expect.stringContaining('changed meanwhile'),
     });
     expect(await onDisk()).toBe(text);
@@ -494,7 +502,7 @@ describe('A value from Foundry written into the file', () => {
   it("leaves nothing behind in the editor when it can't be saved", async () => {
     const ctl = await openBrew();
     const save = vi.spyOn(ctl, 'save').mockResolvedValue(false);
-    expect(await ctl.changeFields(PEN, weight)).toHaveProperty('no');
+    expect(await ctl.changeFields(BREW, PEN, weight)).toHaveProperty('no');
     save.mockRestore();
     expect(await editorText()).toBe(text);
     expect(ctl.dirty).toBe(false);

@@ -27,6 +27,9 @@ import {
   type BridgeClientInfo,
 } from '../engine/foundry/types.ts';
 import type { SavedEdit } from '../engine/foundry/saved-edits.ts';
+import { planFields } from '../engine/foundry/json-edit.ts';
+import { movedHashes, type MovedRecord } from '../engine/intake/index.ts';
+import type { ChangeFile } from './foundry-tab.svelte.ts';
 import type { Obj } from '../util.ts';
 import {
   catalog,
@@ -60,6 +63,8 @@ const intake = vi.hoisted(() => ({
   state: null as unknown,
   results: {} as Record<string, unknown>,
   calls: [] as unknown[],
+  /** Its files can't be written. */
+  isFull: false,
 }));
 vi.mock('#lib/api/index.ts', async (original) => {
   const { fakeApi: api } = await import('./fake-world.ts');
@@ -82,12 +87,40 @@ vi.mock('#lib/api/index.ts', async (original) => {
       overlay: unknown,
       state: unknown,
     ) => Object.assign(intake, { overlay, state }),
+    keepIntakePrepared: async (_f: string, moved: MovedRecord) => {
+      if (intake.isFull) throw new Error('The disk is full.');
+      const { overlay, state } = intake as {
+        overlay: IntakeOverlay;
+        state: IntakeState;
+      };
+      Object.assign(intake, movedHashes(overlay, state, [moved]));
+    },
     getSettings: async () => ({ app: {} }),
     getPreviewData: async () => ({ indexes: {} }),
     getPreviewSiteFiles: async () => ({}),
     findFoundryCopies: async () => ({ copies: [], unread: [] }),
   };
 });
+
+/** The file as the creator typed it, for the tests that write to it. */
+const typed = {
+  text: '',
+  /** Why it can't be written; '' when it can. */
+  no: '',
+};
+/** As the editor does it (`ParserController.changeFields`), on `typed`. */
+const changeFile: ChangeFile = async (_file, record, sets) => {
+  if (typed.no) return { no: typed.no };
+  const plan = planFields(typed.text, record, sets);
+  if (!plan) return { no: "It isn't as it was." };
+  type(plan.text);
+  return { before: plan.before, after: plan.after };
+};
+/** Save this text as the file. */
+function type(text: string): void {
+  typed.text = text;
+  w.file.brew = JSON.parse(text) as Obj;
+}
 
 const { updateEntry } = await import('../foundry-update.ts');
 const { FoundryTab } = await import('./foundry-tab.svelte.ts');
@@ -180,7 +213,9 @@ beforeEach(() => {
     state: emptyIntakeState(),
     results: {},
     calls: [],
+    isFull: false,
   });
+  Object.assign(typed, { text: '', no: '' });
 });
 
 /** The one entry the file has. */
@@ -283,7 +318,11 @@ const settle = () => new Promise((r) => setTimeout(r, 5));
 /** The tab with the cursor in the entry, and the world read. */
 async function resting() {
   const page = new SendPage('Tallow.json');
-  const tab = new FoundryTab({ page, saveFirst: async () => '' });
+  const tab = new FoundryTab({
+    page,
+    saveFirst: async () => '',
+    ...(typed.text && { changeFile }),
+  });
   await tab.read(1);
   await page.checkWorld(GREYHOLLOW);
   tab.follow({ prop: key.prop, entity: record(), dirty: false });
@@ -958,6 +997,24 @@ describe('an edit made in Foundry', () => {
     await update(later);
     expect(range()).toBe('30');
     expect(updateLine(later)).toBe('Up to date');
+  });
+
+  it('is undone too when the update stopped before Foundry', async () => {
+    const tab = await edited();
+    tick(tab, 'Range');
+    w.hooks.before = () => {
+      if (disk.edits.length) throw new Error('Foundry went away.');
+    };
+    await tab.update();
+    w.hooks.before = () => undefined;
+    await settle();
+    await tab.updating.readUndo();
+    expect(tab.updating.takesBack).toMatchObject({ saved: 1 });
+    await tab.undo();
+    await settle();
+    expect(tab.updating.result).toMatchObject({ error: '', saved: 1 });
+    expect(disk.edits).toEqual([]);
+    expect(range()).toBe('60');
   });
 
   it("stays saved when the update stops after that, and is Foundry's again once removed", async () => {
@@ -1682,10 +1739,24 @@ describe('an edit made in Foundry', () => {
         expect(w.log).toEqual([]);
         expect(disk.edits).toHaveLength(2);
       };
-      /** Both undone, the edit of the weight is still there, and an update keeps the 5. */
-      const undoBoth = async () => {
+      /** That one undone, which leaves Foundry and the edit of the weight as they are. */
+      const undoSaves = async () => {
         feats(WICK, 'Eat more.');
         const tab = await opened();
+        w.log.length = 0;
+        await undo(tab);
+        expect(tab.updating.result).toMatchObject({
+          error: '',
+          saved: 1,
+          stay: 0,
+        });
+        expect(w.log).toEqual([]);
+        expect(disk.edits).toMatchObject([{ what: 'Weight' }]);
+        return tab;
+      };
+      /** All undone, the edit of the weight is still there, and an update keeps the 5. */
+      const undoAll = async () => {
+        const tab = await undoSaves();
         await undo(tab, true);
         expect(tab.updating.result).toMatchObject({ error: '', stay: 1 });
         feats(WAX, 'Eat more.');
@@ -1702,7 +1773,7 @@ describe('an edit made in Foundry', () => {
         feats(WAX, 'Eat more.');
         await updated(await opened());
         await onlySaves();
-        await undoBoth();
+        await undoAll();
       });
 
       it('leaves it the same when the update of that one could not be logged', async () => {
@@ -1712,7 +1783,7 @@ describe('an edit made in Foundry', () => {
         await (await opened()).update();
         disk.noLog = false;
         await onlySaves();
-        await undoBoth();
+        await undoAll();
       });
 
       it('takes it back when that one was only looked at since', async () => {
@@ -1753,9 +1824,7 @@ describe('an edit made in Foundry', () => {
             await updated(await opened());
           }
           await onlySaves();
-          feats(WICK, 'Eat more.');
-          const tab = await opened();
-          await tab.updating.readUndo();
+          const tab = await undoSaves();
           const { takesBack } = tab.updating;
           expect(takesBack.stay).toBe(shared ? 1 : 0);
           disk.noEditSaves = true;
@@ -1788,7 +1857,7 @@ describe('an edit made in Foundry', () => {
       });
     });
 
-    it('takes it back also after an update that wrote nothing', async () => {
+    it('takes back an update that wrote nothing by itself, then the one before it', async () => {
       const tab = await saved();
       w.edit(SPARK.name, (d) => void ((d.system as Obj).level = 2));
       await tab.compare();
@@ -1796,9 +1865,16 @@ describe('an edit made in Foundry', () => {
       w.log.length = 0;
       await updated(tab);
       expect(w.log).toEqual([]);
+      expect(disk.edits.map((e) => e.what)).toEqual(['Range', 'Level']);
+      await undo(tab);
+      expect(w.log).toEqual([]);
+      expect(tab.updating.result).toMatchObject({ error: '', saved: 1 });
+      expect(disk.edits.map((e) => e.what)).toEqual(['Range']);
+      expect(listed(tab)).toEqual([['Level', 'foundry', 'foundry']]);
       await undo(tab, true);
       expect(tab.updating.result).toMatchObject({ saved: 1, stay: 0 });
-      expect(disk.edits.map((e) => e.what)).toEqual(['Level']);
+      expect(disk.edits).toEqual([]);
+      expect(tab.updating.undoable).toBe('');
     });
 
     const reaching = (amount: number, type = 'feet') =>
@@ -1941,5 +2017,318 @@ describe('an edit made in Foundry', () => {
       expect(disk.edits).toEqual([]);
       expect(lists(tab)).toEqual(BOTH);
     });
+  });
+});
+
+describe("a value of Foundry's that the file has a field for", () => {
+  /** Its own layout, so nothing else in it may move. */
+  const layout = (feet: number, more = '') => `{
+  "_meta": { "sources": [{ "json": "TTR", "abbreviation": "TTR", "full": "The Tallow Road" }] },
+  "spell": [
+\t{ "name": "Tallow Spark", "source": "TTR", "level": 1, "school": "V",
+\t  "time": [{ "number": 1, "unit": "action" }],
+\t  "range": { "type": "point", "distance": { "type": "feet", "amount": ${feet} } },
+\t  "components": { "v": true }, "duration": [{ "type": "instant" }],
+\t  "entries": ["Wax drips on a creature."]${more} }
+  ]
+}
+`;
+  const doc = () => w.named(SPARK.name)[0];
+  const change = (fn: (system: Obj) => void) =>
+    w.edit(SPARK.name, (d) => fn(d.system as Obj));
+  const reach = (value: string) =>
+    change((s) => void ((s.range as Obj).value = value));
+  const reachNow = () => ((doc().system as Obj).range as Obj).value;
+  /** Edited in Foundry, and the file has no field for it. */
+  const widen = () =>
+    change((s) => {
+      ((s.target as Obj).template as Obj).type = 'sphere';
+      ((s.target as Obj).template as Obj).size = '20';
+    });
+  const listed = (tab: Tab) =>
+    tab.comparison!.differences.map((d) => [d.what, d.under, d.pick]);
+  const RANGE = ['Range', 'foundry', 'foundry'];
+  const idOf = (tab: Tab, what: string) =>
+    tab.comparison!.differences.find((d) => d.what === what)!.id;
+  const tick = (tab: Tab, ...whats: string[]) => {
+    for (const what of whats) tab.updating.keepInApp(idOf(tab, what), true);
+  };
+  const press = async (tab: Tab) => {
+    await tab.update();
+    await settle();
+    await tab.updating.readUndo();
+    await tab.updating.compareOnce();
+  };
+  const undo = async (tab: Tab, sure = false) => {
+    await tab.updating.readUndo();
+    await tab.updating.undo({ evenIfChanged: sure });
+    await settle();
+    await tab.updating.readUndo();
+    await tab.updating.compareOnce();
+  };
+  /** All that's outside the file. */
+  const world = () =>
+    structuredClone([
+      [...w.docs],
+      disk.edits,
+      Object.values(disk.undo).filter(Boolean),
+      disk.log,
+    ]);
+
+  /** Sent with a range of 120 feet, which is 60 in Foundry since. */
+  async function edited() {
+    key = SPARK;
+    type(layout(120));
+    await send();
+    reach('60');
+    return opened();
+  }
+
+  it("goes into the file with a tick and Update, and nothing else there moves; Undo has the file's back", async () => {
+    const tab = await edited();
+    expect(listed(tab)).toEqual([RANGE]);
+    expect(tab.updating.savings[idOf(tab, 'Range')]).toMatchObject({
+      label: 'Change it in this file too',
+      on: false,
+    });
+    tick(tab, 'Range');
+    expect(updateLine(tab)).toBe('1 edit for this file');
+    expect(cardText(tab)).toContain('Change 1 value in this file');
+    w.log.length = 0;
+    await press(tab);
+    expect(tab.updating.result!.error).toBe('');
+    expect(typed.text).toBe(layout(60));
+    expect(disk.edits).toEqual([]);
+    // Foundry has it already.
+    expect(w.log).toEqual([]);
+    expect(cardText(tab)).toContain(
+      'Range is 60 feet away in this file now.',
+    );
+    expect(listed(tab)).toEqual([]);
+    expect(updateLine(tab)).toBe('Up to date');
+    expect(tab.page!.inWorld(tab.row!).is).toBe('sent');
+    expect(cardText(tab)).toContain(
+      'Range goes back to 120 feet away in this file.',
+    );
+
+    await undo(tab);
+    expect(tab.updating.result!.error).toBe('');
+    expect(typed.text).toBe(layout(120));
+    expect(w.log).toEqual([]);
+    expect(reachNow()).toBe('60');
+    expect(cardText(tab)).toContain(
+      'Range is 120 feet away in this file again.',
+    );
+    expect(listed(tab)).toEqual([RANGE]);
+    expect(updateLine(tab)).toBe('Up to date');
+    expect(tab.page!.inWorld(tab.row!).is).toBe('sent');
+    expect(tab.updating.undoable).toBe('');
+  });
+
+  it('is saved in the app when the entry would not come out as Foundry has it', async () => {
+    const tab = await edited();
+    // The exporter then makes the caster the target too.
+    change((s) => void (s.range = { value: '', units: 'self' }));
+    await tab.compare();
+    expect(tab.updating.savings[idOf(tab, 'Range')].label).toBe(
+      'Use this in every send to Foundry',
+    );
+    tick(tab, 'Range');
+    await press(tab);
+    expect(tab.updating.result).toMatchObject({ error: '', saved: 1 });
+    expect(disk.edits).toMatchObject([{ what: 'Range' }]);
+    expect(typed.text).toBe(layout(120));
+  });
+
+  it('goes with one for the app and one for Foundry in one press, and one Undo takes all of it back', async () => {
+    const tab = await edited();
+    widen();
+    type(layout(120).replace('Wax drips', 'Hot wax drips'));
+    await tab.read(2);
+    await tab.updating.compareOnce();
+    tick(tab, 'Range', 'Area');
+    const before = typed.text;
+    await press(tab);
+    expect(tab.updating.result).toMatchObject({ error: '', saved: 1 });
+    expect(typed.text).toBe(
+      layout(60).replace('Wax drips', 'Hot wax drips'),
+    );
+    expect(disk.edits).toMatchObject([{ what: 'Area' }]);
+    expect(JSON.stringify(doc())).toContain('Hot wax');
+    expect([reachNow(), listed(tab)]).toEqual(['60', []]);
+
+    await undo(tab);
+    expect(tab.updating.result).toMatchObject({ error: '', saved: 1 });
+    expect(typed.text).toBe(before);
+    expect(disk.edits).toEqual([]);
+    expect(JSON.stringify(doc())).not.toContain('Hot wax');
+    expect(listed(tab)).toContainEqual(RANGE);
+  });
+
+  it('takes the place of an edit saved in the app for it, which Undo has back', async () => {
+    const tab = await edited();
+    typed.text = '';
+    const without = await opened();
+    tick(without, 'Range');
+    await press(without);
+    const { edits } = disk;
+    expect(edits).toMatchObject([{ value: '60 feet away' }]);
+
+    type(layout(120));
+    reach('90');
+    const later = await opened();
+    tick(later, 'Range');
+    await press(later);
+    expect(typed.text).toBe(layout(90));
+    expect(disk.edits).toEqual([]);
+    expect(cardText(later)).toContain('1 edit was taken out of the app');
+    expect(listed(later)).toEqual([]);
+    await undo(later);
+    expect(typed.text).toBe(layout(120));
+    expect(disk.edits).toEqual(edits);
+    expect(listed(later)).toEqual([RANGE]);
+    expect(tab.updating.isLocked).toBe(false);
+  });
+
+  it('leaves a prepared entry prepared, also after Undo', async () => {
+    key = SPARK;
+    type(layout(120));
+    prepared(DRIP);
+    await send();
+    reach('60');
+    const tab = await opened();
+    const standing = () => tab.page!.prepared(tab.row!);
+    expect(standing()).toBe('ready');
+    tick(tab, 'Range');
+    await press(tab);
+    expect(typed.text).toBe(layout(60));
+    expect([standing(), listed(tab)]).toEqual(['ready', []]);
+    expect(tab.page!.inWorld(tab.row!).is).toBe('sent');
+    await undo(tab);
+    expect(typed.text).toBe(layout(120));
+    expect([standing(), listed(tab)]).toEqual(['ready', [RANGE]]);
+  });
+
+  it('changes nothing anywhere when the file changed on disk, and keeps the ticks and the Undo there was', async () => {
+    const tab = await edited();
+    const hot = layout(120).replace('Wax drips', 'Hot wax drips');
+    type(hot);
+    await tab.read(2);
+    await tab.updating.compareOnce();
+    await press(tab);
+    const { undoable } = tab.updating;
+    expect(undoable).not.toBe('');
+    widen();
+    await tab.compare();
+    tick(tab, 'Range', 'Area');
+    const before = world();
+    typed.no = 'Tallow.json changed on disk.';
+    await press(tab);
+    expect(tab.updating.result!.error).toMatch(
+      /nothing was changed in Foundry either. Tallow.json changed on disk/,
+    );
+    expect(world()).toEqual(before);
+    expect(typed.text).toBe(hot);
+    expect(tab.updating.undoable).toBe(undoable);
+    expect(tab.updating.toFile).toBe(1);
+  });
+
+  it('stays in the file when Foundry goes away after that, and the card says so and can undo it', async () => {
+    const tab = await edited();
+    tick(tab, 'Range');
+    w.hooks.before = () => {
+      if (typed.text !== layout(120)) throw new Error('Foundry went away.');
+    };
+    await tab.update();
+    await settle();
+    w.hooks.before = () => undefined;
+    expect(tab.updating.result!.error).toBe('Foundry went away.');
+    expect(cardText(tab)).toContain(
+      'Range is 60 feet away in this file now.',
+    );
+    expect(typed.text).toBe(layout(60));
+    await tab.updating.compareOnce();
+    await undo(tab);
+    expect(tab.updating.result!.error).toBe('');
+    expect(typed.text).toBe(layout(120));
+    expect(listed(tab)).toEqual([RANGE]);
+    expect(tab.updating.undoable).toBe('');
+  });
+
+  it('is left by Undo once it was changed in the file again, which the card says; the rest goes back', async () => {
+    const tab = await edited();
+    change((s) => void (s.level = 2));
+    await tab.compare();
+    tick(tab, 'Range', 'Level');
+    await press(tab);
+    expect(typed.text).toBe(layout(60).replace('"level": 1', '"level": 2'));
+    // Not sent, so the update is still the last.
+    type(layout(45).replace('"level": 1', '"level": 2'));
+    await tab.read(3);
+    await tab.updating.readUndo();
+    const STAYS = 'Range was changed in this file since, so that stays.';
+    expect(cardText(tab)).toContain(STAYS);
+    await undo(tab, true);
+    expect(tab.updating.result!.error).toBe('');
+    expect(cardText(tab)).toContain(STAYS);
+    expect(typed.text).toBe(layout(45));
+  });
+
+  it("isn't undone in part: a file that can't be written stops Undo before Foundry", async () => {
+    const tab = await edited();
+    type(layout(120).replace('Wax drips', 'Hot wax drips'));
+    await tab.read(2);
+    await tab.updating.compareOnce();
+    tick(tab, 'Range');
+    await press(tab);
+    const before = world();
+    typed.no = 'Tallow.json changed on disk.';
+    await undo(tab);
+    expect(tab.updating.result!.error).toMatch(/nothing was undone/);
+    expect(world()).toEqual(before);
+    typed.no = '';
+    await undo(tab);
+    expect(tab.updating.result!.error).toBe('');
+    expect(typed.text).toContain('"amount": 120');
+    expect(JSON.stringify(doc())).not.toContain('Hot wax');
+  });
+
+  it("stops before Foundry when what was prepared can't move along, and Undo makes that right", async () => {
+    key = SPARK;
+    type(layout(120));
+    prepared(DRIP);
+    await send();
+    reach('60');
+    const tab = await opened();
+    tick(tab, 'Range');
+    intake.isFull = true;
+    await press(tab);
+    expect(tab.updating.result!.error).toMatch(/What was prepared/);
+    expect(typed.text).toBe(layout(60));
+    // The file goes back, and with it what was prepared still counts.
+    await undo(tab);
+    expect(tab.updating.result!.error).toMatch(/Undo can be tried again/);
+    expect(typed.text).toBe(layout(120));
+    intake.isFull = false;
+    await undo(tab);
+    expect(tab.updating.result!.error).toBe('');
+    expect(tab.page!.prepared(tab.row!)).toBe('ready');
+    expect(tab.updating.undoable).toBe('');
+  });
+
+  it("is still undone when the app can't save its own edits after it", async () => {
+    const tab = await edited();
+    widen();
+    await tab.compare();
+    tick(tab, 'Range', 'Area');
+    disk.noEditSaves = true;
+    await press(tab);
+    expect(tab.updating.result).toMatchObject({ saved: 0 });
+    expect(cardText(tab)).toMatch(
+      /Couldn't save the edits in the app.*Range is 60 feet away in this file now/,
+    );
+    disk.noEditSaves = false;
+    await undo(tab);
+    expect(typed.text).toBe(layout(120));
   });
 });

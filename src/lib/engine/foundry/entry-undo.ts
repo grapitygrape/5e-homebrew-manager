@@ -16,11 +16,21 @@
  *   that was seen in Foundry after the update (`after`), or sent again since and
  *   missing now, was deleted there by someone.
  *
- * AN UPDATE THAT WRITES NOTHING
- *   leaves nothing to undo, so the one before it stays the last (`was`). It gives
- *   the line and the copies its own time all the same, and so does an update of
- *   another entry that shares a document; `written` on those says when the
- *   document last went, and only that tells a later send (`wentAt`).
+ * AN UPDATE THAT WRITES NOTHING IN FOUNDRY
+ *   can still have changed the homebrew file (`file`) or the saved edits
+ *   (`edits`), and is undone like any other: undoing it leaves Foundry alone, and
+ *   the one before it is the last again (`was`).
+ *   One that did nothing at all, as it only noted a version, leaves nothing to
+ *   undo, so the one before it stays the last. It gives the line and the copies
+ *   its own time all the same, and so does an update of another entry that shares
+ *   a document; `written` on those says when the document last went, and only that
+ *   tells a later send (`wentAt`). An undo of the one before puts those copies
+ *   back too, so it has the compendia of both.
+ *
+ * WHAT IT DID IN THE APP COMES FIRST
+ *   The file and the edits change before anything goes to Foundry, so what undoes
+ *   that is saved by itself first, and the update's own undo of the same time
+ *   takes its place. Stopped in between, the press can still be undone.
  *
  * WHAT COMES IN MEANWHILE
  *   The records of another address can be merged in (world-merge.ts) between
@@ -34,8 +44,24 @@ import { valueHash } from '../intake/state.ts';
 import { unstamped } from './entry-merge.ts';
 import { tidyHtml } from './html-tidy.ts';
 import { isEditsDone, type EditsDone, type EditsUndo } from './saved-edits.ts';
+import type { FieldSet, RecordRef } from './json-edit.ts';
 import type { SentLine } from './send-log.ts';
 import { wentAt, type SentCopy } from './sent-copies.ts';
+
+/** A value of Foundry's that an update wrote into the homebrew file. */
+export interface FileValue {
+  /** What it is, and the two values, as the list said them. */
+  what: string;
+  foundry: string | null;
+  file: string | null;
+  sets: FieldSet[];
+}
+
+/** What an update did to an entry's record in the homebrew file. */
+export interface FileDone {
+  record: RecordRef;
+  values: FileValue[];
+}
 
 export interface EntryUndo {
   /** The entry's row id. */
@@ -59,11 +85,13 @@ export interface EntryUndo {
   lost: Record<string, LostDoc>;
   /** What it did to the edits saved in the app, which an undo takes back. */
   edits?: EditsDone;
-  /** In its place, from an older app: only the ids of those that were saved. */
+  /** What it wrote into the homebrew file. */
+  file?: FileDone;
+  /** In place of `edits`, from an older app: only the ids of those that were saved. */
   saved?: string[];
   /** When an undo of it last began: a document that's missing now may be in the middle of that. */
   undoing?: string;
-  /** The one before, until this one has written something. */
+  /** The one before, until this one has written something in Foundry. */
   was?: EntryUndo;
 }
 
@@ -125,6 +153,23 @@ function tidied(value: unknown): unknown {
 export const looseStamp = (doc: Obj | null | undefined): string | null =>
   doc ? stampOf(tidied(doc) as Obj) : null;
 
+const isText = (v: unknown): boolean => typeof v === 'string';
+const isWord = (v: unknown): boolean => v === null || isText(v);
+const isFileDone = (d: unknown): boolean =>
+  isObj(d) &&
+  isObj(d.record) &&
+  [d.record.prop, d.record.name, d.record.source].every(isText) &&
+  Array.isArray(d.values) &&
+  d.values.every(
+    (v) =>
+      isObj(v) &&
+      isText(v.what) &&
+      isWord(v.foundry) &&
+      isWord(v.file) &&
+      Array.isArray(v.sets) &&
+      v.sets.every((s) => isObj(s) && isText(s.path)),
+  );
+
 const PARTS = ['packs', 'before', 'wrote', 'after', 'copies', 'lost'] as const;
 
 /** The undo from its file; null once it's emptied. Throws when the file is damaged. */
@@ -137,7 +182,8 @@ export function parseUndo(text: string): EntryUndo | null {
     typeof raw.at === 'string' &&
     PARTS.every((part) => isObj((raw as Obj)[part])) &&
     (raw.saved === undefined || Array.isArray(raw.saved)) &&
-    (raw.edits === undefined || isEditsDone(raw.edits));
+    (raw.edits === undefined || isEditsDone(raw.edits)) &&
+    (raw.file === undefined || isFileDone(raw.file));
   if (!whole) throw new Error("It isn't whole.");
   return raw as unknown as EntryUndo;
 }
@@ -147,6 +193,12 @@ const without = <T>(
   keys: string[] = [],
 ): Record<string, T> =>
   Object.fromEntries(Object.entries(from).filter(([k]) => !keys.includes(k)));
+
+/** One that wrote nothing in Foundry, without the one before it, whose losses it takes: those would else go on adding up. */
+function alone(undo: EntryUndo): EntryUndo {
+  const { was, ...own } = undo;
+  return was && !Object.keys(undo.wrote).length ? withLosses(own, was) : undo;
+}
 
 export function withUndo(
   file: EntryUndo | null,
@@ -158,8 +210,12 @@ export function withUndo(
     );
   let next = u.undo === undefined ? file : u.undo;
   const there = inEffect(file);
-  if (u.undo && u.of === undefined && there)
-    next = { ...withLosses(u.undo, there, u.undo.was), was: there };
+  if (u.undo && u.of === undefined && there) {
+    // Of the same press, saved for what it did in the app.
+    const last = there.at === u.undo.at ? there.was : there;
+    const { was: _, ...own } = withLosses(u.undo, there, u.undo.was);
+    next = { ...own, ...(last && { was: alone(last) }) };
+  }
   // An undo made of a part would put back only that part.
   if (next === null && u.undo === undefined)
     throw new Error('The record of this update is gone.');
@@ -197,9 +253,24 @@ export function editsUndoOf({
   return { at, saved: ids, was: [], order: [] };
 }
 
-/** The update an undo is of: the last that wrote anything. */
-export const inEffect = (file: EntryUndo | null): EntryUndo | null =>
-  file && !Object.keys(file.wrote).length ? (file.was ?? null) : file;
+/** Whether an update changed anything, in Foundry or in the app: a version that was only noted didn't. */
+export const didAnything = ({
+  wrote,
+  edits,
+  saved = [],
+  file,
+}: EntryUndo): boolean =>
+  !!Object.keys(wrote).length ||
+  !!file?.values.length ||
+  !!saved.length ||
+  (!!edits && (!!Object.keys(edits.saved).length || !!edits.was.length));
+
+/** The update an undo is of: the last that did anything. */
+export function inEffect(file: EntryUndo | null): EntryUndo | null {
+  if (!file || didAnything(file)) return file;
+  const { was } = file;
+  return was ? { ...was, packs: { ...file.packs, ...was.packs } } : null;
+}
 
 /** Whether an entry or document went again after the update. */
 export const isNewer = (
