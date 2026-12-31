@@ -100,6 +100,8 @@ export interface ExportedDoc {
   notes: string[];
   /** Structured gaps, once the exporter writes them. */
   gaps?: { kind: string; text: string }[];
+  /** The later levels a class lists the feature at again, saying the same. */
+  repeats?: number[];
   /** The record it came from, once the exporter writes it. */
   record?: string | IntakeRecordKey;
 }
@@ -121,6 +123,8 @@ export interface RecordDoc {
   actor?: Obj;
   /** For a creature: the "Summon" feature its own record gives. */
   summon?: Obj;
+  /** For a feature: the later levels its class lists it at again, saying the same. */
+  repeats?: number[];
 }
 
 export interface ExportReading {
@@ -185,7 +189,7 @@ export function readExport(exp: ExportLike): ExportReading {
       if (creature?.data.type === 'npc') creature.summon = data;
       // A table in a record's text is a document of its own, not the record's.
       if (own && !byRecord.has(own) && pack.key !== 'table')
-        byRecord.set(own, { pack: pack.key, data, notes, gaps: doc.gaps });
+        byRecord.set(own, { pack: pack.key, data, notes, gaps: doc.gaps, ...(doc.repeats && { repeats: doc.repeats }) });
       for (const item of Array.isArray(data.items) ? data.items : []) {
         if (!isObj(item)) continue;
         names.set(String(item._id), String(item.name));

@@ -683,6 +683,16 @@ describe('what an attack and a later button spend and add', () => {
     expect(feat({ type: 'utility', roll: { formula: '1@attributes.hd.largest' }, consumption: { targets: [{ type: 'hitDice', target: 'largest', value: '1' }] } })).toBe('');
   });
 
+  it('lets the casting of a spell cost something other than a slot, once the reply says so', () => {
+    const spell = { name: 'Infuse Oil', level: 6, school: 'T', time: [{ number: 1, unit: 'action' }], range: { type: 'point', distance: { type: 'touch' } }, components: { v: true }, duration: [{ type: 'timed', concentration: true, duration: { type: 'minute', amount: 10 } }], entries: ['Its level is its cost in infusion points. The oil you touch glows.'] };
+    const check = checking('spell', spell, 'The oil you touch glows', 'spell');
+    const [ours] = exporter({ _meta: brew._meta, spell: [{ source: S, ...spell }] }).packs[0].documents;
+    const [foundryId] = Object.keys((ours.data.system as { activities: object }).activities);
+    const infuse = { foundryId, type: 'utility', name: 'Infuse', consumption: { spellSlot: false } };
+    expect(check(infuse)).toContain('no button casts the spell');
+    expect(check({ ...infuse, casting: true })).toBe('');
+  });
+
   it("changes a weapon's range from the item put on it", () => {
     const check = checking('item', { name: 'Hushing Tube', wondrous: true, rarity: 'rare', entries: ['As an action, attach it to a weapon, whose range is halved.'] }, 'attach it to a weapon, whose range is halved', 'item');
     const changes = ['value', 'long'].map((k) => ({ key: `system.range.${k}`, mode: 'multiply', value: '0.5' }));
@@ -1249,6 +1259,13 @@ describe('items', () => {
     });
     expect(r.errors).toEqual([]);
     expect((r.side!.entry.effects as { foundryId: string }[]).map((e) => e.foundryId)).toEqual(['burningforawhile']);
+  });
+
+  it("finds a quote of a roll written with Foundry's own marks", () => {
+    const text = loose('You regain [[/r 1d4]] hit points.');
+    expect(quoteIn('You regain 1d4 hit points', text)).toBe(true);
+    expect(quoteIn('You regain [[/r 1d4]] hit points', text)).toBe(true);
+    expect(quoteIn('You regain 1d6 hit points', text)).toBe(false);
   });
 
   it("finds a DC written against the word before it, and a feature tag's name", () => {

@@ -20,6 +20,7 @@ import {
   type Staged,
   type StagedDecision,
 } from './review.ts';
+import { fixesWaiting } from './overlay.ts';
 
 export interface AgentStatus {
   file: string;
@@ -104,7 +105,7 @@ export function agentStatus(file: string, files: IntakeFiles, headings: Record<s
         return { family: f.id, label: f.label, ids: open.map((i) => i.id), held: open.filter(isHeld).map((i) => i.id) };
       })
       .filter((f) => f.ids.length),
-    toFile: Object.values(files.overlay.records).filter((r) => r.native?.some((n) => !n.written)).length,
+    toFile: fixesWaiting(files.overlay),
     problems: files.problems,
   };
 }

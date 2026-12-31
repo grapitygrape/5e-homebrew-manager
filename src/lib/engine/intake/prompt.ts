@@ -218,6 +218,35 @@ function optionTypes(brew: Obj): string[] {
   return [...by].map(([t, names]) => `"${t}" (${names.length}): ${names.slice(0, 6).join(', ')}${names.length > 6 ? ', …' : ''}`);
 }
 
+/**
+ * The types of options the family's records name (a link, a list, or an option
+ * that asks for this class) and that nothing in the file offers a player.
+ */
+export function optionsNotOffered(family: IntakeFamily, brew: Obj): string[] {
+  const all = (k: string) => (Array.isArray(brew[k]) ? brew[k] : []).filter(isObj);
+  const low = (v: unknown) => str(v).toLowerCase();
+  const typesOf = (r: Obj) => (Array.isArray(r.featureType) ? r.featureType.map(str) : []);
+  const options = all('optionalfeature');
+  const offered = new Set(
+    [...all('class'), ...all('subclass')].flatMap((c) => (Array.isArray(c.optionalfeatureProgression) ? c.optionalfeatureProgression : []).filter(isObj).flatMap(typesOf).map(low)),
+  );
+  const listed = new Set([...JSON.stringify([all('classFeature'), all('subclassFeature')]).matchAll(/"optionalfeature":"([^"|]+)/g)].map((m) => low(m[1])));
+  const text = JSON.stringify(family.records.map((r) => r.text));
+  const linked = new Set([...text.matchAll(/feature ?type=([^|}"]+)/gi)].flatMap((m) => m[1].split(';').map((t) => low(t.trim()))));
+  const { className } = family.meta;
+  const sub = family.records.find((r) => r.parent)?.key.prop === 'subclass' ? family.records.find((r) => r.parent)!.key.name : undefined;
+  const asks = (r: Obj): boolean =>
+    (Array.isArray(r.prerequisite) ? r.prerequisite : []).filter(isObj).some((p) => {
+      const l = isObj(p.level) ? p.level : {};
+      const of = isObj(l.subclass) ? low(l.subclass.name) : undefined;
+      return isObj(l.class) && low(l.class.name) === low(className) && of === (sub === undefined ? undefined : low(sub));
+    });
+  return [...new Set(options.flatMap(typesOf))].filter((t) => {
+    const of = options.filter((r) => typesOf(r).includes(t));
+    return !offered.has(low(t)) && !of.some((r) => listed.has(low(r.name))) && (linked.has(low(t)) || of.some(asks));
+  });
+}
+
 /** The CONTEXT block for a call's families. */
 export function familyContext(
   family: IntakeFamily,
@@ -256,6 +285,8 @@ export function familyContext(
     lines.push(`its features: ${feats.join('; ')}`);
     const options = optionTypes(brew);
     if (options.length) lines.push(`OPTIONS TO PICK in this file, by "featureType": ${options.join('; ')}`);
+    const open = optionsNotOffered(family, brew);
+    if (open.length) lines.push(`nothing in the file offers these yet, and this ${parent?.key.prop === 'subclass' ? 'subclass' : 'class'} names them, so it needs an "optionalfeatureProgression" for them: ${open.map((t) => `"${t}"`).join(', ')}`);
     const spells = grantedSpells(parentDoc, reading.names);
     if (spells.length)
       lines.push(`spells its own document already puts on the sheet, prepared (a feature that only teaches them needs nothing for them, and a second way to cast one goes on the feature only when its text gives a use or a cost these lack): ${spells.join('; ')}`);
@@ -582,6 +613,8 @@ export function recordBundle(
       `creator's existing side data (the import tool's; it replaces the converter's activities): ${JSON.stringify(p.side)}`,
       '  Say in "why" whether it should stay, and set "sideData": "keep" or "remove" on this record.',
     );
+  if (doc?.repeats?.length)
+    lines.push(`listed again at level ${doc.repeats.join(', ')} with the same words, and granted once, at level ${String(p.record.key.level ?? '?')}`);
   if (p.creature) {
     const lacks = lacksOf(p.creature.is);
     lines.push(

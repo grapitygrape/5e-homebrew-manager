@@ -2926,6 +2926,7 @@ export function applySideDataToExport(
           continue;
         }
         doc.data = data;
+        if (doc.repeats && !res.ignored) grantAgain(doc, pack);
         if (res.ignored) {
           const set = ignored.get(pack) ?? new Set();
           set.add(doc.data._id);
@@ -3172,6 +3173,52 @@ function creatureItems(
         ...res.notes.map((n) => `${String(item.name)}: ${n}`),
       );
     }
+}
+
+/**
+ * A feature its class lists again at later levels with the same words is
+ * granted once: mostly the text only says that it goes on. One that side data
+ * calls repeatable, dnd5e's word for what may be had more than once ("your
+ * Strength increases by 2", at 5, 9 and 13), comes again at each of them.
+ */
+function grantAgain(doc: ExportedDocument, pack: ExportedPack): void {
+  const system = doc.data.system as Raw;
+  const levels = doc.repeats ?? [];
+  if (
+    !isObject(system.prerequisites) ||
+    system.prerequisites.repeatable !== true
+  )
+    return;
+  const holds = (a: Raw): Raw | undefined => {
+    const items = isObject(a.configuration) ? a.configuration.items : undefined;
+    if (a.type !== 'ItemGrant' || !Array.isArray(items)) return undefined;
+    return items
+      .filter(isObject)
+      .find((i) => String(i.uuid).split('.').pop() === doc.data._id);
+  };
+  for (const owner of pack.documents) {
+    if (owner.data.type !== 'class' && owner.data.type !== 'subclass') continue;
+    const adv = (owner.data.system as Raw).advancement as Record<string, Raw>;
+    const item = Object.values(adv).map(holds).find(Boolean);
+    if (!item) continue;
+    for (const level of levels) {
+      const grant = itemGrant(owner.data._id, level, [
+        { uuid: String(item.uuid), optional: item.optional === true },
+      ]) as unknown as Raw & { _id: string };
+      const there = adv[grant._id];
+      if (!there) adv[grant._id] = grant;
+      else if (!holds(there))
+        ((there.configuration as Raw).items as unknown[]).push(
+          ...((grant.configuration as Raw).items as unknown[]),
+        );
+    }
+  }
+  // Each copy brings its own Expertise.
+  const own = (
+    isObject(system.advancement) ? system.advancement : {}
+  ) as Record<string, Raw>;
+  for (const [id, a] of Object.entries(own))
+    if (a.type === 'Trait' && levels.includes(Number(a.level))) delete own[id];
 }
 
 /** Grants and choices of documents that aren't exported, removed. */

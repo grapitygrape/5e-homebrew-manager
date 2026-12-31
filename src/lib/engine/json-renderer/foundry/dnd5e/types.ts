@@ -199,6 +199,10 @@ export interface ExportedDocument {
    * `origin`); missing on documents that aren't one record's (a book's
    * chapter, a table group). */
   record?: RecordKey;
+  /** A class or subclass feature's later levels its owner lists it at again,
+   * saying the same. It is granted once, unless its side data calls it
+   * repeatable (`system.prerequisites.repeatable`). */
+  repeats?: number[];
   /** What its record says that it doesn't carry, structured for the
    * intake's gate (`gaps.ts`); `exportForFoundry` sets it on every
    * document, its notes among them. */

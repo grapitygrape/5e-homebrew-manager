@@ -277,6 +277,8 @@ export const attackAsWritten = (s: string): string => s.replace(/\{@atkr? ([^{}|
 /** Text compared loosely: tags shown, lower case, punctuation, "DC" and a leading "+" dropped. */
 export function loose(s: string): string {
   return untag(s)
+    // Foundry's own roll marks, which a reader sees as the roll ("[[/r 1d4]]").
+    .replace(/\[\[\/\w+ /g, '[[')
     .replace(/([a-z])DC (?=\d)/g, '$1 DC ')
     .toLowerCase()
     .replace(/[’‘]/g, "'")
@@ -782,6 +784,30 @@ export const setPath = (o: Obj, path: string, v: unknown): void => {
 };
 
 /**
+ * An edit only the Foundry export can hold. The exporter reads a feature's save
+ * proficiencies and Expertise from its text when no field gives them, so taking
+ * them away has to stay said: an empty list, which the file's schema refuses.
+ */
+export const onlyForFoundry = (prop: string, n: Pick<NativeEdit, 'field' | 'value'>): boolean =>
+  (prop === 'classFeature' || prop === 'subclassFeature') &&
+  (n.field === 'savingThrowProficiencies' || n.field === 'expertise') &&
+  Array.isArray(n.value) &&
+  !n.value.length;
+
+/** Where a feature's lists of options are in its text, and how many each holds. */
+function optionLists(raw: unknown): { path: string; count: unknown; size: number }[] {
+  const out: { path: string; count: unknown; size: number }[] = [];
+  const walk = (v: unknown, path: string): void => {
+    if (Array.isArray(v)) v.forEach((x, i) => walk(x, `${path}.${i}`));
+    else if (isObj(v))
+      if (v.type === 'options' && Array.isArray(v.entries)) out.push({ path, count: v.count, size: v.entries.length });
+      else if (v.entries) walk(v.entries, `${path}.entries`);
+  };
+  if (isObj(raw)) walk(raw.entries, 'entries');
+  return out;
+}
+
+/**
  * The reply's own effect ids cut to the 16 letters and digits Foundry takes,
  * the same in the activities that name them. One that would then be another's
  * stays, for the check to refuse.
@@ -1027,6 +1053,15 @@ export function checkReply(
         continue;
       }
       if (x.value === undefined || x.value === null) c.errors.push(`${w}: no value`);
+      if (field === 'options.count') {
+        const lists = optionLists(input.raw);
+        const [list] = lists;
+        if (lists.length !== 1) c.errors.push(`${w}: ${lists.length ? `its text has ${lists.length} lists of options, and this can't say which` : 'its text has no list of options'}`);
+        else if (!Number.isInteger(x.value) || Number(x.value) < 1 || Number(x.value) > list.size)
+          c.errors.push(`${w}: a number from 1 to ${list.size}, as many options as the list has`);
+        else nativeOut.push({ field: `${list.path}.count`, value: x.value, quote: String(x.quote ?? ''), ...(list.count !== undefined && { from: list.count }) });
+        continue;
+      }
       // 5etools' "other" names no language, so nothing reaches the sheet.
       if (field === 'languageProficiencies' && ['race', 'subrace', 'background'].includes(input.key.prop) && Array.isArray(x.value) && x.value.some((v) => isObj(v) && v.other === true))
         c.errors.push(`${w}: "other" puts no language on the sheet; name it ("its name in lower case|SOURCE": true), or "any": 1 for one the player picks`);
@@ -1080,6 +1115,8 @@ export function checkReply(
     const applied = new Set<string>();
     const activities: Obj[] = [];
     const droppedActs = new Set<string>();
+    /** A spell's buttons that are its casting, paid with something other than a slot. */
+    const castings = new Set<Obj>();
     // A magic variant's own enchantment is always written; it isn't the reply's to repeat.
     const isVariant = input.key.prop === 'magicvariant';
     const ourKeys = Object.keys(ours).filter((k) => !(isVariant && ours[k].type === 'enchant'));
@@ -1121,7 +1158,7 @@ export function checkReply(
         if (fid) droppedActs.add(fid);
         continue;
       }
-      const { quote: _q, drop: _d, ...rest } = a;
+      const { quote: _q, drop: _d, casting, ...rest } = a;
       const base = fid ? { ...asSideActivity(ours[fid]), ...textOf(creators[fid]) } : undefined;
       const theirSpell = fid ? creators[fid]?.spell : undefined;
       // The spell and creatures as they named them: the converter's are links
@@ -1383,7 +1420,9 @@ export function checkReply(
           full.activation.override = true;
           c.warnings.push(`${aw}: activation differs from the spell's; override set`);
         }
-        const later = isObj(full.consumption) && full.consumption.spellSlot === false;
+        // The casting itself, when the text has it paid with something other than a slot.
+        if (casting === true) castings.add(full);
+        const later = casting !== true && isObj(full.consumption) && full.consumption.spellSlot === false;
         // With the spell's own duration, a later button would start concentrating again, which ends the spell.
         const lasts = isObj(full.duration) ? full.duration : {};
         if (later && !lasts.override && Array.isArray(spell.properties) && spell.properties.includes('concentration'))
@@ -1419,10 +1458,11 @@ export function checkReply(
       // One with uses of its own in place of a slot is a casting, too ("you can use this a number of times equal to your proficiency bonus").
       const pays = (a: Obj) => isObj(a.uses) && !!a.uses.max;
       const casts = (a: Obj) =>
+        castings.has(a) ||
         !(isObj(a.consumption) && a.consumption.spellSlot === false && !pays(a)) && !(lasting && isObj(a.duration) && a.duration.override === true);
       // Only of a reply that writes activities: the creator's own, left alone, may cast another way.
       if (activitiesIn.length && kept.length && !kept.some(casts))
-        c.errors.push(`${where}: no button casts the spell: each one is for after the casting ("spellSlot": false, or a duration of its own). Keep or add one that takes the spell's own casting time, slot and duration`);
+        c.errors.push(`${where}: no button casts the spell: each one is for after the casting ("spellSlot": false, or a duration of its own). Keep or add one that takes the spell's own casting time, slot and duration; one the text has paid with something other than a slot says "casting": true beside its "spellSlot": false`);
     }
 
     // Effects.

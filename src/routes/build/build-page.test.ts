@@ -1193,7 +1193,8 @@ describe('starting from a homebrew file', () => {
     io.files = async (f) => {
       const out = await files(f);
       const native = [{ field: 'x', value: 1 }];
-      return { ...out, overlay: { ...out.overlay, records: { a: { native }, b: { native: [{ ...native[0], written: true }] } } } } as unknown as IntakeFiles;
+      const key = { prop: 'item', name: 'A', source: 'X' };
+      return { ...out, overlay: { ...out.overlay, records: { a: { key, native }, b: { key, native: [{ ...native[0], written: true }] } } } } as unknown as IntakeFiles;
     };
     const page = new BuildPage(io);
     await page.open(SOURCE.file);

@@ -413,9 +413,16 @@ function featureTraitAdvancement(
         notes,
       ),
     );
-  const hasSaves = own.saves.fixed.length + own.saves.choose.length > 0;
+  // A field with an empty list says that there is none, whatever the text
+  // seems to say.
+  const none = (k: string) =>
+    Array.isArray(f.record[k]) && !(f.record[k] as unknown[]).length;
+  const hasSaves =
+    own.saves.fixed.length + own.saves.choose.length > 0 ||
+    none('savingThrowProficiencies');
   const hasExpertise =
-    own.expertise.fixed.length + own.expertise.choose.length > 0;
+    own.expertise.fixed.length + own.expertise.choose.length > 0 ||
+    none('expertise');
   for (const t of featureTraits(f.record.entries, f.level, scales))
     if (
       (t.kind === 'saves' && hasSaves) ||
@@ -559,6 +566,7 @@ function featureDoc(f: FeatureRef, fc: FeatureContext): ExportedDocument {
     name,
     data,
     notes,
+    ...(f.repeats && { repeats: f.repeats }),
     origin: { prop: f.kind, record: { ...r, level: f.level } },
   };
 }
@@ -1028,6 +1036,14 @@ function ownerFeatures(o: {
     JSON.stringify(o.rec.additionalSpells ?? []),
   );
   const grants = new Map<number, AdvancementData>();
+  const grantAll = (f: FeatureRef, uuids: string[], purpose: string) =>
+    itemGrant(
+      holder(f),
+      f.level,
+      uuids.map((uuid) => ({ uuid })),
+      String(f.record.name),
+      purpose,
+    );
   for (const { level, features: listed } of o.levels) {
     const list = listed.filter((f) => !lists.has(f));
     const uuids = list.map((f) => {
@@ -1049,21 +1065,21 @@ function ownerFeatures(o: {
             .flatMap(featureTypes)
             .map((t) => OPTIONAL_FEATURE_SUBTYPES[t])
             .find(Boolean) ?? '';
-        if (recs.length)
+        const purpose = `optional-options:${featureId(f)}`;
+        const uuids = recs.map((r) => optionUuid(r, o.pools, ctx));
+        // As many as there are is no choice (only the file's are counted).
+        if (recs.length && oo.count >= oo.refs.length)
+          place(f, grantAll(f, uuids, purpose));
+        else if (recs.length)
           place(
             f,
-            itemChoiceByLevel(
-              holder(f),
-              `optional-options:${featureId(f)}`,
-              String(f.record.name),
-              {
-                counts: { [f.level]: oo.count },
-                uuids: recs.map((r) => optionUuid(r, o.pools, ctx)),
-                restriction: { type: 'class', subtype },
-                fixed: true,
-                replaceable: saysReplace(f),
-              },
-            ),
+            itemChoiceByLevel(holder(f), purpose, String(f.record.name), {
+              counts: { [f.level]: oo.count },
+              uuids,
+              restriction: { type: 'class', subtype },
+              fixed: true,
+              replaceable: saysReplace(f),
+            }),
           );
       }
       if (f.options) {
@@ -1080,19 +1096,17 @@ function ownerFeatures(o: {
           features.push(doc);
           return compendiumUuid(pack, doc.data._id);
         });
+        const purpose = `options:${featureId(f)}`;
         place(
           f,
-          itemChoiceByLevel(
-            holder(f),
-            `options:${featureId(f)}`,
-            String(f.record.name),
-            {
-              counts: { [f.level]: f.options.count },
-              uuids: pool,
-              restriction: { type: 'class', subtype: '' },
-              fixed: true,
-            },
-          ),
+          f.options.count >= pool.length
+            ? grantAll(f, pool, purpose)
+            : itemChoiceByLevel(holder(f), purpose, String(f.record.name), {
+                counts: { [f.level]: f.options.count },
+                uuids: pool,
+                restriction: { type: 'class', subtype: '' },
+                fixed: true,
+              }),
         );
       }
       // "Choose one 6th-level spell from the X spell list", unless the

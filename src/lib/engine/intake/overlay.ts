@@ -33,7 +33,7 @@ import { isObj, type Obj } from '../../util.ts';
 import { SIDE_ARRAY, sourceOf } from './families.ts';
 import { keyFields, sideEntryKeys, sideKey, withSideData } from './reading.ts';
 import type { CheckedRecord, NativeEdit } from './reply.ts';
-import { getPath, setPath } from './reply.ts';
+import { getPath, onlyForFoundry, setPath } from './reply.ts';
 import { recordKeyId, valueHash, type IntakeRecordKey, type IntakeState } from './state.ts';
 
 export const INTAKE_OVERLAY_VERSION = 1;
@@ -231,7 +231,10 @@ export function applyIntakeOverlay(
     if (doNative && rec && r.native?.length) {
       for (const n of r.native) {
         if (!nativeApplies(rec, n)) continue;
-        setPath(rec, n.field, structuredClone(n.value));
+        if (onlyForFoundry(r.key.prop, n)) {
+          if (!doSide) continue;
+          rec[n.field] = [];
+        } else setPath(rec, n.field, structuredClone(n.value));
         report.native++;
       }
     }
@@ -300,4 +303,4 @@ export function intakeOverlayText(overlay: IntakeOverlay): string {
 
 /** How many entries have a fix for the homebrew file that isn't in it yet. */
 export const fixesWaiting = (overlay: IntakeOverlay | undefined): number =>
-  Object.values(overlay?.records ?? {}).filter((r) => r.native?.some((n) => !n.written)).length;
+  Object.values(overlay?.records ?? {}).filter((r) => r.native?.some((n) => !n.written && !onlyForFoundry(r.key.prop, n))).length;

@@ -287,6 +287,8 @@ export function lostParts(before: RecordDoc, after: RecordDoc, r: CheckedRecord)
   if (r.key.prop === 'monster') asked.attributes = { ...(isObj(asked.attributes) ? asked.attributes : {}), hp: true, ac: true };
   // The advancements are written from the record's fields, so a field the reply corrects changes them.
   if (r.native?.length) asked.advancement = true;
+  // A feature granted again brings its own Expertise each time.
+  if (isObj(asked.prerequisites) && asked.prerequisites.repeatable === true) asked.advancement = true;
   // So do a class's equipment and spell slots.
   for (const n of r.native ?? []) {
     // And a species' senses and speeds.

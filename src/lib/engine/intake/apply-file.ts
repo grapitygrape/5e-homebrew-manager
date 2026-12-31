@@ -33,7 +33,7 @@ import { isObj, type Obj } from '../../util.ts';
 import { ownTextHash } from './families.ts';
 import { fixBaseId } from './fixes.ts';
 import { findRecord, nativeApplies, type IntakeOverlay, type OverlayRecord } from './overlay.ts';
-import { getPath, setPath } from './reply.ts';
+import { getPath, onlyForFoundry, setPath } from './reply.ts';
 import { recordHash, recordKeyId, textHash, valueHash, type IntakeRecordKey, type IntakeState } from './state.ts';
 
 /** Props whose records sit inside another record: the overlay sets no native fields on them. */
@@ -293,7 +293,7 @@ export function planFileWrite(
   for (const id of Object.keys(next.records).sort()) {
     if (want && !want.has(id)) continue;
     const r = next.records[id];
-    const open = (r.native ?? []).map((n, i) => ({ n, i })).filter(({ n }) => !n.written);
+    const open = (r.native ?? []).map((n, i) => ({ n, i })).filter(({ n }) => !n.written && !onlyForFoundry(r.key.prop, n));
     if (!open.length) continue;
     if (PARTS.has(r.key.prop)) {
       skipped.push({ id, reason: "its fields aren't written: it's part of another record" });

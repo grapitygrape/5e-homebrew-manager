@@ -101,7 +101,8 @@ export interface FeatureRef {
   /** "Choose one of the following": features of their own, one (or
    * `count`) of which the player picks. */
   options?: { count: number; features: FeatureRef[] };
-  /** Later levels it's listed at again (Expertise at 1 and 6). */
+  /** Later levels it's listed at again, saying the same (Expertise at 1 and
+   * 6): one document, which its side data may have granted again. */
   repeats?: number[];
   /** Its document's name when it isn't the record's: a later listing with
    * text of its own is "<name> (2)", as dnd5e names one. */
@@ -1317,12 +1318,11 @@ export function readSubclass(
           .flat()
           .filter((x) => norm(x.record.name) === norm(f.name));
         const earlier = same.find((x) => !x.title);
-        if (
-          !earlier ||
-          level <= earlier.level ||
-          !ownText(earlier.record, f, level)
-        )
+        if (!earlier || level <= earlier.level) continue;
+        if (!ownText(earlier.record, f, level)) {
+          earlier.repeats = [...(earlier.repeats ?? []), level];
           continue;
+        }
         title = `${String(f.name)} (${same.length + 1})`;
       }
       granted.add(norm(f.name));
