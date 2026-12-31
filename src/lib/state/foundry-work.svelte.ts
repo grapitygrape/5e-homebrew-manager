@@ -53,9 +53,19 @@ export const backOf = (lost: readonly LostOne[]): Back =>
         ? 'unread'
         : 'can';
 
-/** That Undo can't put something back, as far as that goes: with the compendium back in Foundry, it can. */
-export const cantBack = (it: string, back: Back): string =>
-  `Undo can't put ${it} back${back === 'stuck' ? ' while a compendium is missing in Foundry' : ''}.`;
+/**
+ * That an Undo can't put something back, as far as that goes: with the compendium
+ * back in Foundry, it can; and without one of its own, another entry's still may.
+ * `whose`: the Undo meant, where it isn't that of the entry the card is on.
+ */
+export const cantBack = (
+  it: string,
+  back: Back,
+  whose = "This entry's Undo",
+): string =>
+  back === 'stuck'
+    ? `Undo can't put ${it} back while a compendium is missing in Foundry.`
+    : `${whose} can't put ${it} back.`;
 
 /** That nobody knows whether Undo can put something back, with the undo files that can't be read. */
 export function unreadBack(it: string, lost: readonly LostOne[]): string {

@@ -1882,6 +1882,10 @@ describe('what a Replace takes with it, on the card and by the count of the page
       expect(lost.kept?.map((k) => k.entry) ?? ['Chandler']).toEqual([
         'Chandler',
       ]);
+      // Two entries can have one name: the page tells them apart by this.
+      expect(lost.kept?.map((k) => k.id) ?? [idOf('Chandler')]).toEqual([
+        idOf('Chandler'),
+      ]);
       return {
         counted: lost.edits,
         held: lost.held?.sort(),
@@ -1985,6 +1989,8 @@ describe('what a Replace takes with it, on the card and by the count of the page
     const { body } = render(UpdateCard, { props: { tab, onopen: () => {} } });
     expect(lost.filter((l) => l.undo)).toEqual([]);
     expect(body).not.toMatch(/Undo puts/);
+    // Another entry's can, so it says no more than is true.
+    expect(body).toContain("This entry's Undo can't put it back.");
     expect(hasAction(body, 'undo-update')).toBe(false);
   });
 

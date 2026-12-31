@@ -172,9 +172,13 @@
   const isOwn = (docs: readonly LostOne[]): boolean =>
     !!page && !!row && docs.every((l) => page.ownDocsOf(row).has(l.key));
   /** What there is for those no Undo puts back as things stand, or nobody knows of. */
-  function noBackText(docs: readonly LostOne[], back: Back): string {
+  function noBackText(
+    docs: readonly LostOne[],
+    back: Back,
+    whose?: string,
+  ): string {
     if (back === 'unread') return unreadBack(them(docs), docs);
-    return `${cantBack(them(docs), back)} ${
+    return `${cantBack(them(docs), back, whose)} ${
       isOwn(docs)
         ? 'Replace with a new copy, on the Send card,'
         : 'Replace everything, under More options on the Send to Foundry page,'
@@ -369,7 +373,7 @@
               it couldn't read this:
             </p>
             <ul>
-              {#each result.unread as what (what)}<li>{what}</li>{/each}
+              {#each result.unread as what, i (i)}<li>{what}</li>{/each}
             </ul>
           {/if}
         {:else if result.outcome}
@@ -515,7 +519,11 @@
             )} there.
             {back === 'can'
               ? `Go Back, put the cursor in ${entry} and open Update there: Undo last update gets ${them(docs)} back.`
-              : noBackText(docs, back)}
+              : noBackText(
+                  docs,
+                  back,
+                  entry ? `Undo last update for ${entry}` : 'Undo',
+                )}
           </p>
           {#if isNo(back) && isOwn(docs)}{@render goToSend()}{/if}
         </div>

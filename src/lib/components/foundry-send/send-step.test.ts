@@ -342,7 +342,7 @@ describe('More options', () => {
     expect(notes).toMatch(/only the app has[^<]*Manual Steps[^<]*A send that replaces nothing puts/i);
     expect(notes).not.toContain('Update card');
     // What an Undo keeps isn't lost yet, and is named with how long that holds.
-    const kept = await told(async () => ({ edits: 0, untold: [], kept: [{ entry: 'Chandler', docs: ['Wick', 'Glow'] }] }));
+    const kept = await told(async () => ({ edits: 0, untold: [], kept: [{ id: 'class|chandler', entry: 'Chandler', docs: ['Wick', 'Glow'] }] }));
     expect(kept).toContain('Undo last update for Chandler can put back Wick, Glow as Foundry had them, until the next update of Chandler.');
     expect(kept).not.toContain('will be lost');
     expect(await told(async () => ({ edits: 2, untold: [], others: ['Tide Bell', 'My own'] }))).toMatch(/2 edits made in Foundry will be lost\. [^<]*Tide Bell, My own/);

@@ -430,7 +430,7 @@
                 A send that replaces nothing puts the notes back first.
               {/if}
             {/if}
-            {#each lost.kept ?? [] as { entry, docs } (entry)}
+            {#each lost.kept ?? [] as { id, entry, docs } (id)}
               Undo last update for {entry} can put back {listNames(
                 docs.map((name) => ({ name })),
               )} as Foundry had {plural(docs.length, 'it', 'them')}, until the

@@ -29,7 +29,7 @@
   const notRemoved = $derived(outcome.packs.flatMap((p) => p.notRemoved ?? []));
 </script>
 
-{#each outcome.warnings as w (w)}<StatusText as="p" variant="warning">
+{#each outcome.warnings as w, i (i)}<StatusText as="p" variant="warning">
     {w}
   </StatusText>{/each}
 <KeptEntries {outcome} {file} />
