@@ -208,21 +208,41 @@ function partsOf(at: At): Map<string, { part: DocPart; at: At }> {
   return parts;
 }
 
-/** Whether two versions of a part, or of a document, hold the same. */
+/**
+ * Whether two versions of a part, or of a document, hold the same, but for what
+ * dnd5e uses of neither. `docType`: as in `walk`.
+ */
 function alike(
   a: Obj | undefined,
   b: Obj | undefined,
-  kind: PartKind | null,
+  part: { kind: PartKind; id: string } | undefined,
+  docType: string,
+  riders: unknown[],
   ids: ReadonlySet<string>,
 ): boolean {
   if (!a || !b) return a === b;
+  const kind = part?.kind ?? null;
   const holds = holdsParts(kind);
+  const isRider = riders.includes(part?.id);
   const own = [a, b]
     .flatMap((d) => pathsIn(d, holds, ids))
-    .every((path) => same(valueAt(a, path), valueAt(b, path), ids));
+    .every(
+      (path) =>
+        same(valueAt(a, path), valueAt(b, path), ids) ||
+        isUnused(path, [a, b], kind, docType, isRider),
+    );
   if (!own || !holds) return own;
-  return [...partsOf({ sent: a, stored: b }).values()].every(({ part, at }) =>
-    alike(at.sent, at.stored, part.kind, ids),
+  const held = [a, b].flatMap(ridersOf);
+  return [...partsOf({ sent: a, stored: b }).values()].every(
+    ({ part: p, at }) =>
+      alike(
+        at.sent,
+        at.stored,
+        p,
+        p.kind === 'items' ? p.type : docType,
+        held,
+        ids,
+      ),
   );
 }
 
@@ -431,10 +451,13 @@ export function compareDoc(
     at: At,
     part: PartPath,
     heading: string,
+    docType: string,
     holder: Holder,
   ): void {
-    const kind = part.at(-1)?.kind ?? null;
     const last = part.at(-1);
+    const kind = last?.kind ?? null;
+    const isAlike = (a: Obj | undefined, b: Obj | undefined): boolean =>
+      alike(a, b, last, docType, holder.riders, ids);
     const linked = !at.file && last ? linkedIn(holder, last) : [];
     const links = linked.length
       ? ` (if it goes, so does its link in ${linked.join(' and ')})`
@@ -464,7 +487,7 @@ export function compareDoc(
       const what = at.file ? 'Not in Foundry' : 'Not in this file';
       list(what, 'unknown', null);
     } else if (at.file) {
-      const changed = !alike(at.file, at.sent, kind, ids);
+      const changed = !isAlike(at.file, at.sent);
       if (at.stored)
         list('Removed in Foundry', changed ? 'both' : 'foundry', 'foundry');
       // Unchanged: it was sent, and Foundry didn't keep it.
@@ -482,8 +505,7 @@ export function compareDoc(
         });
     } else if (at.foundry) {
       const edited =
-        !alike(at.foundry, at.stored, kind, ids) ||
-        holdsMore(at.stored, at.went);
+        !isAlike(at.foundry, at.stored) || holdsMore(at.stored, at.went);
       list(
         'Not in this file any more',
         edited ? 'both' : 'file',
@@ -501,7 +523,8 @@ export function compareDoc(
     docType: string,
     holder: Holder,
   ): void {
-    if (!at.file || !at.foundry) return whole(at, part, names.full, holder);
+    if (!at.file || !at.foundry)
+      return whole(at, part, names.full, docType, holder);
     units(at, at.file, at.foundry, part, names, docType, holder.riders);
     if (!holdsParts(part.at(-1)?.kind ?? null)) return;
     const parts = [...partsOf(at).values()].filter(

@@ -2192,6 +2192,23 @@ describe("a value of Foundry's that the file has a field for", () => {
     expect(tab.updating.undoable).toBe('');
   });
 
+  // The button keeps its own time open, as the spell's is used (`isUnused`).
+  it("a button deleted in Foundry is only Foundry's change, also after the file's casting time was", async () => {
+    const tab = await edited();
+    type(layout(120).replace('"action"', '"bonus"'));
+    await tab.read(2);
+    await tab.updating.compareOnce();
+    await press(tab);
+    change((s) => void (s.activities = {}));
+    await tab.compare();
+    expect(listed(tab)).toContainEqual([
+      'Removed in Foundry',
+      'foundry',
+      'foundry',
+    ]);
+    expect(updateLine(tab)).toBe('Up to date');
+  });
+
   it('is saved in the app when the entry would not come out as Foundry has it', async () => {
     const tab = await edited();
     // The exporter then makes the caster the target too.
