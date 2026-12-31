@@ -1173,8 +1173,8 @@ describe('A save of a book that is slow to build', () => {
     expect(lines(tab)).toEqual({
       image: before.image,
       prepare: STALE,
-      // The log and the world say that, not the file.
-      send: before.send,
+      // "Sent" would be of the text before, and no other card says it changed.
+      send: STALE,
       view: 'Open to look in greyhollow',
       update: 'Open to compare with greyhollow',
     });
@@ -1242,6 +1242,119 @@ describe('A save of a book that is slow to build', () => {
     expect(builds).toBe(2);
     expect(tab.unreadEntry).toBe(false);
     expect(tab.nothing).toBe("This doesn't go to Foundry.");
+  });
+
+  it('builds for a card opened while the pane is being drawn again', async () => {
+    let drawn!: () => void;
+    extra = {
+      slowToBuild: true,
+      refresh: () => new Promise<void>((done) => (drawn = done)),
+    };
+    builds = 0;
+    onDisk = () => void builds++;
+    const tab = await tabOf();
+    await tab.read(2);
+    tab.refresh();
+    tab.open = 'prepare';
+    await settle();
+    expect(builds).toBe(1);
+    drawn();
+    await settle();
+    expect(builds).toBe(2);
+    expect(tab.unreadSave).toBe(false);
+  });
+
+  it('and for a new entry the cursor rests in meanwhile', async () => {
+    let drawn!: () => void;
+    extra = {
+      slowToBuild: true,
+      refresh: () => new Promise<void>((done) => (drawn = done)),
+    };
+    builds = 0;
+    onDisk = () => void builds++;
+    const tab = await tabOf();
+    await tab.read(2);
+    tab.follow({
+      prop: 'spell',
+      entity: { name: 'Cinder Veil', source: 'TTR' },
+      dirty: false,
+    });
+    tab.refresh();
+    const off = tab.readSoon();
+    await vi.advanceTimersByTimeAsync(500);
+    drawn();
+    await settle();
+    off();
+    expect(builds).toBe(2);
+  });
+
+  it('stops at a read that fails, and the next press tries again', async () => {
+    const tab = await slowTab();
+    await tab.read(2);
+    onDisk = () => {
+      builds++;
+      throw new Error('The disk went away.');
+    };
+    tab.open = 'prepare';
+    await settle();
+    expect(builds).toBe(2);
+    tab.open = null;
+    await tab.read(3);
+    onDisk = () => void builds++;
+    tab.open = 'prepare';
+    await settle();
+    expect(builds).toBe(3);
+  });
+
+  it('builds once for something that gets no row, and not at each save after', async () => {
+    const tab = await slowTab();
+    tab.follow({
+      prop: 'monsterFluff',
+      entity: { name: 'Ember Hound', source: 'TTR' },
+      dirty: false,
+    });
+    const rested = async () => {
+      const off = tab.readSoon();
+      await vi.advanceTimersByTimeAsync(500);
+      off();
+    };
+    await tab.read(2);
+    await rested();
+    expect(builds).toBe(2);
+    expect(tab.nothing).toBe("This doesn't go to Foundry.");
+    await tab.read(3);
+    expect(tab.nothing).toBe("This doesn't go to Foundry.");
+    await rested();
+    expect(builds).toBe(2);
+  });
+
+  it('keeps what Update says of the log and the world: missing there, to get back', async () => {
+    missing = new Set(ALL.map((key) => uuid(key)));
+    read();
+    const tab = await slowTab();
+    const update = () => tab.cards.find((c) => c.id === 'update')!;
+    expect(update()).toMatchObject({
+      line: 'Missing in Foundry. Open to get it back',
+      next: true,
+    });
+    await tab.read(2);
+    expect(tab.unreadSave).toBe(true);
+    expect(update()).toMatchObject({
+      line: 'Missing in Foundry. Open to get it back',
+      next: true,
+    });
+  });
+
+  it('and that one sent to a module goes to the world first', async () => {
+    line = { ...line!, docs: [uuid('deck|embers', 'tallow-road')] };
+    present = { ...present!, uuids: new Set(line.docs) };
+    const tab = await slowTab();
+    await tab.read(2);
+    expect(tab.unreadSave).toBe(true);
+    expect(lines(tab)).toMatchObject({
+      send: STALE,
+      update: 'Send it to the world first',
+    });
   });
 
   it('a quick book is read at each save, as before', async () => {
