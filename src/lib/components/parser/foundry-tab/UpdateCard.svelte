@@ -835,8 +835,8 @@
     gap: var(--space-1) var(--space-2);
   }
 
-  /* The button's text lines up with the rest. */
-  .update-undo {
+  /* The button's text lines up with the rest, also with what wraps below it. */
+  .update-undo > :global(.button) {
     margin-inline-start: calc(-1 * var(--hm-space-1-5));
   }
 
