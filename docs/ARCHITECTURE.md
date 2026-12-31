@@ -101,12 +101,15 @@ How they work is in [`docs/FOUNDRY-EXPORT.md`](./FOUNDRY-EXPORT.md).
 - **`html-tidy.ts` & `differing-part.ts`** — text as Foundry stores it, and the part of two long texts that differs.
 - **`entry-undo.ts` & `held-docs.ts`** — what an undo puts back, and what sends were writing over.
 - **`saved-edits.ts`, `make-edit.ts` & `apply-edits.ts`** — the values kept from Foundry, and putting them on a build.
+- **`file-fields.ts`** — which field of the homebrew file a value from Foundry belongs in.
+- **`json-edit.ts`** — sets a record's fields in the file's text, and leaves the rest of it as it is.
 - **`world-merge.ts`** — makes one world's two sets of records one.
 - **`found-copies.ts`** — what the View card says of each copy.
 
 `src/lib/`:
 
 - **`foundry-compare.ts`** — compares entries with a world; writes nothing.
+- **`foundry-file.ts`** — tries which of Foundry's values can go into the homebrew file.
 - **`foundry-update.ts` & `foundry-undo.ts`** — updates one entry there, and undoes it.
 - **`foundry-keep.ts`, `foundry-merge.ts` & `foundry-steps.ts`** — what a send does about what's there already.
 - **`foundry-hold.ts`** — keeps what a send writes over until it's seen in Foundry again.
@@ -114,7 +117,7 @@ How they work is in [`docs/FOUNDRY-EXPORT.md`](./FOUNDRY-EXPORT.md).
 `src/lib/state/`:
 
 - **`foundry-tab.svelte.ts`** — which entry the tab is about, its cards and which is next.
-- **`entry-update.svelte.ts`** — the Update card: comparing, picks, saving edits, updating, undo.
+- **`entry-update.svelte.ts`** — the Update card: comparing, picks, keeping Foundry's values in the file or the app, updating, undo.
 - **`foundry-work.svelte.ts`** — results of writes, and asking a world one thing at a time.
 - **`book-send.svelte.ts`** — one send from the Send to Foundry page, and what it asks first.
 

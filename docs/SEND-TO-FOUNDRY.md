@@ -16,7 +16,7 @@ Send to Foundry and Build New Source aren't released yet. To release them:
 - Export to Foundry: items that come with a subclass, species or other feature get their own Items compendium. Each file has its own Manual Steps journal.
 - Export to Foundry uses the content you replace things with (Replace Content), and the original where your world doesn't have the replacement.
 - Homebrew File Builder: a Foundry tab to prepare the entry under the cursor, send it, find its copies in your world and update it there, without leaving the editor. Bridge 1.20.0.
-- Send to Foundry: sending a book again keeps what you edited in Foundry. Update shows what differs before it writes anything, with an Undo, and an edit can be saved in the app so every later send has it. Bridge 1.20.0.
+- Send to Foundry: sending a book again keeps what you edited in Foundry. Update shows what differs before it writes anything, with an Undo, and an edit can go into your homebrew file, or be saved in the app, so every later send has it. Bridge 1.20.0.
 - Export to Foundry works in worlds with many compendia, where it stopped with "Foundry did not answer within 15s".
 -->
 
@@ -99,12 +99,18 @@ Update lists each thing that differs, such as an activity's damage or a range, w
 
 Parts you added in Foundry are listed under **Added in Foundry**. The button says what it will do, such as "Update 2 changes"; it waits until everything has a pick. It writes only what was listed. If the file or Foundry changed since, you get the new list instead.
 
-**Undo last update** puts back what was there before, one step for each entry in each world. Edits that update saved in the app (below) are taken back too, so they're listed under **Edited in Foundry** again. If the entry was sent or edited in Foundry since, it asks first; saved edits stay when what they're in was sent or updated since.
+**Undo last update** puts back what was there before, one step for each entry in each world. What that update changed in your file or saved in the app (below) is taken back too, so it's listed under **Edited in Foundry** again. That also goes for an update that sent nothing to Foundry. If the entry was sent or edited in Foundry since, it asks first; saved edits stay when what they're in was sent or updated since, and so does a value you changed in the file yourself since.
 
-**Use this in every send to Foundry** keeps Foundry's version of a value in the app. Every later send has it, in other worlds too, and your homebrew file isn't changed. Update lists the entry's saved edits under **Saved in the app**, each with what your file says and **Remove**. Once the file says something else there, the saved edit isn't used: **Update** and **Prepare** say so, and so does the result of a send or an update. It can't be ticked for description text, something removed, something only this world has, most values of a compendium item a creature carries, or a part the app can't match to the file.
+You can keep Foundry's version of a value for good. Tick the box under it and press the button. The box says where it goes:
+
+**Change it in this file too** is there when your homebrew file has a field for the value: a spell's range, level, school, casting time, duration and concentration; a creature's Armor Class, hit points, ability scores, speeds and size; an item's weight, price, rarity, attunement, Armor Class, weapon damage and range. The app changes only that field and saves the file. The editor shows the change, and Ctrl+Z works there as for your own. If the file changed on disk meanwhile, nothing is changed anywhere, and the card says so.
+
+**Use this in every send to Foundry** is for the rest. It keeps Foundry's version of a value in the app. Every later send has it, in other worlds too, and your homebrew file isn't changed. Update lists the entry's saved edits under **Saved in the app**, each with what your file says and **Remove**. Once the file says something else there, the saved edit isn't used: **Update** and **Prepare** say so, and so does the result of a send or an update. It can't be ticked for description text, something removed, something only this world has, most values of a compendium item a creature carries, or a part the app can't match to the file.
 
 ## What it can't do
 
+- **Change it in this file too** isn't offered where the field can't say all that Foundry has, or where another part of the entry would change with it, such as a range of Self, which also changes the target. It isn't offered for an entry that copies another one. Those can still be saved in the app.
+- Entries made from the one you change, such as a copy of it or a magic variant of a base item, follow your file. They read **Changed since sent** until you send them.
 - Several activities of one type without names can't always be told apart. After the file changes them, one can show as new beside the old, and an edit saved for it may not be used.
 - An edit to a creature's gear, or one that links to a compendium entry, may be left out of the Foundry version that Build New Source saves. The notes in that version's `manifest.json` say so.
 - An item or creature that Foundry gives compendium art shows that art whatever its own picture is, so Update may not list a change to the picture.

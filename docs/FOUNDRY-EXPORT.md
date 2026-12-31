@@ -195,7 +195,14 @@ went to a module.
 
 What an update replaces is saved first, in the entry's undo file; when that can't
 be saved, the update doesn't start. There's one step for each entry in each
-world, and an update that writes nothing leaves the one before it.
+world, of the last update that did anything. One that wrote nothing in Foundry
+can still have changed the homebrew file or the saved edits, and undoing it leaves
+Foundry alone; after that the one before it is the last again. A version that was
+only noted (`noteVersion`) leaves the one before it.
+
+What an update does in the app comes before Foundry, so what undoes that is saved
+by itself first (`appUndo`), and the update's own takes its place. A press that
+stops in between can be undone too.
 
 `undoUpdate` puts back the documents, the copies and the log line, also after an
 update that stopped halfway, and can be tried again itself. When a document was
@@ -204,6 +211,10 @@ unless told to. Told to, it keeps what that send logged, deletes nothing an entr
 was sent with, and names what it left. The undo is dropped only then, or once
 everything is back. What it can't judge, as the book or an undo file couldn't be
 read, comes with what that was (`unread`).
+
+What the update wrote into the homebrew file (`file`) goes back first, through the
+open editor (`putBack`). When that can't be, nothing is undone anywhere. A value
+that isn't as the update left it stays, and the card says so.
 
 The edits the update saved in the app go last, before the undo is dropped:
 `editsDone` notes what saving them did to the list, and `undoneEdits` takes that
@@ -277,10 +288,38 @@ replacement it always compares anew.
 
 ## Values kept from Foundry
 
-A creator who sets something right in Foundry can keep it in the app, so the next
-build has it, in every world. The brew file isn't changed. `editFrom`
-(`lib/foundry-compare.ts`) makes a `SavedEdit` of a difference or an added part,
-and `changeSavedEdits` keeps it in `foundry-edits.json`.
+A creator who sets something right in Foundry can keep it, so the next build has
+it, in every world: in the homebrew file where that has a field for it, and else
+in the app.
+
+### In the homebrew file
+
+`withFileOffers` (`lib/foundry-file.ts`) adds to a comparison what of it can go
+into the file (`inFile`), and its checkbox then says "Change it in this file too".
+
+- `engine/foundry/file-fields.ts` is a table by kind of entry and unit: which
+  field takes the value. It goes from fields to fields, and reads no sentence.
+- The table only proposes. The entry is built from a file with only that entry in
+  it, as it is and with the change, prepared data on. It's offered when its
+  document then has Foundry's value and is otherwise the same, no other document
+  it makes changed, and the brew schema finds nothing new wrong with the record.
+  All are tried together, and one by one only when that fails. With nothing in
+  the table for what's listed, nothing is built.
+- Update compares once more, tries just the ticked ones, and writes the file
+  before anything else. `ParserController.changeFields` does that: it reads the
+  file on disk again, sets the fields in the editor's text as one change
+  (`engine/foundry/json-edit.ts`), and saves as the page does. When it can't,
+  nothing is changed anywhere.
+- What was prepared for the entry moves along with its text (`keepPrepared`), and
+  a saved edit of the same value goes.
+- When Foundry fails after that, the file keeps the value and the card says so.
+- An entry with `_copy` isn't offered anything. Entries that copy this one, and
+  magic variants of a base item, follow the file, as when it's edited by hand.
+
+### In the app
+
+`editFrom` (`lib/foundry-compare.ts`) makes a `SavedEdit` of a difference or an
+added part, and `changeSavedEdits` keeps it in `foundry-edits.json`.
 
 **Where they're applied.** `applyEdits` (`engine/foundry/apply-edits.ts`) puts
 them on the built documents, after the prepared data and before the pictures: for
@@ -289,8 +328,8 @@ and what the Send to Foundry page shows. The second read doesn't see them, as it
 judges the translation.
 
 **Saving.** Update has a checkbox, "Use this in every send to Foundry", on each
-difference picked as Foundry's and on each part added there, off with the reason
-when it can't be saved. Its words come with each one (`Saving`). The ticked ones
+other difference picked as Foundry's and on each part added there, off with the
+reason when it can't be saved. Its words come with each one (`Saving`). The ticked ones
 are saved before the update is written, all or none, and only when Foundry and
 the file are still as listed. An update always follows, also when there's
 nothing else in it, or this world would read as changed since it was sent. When
