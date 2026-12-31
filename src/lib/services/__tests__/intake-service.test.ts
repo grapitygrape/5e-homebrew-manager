@@ -439,6 +439,11 @@ describe('the edits saved from Foundry', () => {
     expect((await post({ op: 'edits', remove: [value.id] })).ok).toBe(true);
     expect((await post({ op: 'edits', add: [{ id: 'x' }] })).ok).toBe(false);
     expect(await (await GET({ params, url } as never)).json()).toEqual({ edits: [wired(units)] });
+    // An update that saved `units` and took out `value` is taken back.
+    const undo = { at: 'y', saved: { [units.id]: '' }, was: [{ edit: value, left: null, by: [units.id] }], order: [value.id] };
+    expect((await post({ op: 'edits', undo: { ...undo, was: [{}] } })).ok).toBe(false);
+    expect((await post({ op: 'edits', undo })).ok).toBe(true);
+    expect(await getSavedEdits(params.file)).toEqual([wired(value)]);
   });
 });
 

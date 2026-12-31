@@ -27,6 +27,7 @@ import {
   changedEdits,
   editsText,
   parseEdits,
+  type EditsUndo,
   type SavedEdit,
 } from '../engine/foundry/saved-edits.ts';
 import {
@@ -155,7 +156,7 @@ export const fakeApi = {
   getSavedEdits: async () => savedEdits(),
   changeSavedEdits: async (
     _file: string,
-    change: { add?: SavedEdit[]; remove?: string[] },
+    change: { add?: SavedEdit[]; remove?: string[]; undo?: EditsUndo },
   ) => {
     if (disk.noEditSaves) throw new Error(FULL);
     disk.edits = changedEdits(savedEdits(), change);

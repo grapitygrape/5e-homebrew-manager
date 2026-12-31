@@ -33,6 +33,7 @@ import { isObj, type Obj } from '../../util.ts';
 import { valueHash } from '../intake/state.ts';
 import { unstamped } from './entry-merge.ts';
 import { tidyHtml } from './html-tidy.ts';
+import { isEditsDone, type EditsDone, type EditsUndo } from './saved-edits.ts';
 import type { SentLine } from './send-log.ts';
 import { wentAt, type SentCopy } from './sent-copies.ts';
 
@@ -56,7 +57,9 @@ export interface EntryUndo {
   sentAt: string;
   /** Those an earlier update lost, by `docKey`. */
   lost: Record<string, LostDoc>;
-  /** Ids of the edits that were saved in the app with it. An undo leaves those. */
+  /** What it did to the edits saved in the app, which an undo takes back. */
+  edits?: EditsDone;
+  /** In its place, from an older app: only the ids of those that were saved. */
   saved?: string[];
   /** When an undo of it last began: a document that's missing now may be in the middle of that. */
   undoing?: string;
@@ -133,7 +136,8 @@ export function parseUndo(text: string): EntryUndo | null {
     typeof raw.row === 'string' &&
     typeof raw.at === 'string' &&
     PARTS.every((part) => isObj((raw as Obj)[part])) &&
-    (raw.saved === undefined || Array.isArray(raw.saved));
+    (raw.saved === undefined || Array.isArray(raw.saved)) &&
+    (raw.edits === undefined || isEditsDone(raw.edits));
   if (!whole) throw new Error("It isn't whole.");
   return raw as unknown as EntryUndo;
 }
@@ -179,6 +183,19 @@ export const withBack = (was: EntryUndo, back: string[]): EntryUndo => ({
   wrote: without(was.wrote, back),
   lost: without(was.lost, back),
 });
+
+/** What undoing it takes back in the list of saved edits; null for nothing. */
+export function editsUndoOf({
+  at,
+  edits,
+  saved = [],
+}: EntryUndo): EditsUndo | null {
+  if (edits) return { at, ...edits };
+  if (!saved.length) return null;
+  // What those took the place of wasn't kept.
+  const ids = Object.fromEntries(saved.map((id) => [id, '']));
+  return { at, saved: ids, was: [], order: [] };
+}
 
 /** The update an undo is of: the last that wrote anything. */
 export const inEffect = (file: EntryUndo | null): EntryUndo | null =>

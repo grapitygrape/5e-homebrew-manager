@@ -27,8 +27,8 @@
  *                         can't delete.
  *   foundry-edits.json    values taken from Foundry that every build of the
  *                         book has (engine/foundry/saved-edits.ts). Undo
- *                         leaves these alone too: neither an entry's in
- *                         Foundry nor a decision's here changes them.
+ *                         leaves these alone too; an entry's in Foundry
+ *                         takes back those its update saved.
  *   calls/<id>.md         a call's prompt, for the agent and copy-paste
  *   calls/<id>.json       what the call asked about (records, hashes, kind)
  *   replies/<id>.json     the reply, as it came back (written before any check)
@@ -59,7 +59,7 @@ import { parseCopies, withCopies, type CopiesUpdate, type PackCopies } from '#li
 import { savedUndo, type HeldUpdate } from '#lib/engine/foundry/held-docs.ts';
 import { lostByRow, parseUndo, type EntryUndo, type UndoUpdate, type WorldLosses } from '#lib/engine/foundry/entry-undo.ts';
 import { mergeNewest, mergeUndo, withEditsMoved, withMoved } from '#lib/engine/foundry/world-merge.ts';
-import { changedEdits, editsText, parseEdits, type SavedEdit } from '#lib/engine/foundry/saved-edits.ts';
+import { changedEdits, editsText, parseEdits, type EditsUndo, type SavedEdit } from '#lib/engine/foundry/saved-edits.ts';
 import { isBuildKind, lossWaiting, type BuildListing, type BuildResult, type BuildSourceStored } from '#lib/engine/build/index.ts';
 import {
   callFileText,
@@ -363,8 +363,8 @@ export async function getSavedEdits(brewFile: string): Promise<SavedEdit[]> {
   }
 }
 
-/** Save edits, or take some out by id. Throws, and leaves the file alone, when what's there can't be read. */
-export const changeSavedEdits = (brewFile: string, change: { add?: SavedEdit[]; remove?: string[] }): Promise<void> =>
+/** Save edits, take some out by id, or take back what an update did (`undo`). Throws, and leaves the file alone, when what's there can't be read. */
+export const changeSavedEdits = (brewFile: string, change: { add?: SavedEdit[]; remove?: string[]; undo?: EditsUndo }): Promise<void> =>
   inTurn(editsPath(brewFile), async () => writeAtomic(editsPath(brewFile), editsText(changedEdits(await getSavedEdits(brewFile), change))));
 
 /**

@@ -40,7 +40,7 @@ import {
 } from './doc-merge.ts';
 import { markParts, partKey, partsIn, withIds } from './doc-parts.ts';
 import { shownPart, unitOf, valueAt } from './doc-units.ts';
-import { HELD, OUR_FLAGS } from './doc-values.ts';
+import { HELD, OUR_FLAGS, valuesOf } from './doc-values.ts';
 import {
   isAdding,
   isKept,
@@ -236,6 +236,29 @@ function olderFields(
   ];
 }
 
+/**
+ * What the file itself has, in words; null: nothing, undefined: it can't be told.
+ * A difference has that, unless the document has edits on it: then its file's side
+ * is an edit's value. `own` and `theirs`: the part in the file's form without any
+ * edits, and in Foundry's.
+ */
+function fileWords(
+  d: Difference | Added,
+  { versions }: Compared,
+  own: Obj | undefined,
+  theirs: Obj | undefined,
+  docType: string,
+): string | null | undefined {
+  const kind = d.part.at(-1)?.kind ?? null;
+  const paths = 'paths' in d ? d.paths : [];
+  if (!paths.length) return own ? shownPart(kind, own) : null;
+  if (!versions.plain) return (d as Difference).file;
+  if (!own || !theirs) return undefined;
+  const { key } = unitOf(docType, kind, paths[0], own.type);
+  const holds = kind === null || kind === 'items';
+  return valuesOf(theirs, own, key, paths, new Set(), holds).file;
+}
+
 // --- Making one ------------------------------------------------------------------
 
 /** `ids`: `builtIds`. `foundry`: Foundry's document, or as much of it as is to be saved. */
@@ -274,6 +297,8 @@ function make(
   }
   const mine = partAt(built, path);
   const theirs = partAt(there, path);
+  const form = partAt(versions.plain ?? versions.file ?? {}, path);
+  const docType = String(holders.at(-1)!.type ?? '');
   let changes: EditChange[];
   if (whole)
     changes = [
@@ -286,8 +311,6 @@ function make(
   else {
     if (!mine || !theirs) return { no: NO.unknown };
     changes = changesOf(paths, mine, theirs);
-    const form = partAt(versions.plain ?? versions.file ?? {}, path);
-    const docType = String(holders.at(-1)!.type ?? '');
     if (form) changes.push(...olderFields(mine, form, last, docType, changes));
   }
 
@@ -330,6 +353,7 @@ function make(
           (m) => partKey(m) === partKey(last!),
         )
       : undefined;
+  const file = fileWords(d, v, form, theirs, docType);
   return {
     id: textHash(JSON.stringify([d.doc, part, paths, marks])),
     at: new Date().toISOString(),
@@ -341,6 +365,7 @@ function make(
     heading: d.heading,
     what: !whole && 'what' in d ? d.what : wholeWhat,
     value: d.foundry,
+    ...(file !== undefined && { file }),
     changes,
     marks,
     ...(from && { from }),

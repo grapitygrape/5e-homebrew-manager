@@ -16,12 +16,15 @@ import { editOf, type Compared } from '../foundry/make-edit.ts';
 import {
   asideNote,
   changedEdits,
+  editsDone,
   editsText,
   isChange,
   isKept,
   parseEdits,
   savedOf,
+  undoneEdits,
   whyAside,
+  type EditsUndo,
   type SavedEdit,
 } from '../foundry/saved-edits.ts';
 import { versionHash, type SendRow } from '../foundry/send-rows.ts';
@@ -834,6 +837,83 @@ describe('the list of them', () => {
     harm(edit as unknown as Obj);
     expect(isChange({ add: [edit] })).toBe(false);
     expect(() => parseEdits(editsText([edit]))).toThrow();
+  });
+});
+
+describe('taking back what an update did to the list', () => {
+  const at = (n: number) => `2026-12-28T10:00:0${n}Z`;
+  const one = (id: string, n: number, ...fields: [string, string][]) =>
+    ({
+      id,
+      at: at(n),
+      doc: KEY,
+      part: [],
+      worlds: {},
+      heading: 'Lamp',
+      what: 'Range',
+      value: '',
+      changes: fields.map(([path, now]) => ({ path, was: '1', now })),
+      marks: [],
+    }) as SavedEdit;
+  const wide = one('wide', 1, ['value', '60'], ['units', 'mi']);
+  const other = one('other', 1, ['price', '5']);
+  const before = [wide, other];
+  /** The update at 3 that added these at 2: what it did, and the list after it. */
+  const updated = (...add: SavedEdit[]) => {
+    const after = changedEdits(before, { add });
+    // As the undo file keeps it.
+    const done = JSON.parse(JSON.stringify(editsDone(add, before, after)));
+    return { after, undo: { at: at(3), ...done } as EditsUndo };
+  };
+
+  it.each([
+    ['took the place of', one('new', 2, ['value', '90'], ['units', 'ft'])],
+    [
+      'took the place of, by the same id',
+      one('wide', 2, ['value', '90'], ['units', 'ft']),
+    ],
+    ['cut', one('new', 2, ['value', '90'])],
+    ['took away', one('new', 2, ['value', '1'], ['units', '1'])],
+    ['cut, saving none', one('new', 2, ['value', '1'])],
+  ])(
+    'has one it %s as it was, in its place, and again when done twice',
+    (_, next) => {
+      const { after, undo } = updated(next);
+      expect(after).not.toEqual(before);
+      const got = undoneEdits(after, undo);
+      expect(got.edits).toEqual(before);
+      expect(got.back).toBe(1);
+      expect(undoneEdits(got.edits, undo)).toEqual({
+        edits: before,
+        out: 0,
+        back: 0,
+      });
+      // Moved to the world's own id meanwhile, it's the same edit.
+      const moved = after.map((e) => ({
+        ...e,
+        worlds: { uid: { since: '', ids: [] } },
+      }));
+      expect(undoneEdits(moved, undo).edits).toHaveLength(2);
+      expect(undoneEdits(moved, undo).back).toBe(1);
+    },
+  );
+
+  it('puts nothing back over one that was removed, cut or saved again since', () => {
+    const { after, undo } = updated(
+      one('new', 2, ['value', '90'], ['units', 'ft']),
+    );
+    for (const change of [
+      { remove: ['new'] },
+      { add: [one('new', 4, ['value', '90'], ['units', 'ft'])] },
+      { add: [one('later', 4, ['units', 'yd'])] },
+    ]) {
+      const now = changedEdits(after, change);
+      expect(undoneEdits(now, undo)).toEqual({ edits: now, out: 0, back: 0 });
+    }
+    // The same for one it only took away.
+    const taken = updated(one('new', 2, ['value', '1'], ['units', '1']));
+    const now = [...taken.after, one('later', 4, ['units', 'yd'])];
+    expect(undoneEdits(now, taken.undo).edits).toEqual(now);
   });
 });
 

@@ -29,7 +29,7 @@
  *   POST { op: 'world-log', world: { key, was? } } → { log }     what was sent; what was kept under a world's address is merged into its own id's
  *   POST { op: 'copies', update }                → { ok }        the documents themselves, a slice of a compendium's
  *   POST { op: 'entry-undo', update }            → { ok }        keep what an update replaces, or add to it
- *   POST { op: 'edits', add?, remove? }          → { ok }        save some of those, or take some out by id
+ *   POST { op: 'edits', add?, remove?, undo? }   → { ok }        save some of those, take some out by id, or take back what an update did
  *   GET ?source=1       → { source }             a build's kept input (source/)
  *   POST { op: 'build-source', source }          → { ok }        keep a build's input
  *   POST { op: 'build-result', call, result }    → { ok }        a build request's checked records
@@ -76,7 +76,7 @@ import {
 } from '#lib/services/intake-service.ts';
 import { workingBrewPath } from '#lib/services/homebrew-deploy.ts';
 import type { SentUpdate } from '#lib/engine/foundry/send-log.ts';
-import { isChange, type SavedEdit } from '#lib/engine/foundry/saved-edits.ts';
+import { isChange, type EditsUndo, type SavedEdit } from '#lib/engine/foundry/saved-edits.ts';
 import type { CopiesUpdate } from '#lib/engine/foundry/sent-copies.ts';
 import type { UndoUpdate } from '#lib/engine/foundry/entry-undo.ts';
 import type { BuildResult, BuildSourceStored } from '#lib/engine/build/index.ts';
@@ -188,8 +188,8 @@ export const POST = apiHandler(async ({ params, request }) => {
       return json({ ok: true });
     }
     case 'edits': {
-      if (!isChange(body)) throw badRequest('Expected { add: SavedEdit[], remove: string[] }.');
-      await changeSavedEdits(file, { add: body.add as SavedEdit[] | undefined, remove: body.remove as string[] | undefined });
+      if (!isChange(body)) throw badRequest('Expected { add: SavedEdit[], remove: string[], undo: EditsUndo }.');
+      await changeSavedEdits(file, { add: body.add as SavedEdit[] | undefined, remove: body.remove as string[] | undefined, undo: body.undo as EditsUndo | undefined });
       return json({ ok: true });
     }
     case 'call-size': {

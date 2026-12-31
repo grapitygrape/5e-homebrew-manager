@@ -58,7 +58,7 @@ import type {
   IntakeState,
 } from '#lib/engine/intake/index.ts';
 import type { SendLog, SentUpdate, WorldRef } from '#lib/engine/foundry/send-log.ts';
-import type { SavedEdit } from '#lib/engine/foundry/saved-edits.ts';
+import type { EditsUndo, SavedEdit } from '#lib/engine/foundry/saved-edits.ts';
 import type { CopiesUpdate, PackCopies } from '#lib/engine/foundry/sent-copies.ts';
 import type { EntryUndo, UndoUpdate, WorldLosses } from '#lib/engine/foundry/entry-undo.ts';
 import type { HeldUpdate } from '#lib/engine/foundry/held-docs.ts';
@@ -158,8 +158,8 @@ export const getSavedEdits = (file: string): Promise<SavedEdit[]> =>
     async () => (await getJson<{ edits: SavedEdit[] }>(`${intakeUrl(file)}?edits=1`)).edits,
   );
 
-/** Save some, or take some out by id. One of the same values as an earlier one takes its place. */
-export const changeSavedEdits = (file: string, change: { add?: SavedEdit[]; remove?: string[] }): Promise<void> =>
+/** Save some, take some out by id, or take back what an update did (`undo`). One of the same values as an earlier one takes its place. */
+export const changeSavedEdits = (file: string, change: { add?: SavedEdit[]; remove?: string[]; undo?: EditsUndo }): Promise<void> =>
   rpc(
     () => writeEdits(file, change),
     async () => {
