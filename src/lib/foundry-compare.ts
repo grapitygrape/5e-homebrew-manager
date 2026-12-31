@@ -77,7 +77,7 @@ import {
   partsHere,
   type InWorld,
 } from '#lib/engine/foundry/apply-edits.ts';
-import { editOf } from '#lib/engine/foundry/make-edit.ts';
+import { editOf, wordsNow } from '#lib/engine/foundry/make-edit.ts';
 import type { SavedEdit } from '#lib/engine/foundry/saved-edits.ts';
 import {
   inModule,
@@ -1204,6 +1204,20 @@ export function editFrom(
     beside,
   );
   return 'no' in got ? got : { ...got, row: c.target.row };
+}
+
+/** What a saved edit and the file itself have now, in words (`wordsNow`); nothing for one the comparison wasn't made with. */
+export function wordsOfEdit(
+  c: EntryComparison,
+  e: SavedEdit,
+): ReturnType<typeof wordsNow> {
+  const isIt = (o: SavedEdit) => o.id === e.id && o.at === e.at;
+  const aside = c.aside.some(isIt);
+  if (!aside && !c.edits.some(isIt)) return {};
+  const versions = c.docs[e.doc];
+  if (!versions) return aside ? { saved: e.value } : {};
+  const world = { key: c.target.world.key, since: c.since[e.doc] };
+  return wordsNow(e, { world, built: c.unedited[e.doc] ?? {}, versions }, aside);
 }
 
 /** `editFrom` for all that's saved at once. Throws for one that can't be. */

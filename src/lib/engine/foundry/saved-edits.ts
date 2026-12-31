@@ -64,8 +64,6 @@ export interface SavedEdit {
   what: string;
   /** What Foundry had, in words; null: nothing. */
   value: string | null;
-  /** What the file itself has there, in words; null: nothing. Not on one saved before the app kept it. */
-  file?: string | null;
   changes: EditChange[];
   /** The parts of the document, and of the item in it that the edit is in, as the build had them. */
   marks: PartMark[][];
@@ -226,8 +224,8 @@ export function changedEdits(
       );
       if (!changes.length) return [];
       const isCut = changes.length < e.changes.length;
-      const { value, file } = isCut && e.what === next.what ? next : e;
-      return [{ ...e, changes, value, ...(file !== undefined && { file }) }];
+      const { value } = isCut && e.what === next.what ? next : e;
+      return [{ ...e, changes, value }];
     });
     if (!saysNothing(next)) out.push({ ...next, worlds });
   }
@@ -279,6 +277,8 @@ export interface EditsDone {
 /** The same, to take back. `at`: the update's time, which what was saved since is later than. */
 export interface EditsUndo extends EditsDone {
   at: string;
+  /** The documents, by `docKey`, whose edits stay as they are. */
+  stay?: string[];
 }
 
 /** What an edit is and when it was saved, but not `worlds`, whose keys can change by themselves (world-merge.ts). */
@@ -321,23 +321,28 @@ export function editsDone(
 
 /**
  * The edits with what an update did taken back: `out`, how many it saved that go,
- * and `back`, how many earlier ones are as they were. One that isn't as the update
- * left it stays, and nothing is put back over it, or over one saved since. Done
- * twice, it's the same as once.
+ * `back`, how many earlier ones are as they were, and `stayed`, how many it saved
+ * that stay for their document. One that isn't as the update left it stays too,
+ * and nothing is put back over it, or over one saved since. Done twice, it's the
+ * same as once.
  */
 export function undoneEdits(
   edits: readonly SavedEdit[],
-  { at, saved, was, order }: EditsUndo,
-): { edits: SavedEdit[]; out: number; back: number } {
-  const isOut = (e: SavedEdit): boolean =>
+  { at, saved, was, order, stay = [] }: EditsUndo,
+): { edits: SavedEdit[]; out: number; back: number; stayed: number } {
+  const isIts = (e: SavedEdit): boolean =>
     Object.hasOwn(saved, e.id) &&
     (saved[e.id] ? saved[e.id] === editStamp(e) : e.at <= at);
-  const out = new Set(edits.filter(isOut).map((e) => e.id));
+  const its = edits.filter(isIts);
+  const out = new Set(
+    its.filter((e) => !stay.includes(e.doc)).map((e) => e.id),
+  );
   const rest = edits.filter((e) => !out.has(e.id));
   const back = was
     .filter(({ edit, left, by }) => {
       const now = rest.find((e) => e.id === edit.id);
       return (
+        !stay.includes(edit.doc) &&
         by.every((id) => out.has(id)) &&
         (now ? editStamp(now) : null) === left &&
         !rest.some((e) => e.at > at && (lessens(e, edit) || lessens(edit, e)))
@@ -352,7 +357,12 @@ export function undoneEdits(
     const next = got.findIndex((e) => !isBefore(e));
     got.splice(next < 0 ? got.length : next, 0, edit);
   }
-  return { edits: got, out: out.size, back: back.length };
+  return {
+    edits: got,
+    out: out.size,
+    back: back.length,
+    stayed: its.length - out.size,
+  };
 }
 
 // --- Its file --------------------------------------------------------------------
@@ -388,7 +398,6 @@ function isEdit(e: unknown): e is SavedEdit {
     [e.id, e.at, e.doc, e.heading, e.what].every(isText) &&
     (e.row === undefined || isText(e.row)) &&
     (e.value === null || isText(e.value)) &&
-    (e.file === undefined || e.file === null || isText(e.file)) &&
     isListOf(part, isStep) &&
     isListOf(changes, isChange) &&
     (changes as unknown[]).length > 0 &&
@@ -422,7 +431,10 @@ export const isChange = (c: Obj): boolean =>
   (c.add === undefined || isListOf(c.add, isEdit)) &&
   (c.remove === undefined || isListOf(c.remove, isText)) &&
   (c.undo === undefined ||
-    (isEditsDone(c.undo) && isText((c.undo as unknown as Obj).at)));
+    (isEditsDone(c.undo) &&
+      isText((c.undo as unknown as Obj).at) &&
+      ((c.undo as EditsUndo).stay === undefined ||
+        isListOf((c.undo as EditsUndo).stay, isText))));
 
 /** The edits a file holds. Throws when it doesn't hold them whole: building without one would undo it in Foundry. */
 export function parseEdits(text: string): SavedEdit[] {

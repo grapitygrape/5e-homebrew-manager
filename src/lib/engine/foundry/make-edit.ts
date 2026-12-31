@@ -1,6 +1,7 @@
 /**
  * engine/foundry/make-edit.ts: an edit to save (saved-edits.ts) of a difference,
- * or of a part added in Foundry, or why it can't be saved.
+ * or of a part added in Foundry, or why it can't be saved; and what a saved one
+ * comes to in a later build, in words.
  *
  * IDS
  *   All in an edit has the ids of the build, never Foundry's, which mean
@@ -47,6 +48,7 @@ import {
   isWhole,
   KEPT,
   names,
+  overlaps,
   type EditChange,
   type EditStep,
   type SavedEdit,
@@ -236,29 +238,6 @@ function olderFields(
   ];
 }
 
-/**
- * What the file itself has, in words; null: nothing, undefined: it can't be told.
- * A difference has that, unless the document has edits on it: then its file's side
- * is an edit's value. `own` and `theirs`: the part in the file's form without any
- * edits, and in Foundry's.
- */
-function fileWords(
-  d: Difference | Added,
-  { versions }: Compared,
-  own: Obj | undefined,
-  theirs: Obj | undefined,
-  docType: string,
-): string | null | undefined {
-  const kind = d.part.at(-1)?.kind ?? null;
-  const paths = 'paths' in d ? d.paths : [];
-  if (!paths.length) return own ? shownPart(kind, own) : null;
-  if (!versions.plain) return (d as Difference).file;
-  if (!own || !theirs) return undefined;
-  const { key } = unitOf(docType, kind, paths[0], own.type);
-  const holds = kind === null || kind === 'items';
-  return valuesOf(theirs, own, key, paths, new Set(), holds).file;
-}
-
 // --- Making one ------------------------------------------------------------------
 
 /** `ids`: `builtIds`. `foundry`: Foundry's document, or as much of it as is to be saved. */
@@ -353,7 +332,6 @@ function make(
           (m) => partKey(m) === partKey(last!),
         )
       : undefined;
-  const file = fileWords(d, v, form, theirs, docType);
   return {
     id: textHash(JSON.stringify([d.doc, part, paths, marks])),
     at: new Date().toISOString(),
@@ -365,7 +343,6 @@ function make(
     heading: d.heading,
     what: !whole && 'what' in d ? d.what : wholeWhat,
     value: d.foundry,
-    ...(file !== undefined && { file }),
     changes,
     marks,
     ...(from && { from }),
@@ -436,4 +413,53 @@ export function editOf(
     if (was) ids.set(key, was.path.at(-1)!.id);
   }
   return make(d, v, foundry, ids);
+}
+
+// --- In words --------------------------------------------------------------------
+
+/**
+ * A saved edit's value and the file's own, in words, as they are in this build:
+ * another field of the same value can have changed since it was saved, and the
+ * edit still be used. null: nothing. undefined: it can't be told. `aside`: it
+ * isn't on the build, so it only has the value it was saved with.
+ */
+export function wordsNow(
+  e: SavedEdit,
+  { built, versions }: InWorld,
+  aside: boolean,
+): { saved?: string | null; file?: string | null } {
+  const { file } = versions;
+  const plain = versions.plain ?? file;
+  const saved = aside ? { saved: e.value } : {};
+  const place = placeOf(built, markParts(built), e);
+  if (!place || !file || !plain) return saved;
+  const { path } = place;
+  const kind = path.at(-1)?.kind ?? null;
+  const [on, own] = [partAt(file, path), partAt(plain, path)];
+  if (isWhole(e)) {
+    // The file may have one like it by now.
+    if (aside) return saved;
+    const isGone = !e.changes[0].now;
+    if (isGone ? on : !on) return {};
+    return {
+      saved: on ? shownPart(kind, on) : null,
+      file: own ? shownPart(kind, own) : null,
+    };
+  }
+  if (!on || !own) return saved;
+  const holds = kind === null || kind === 'items';
+  const item = path.findLastIndex((p) => p.kind === 'items');
+  const holder = partAt(plain, path.slice(0, item + 1));
+  const unit = (at: string) =>
+    unitOf(String(holder?.type ?? ''), kind, at, own.type);
+  const paths = [
+    ...new Set([on, own].flatMap((d) => pathsIn(d, holds, new Set()))),
+  ].filter(
+    (at) =>
+      unit(at).label === e.what && e.changes.some((c) => overlaps(c.path, at)),
+  );
+  if (!paths.length) return saved;
+  const { key } = unit(paths[0]);
+  const words = valuesOf(on, own, key, paths, new Set(), holds);
+  return { saved: words.foundry, file: words.file, ...saved };
 }

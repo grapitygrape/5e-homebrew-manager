@@ -186,7 +186,7 @@ export interface SendPageIo {
   context: (file: string) => Promise<IntakeContext>;
   /** The values taken from Foundry. Throws when they can't be read. */
   edits: (file: string) => Promise<SavedEdit[]>;
-  changeEdits: (file: string, change: EditChanges) => Promise<void>;
+  changeEdits: (file: string, change: EditChanges) => Promise<SavedEdit[]>;
   ask: (ask: AgentAsk) => Promise<AgentAnswer>;
   stop: (run: string) => Promise<void>;
   /** The file's entries, for the picker. */
@@ -551,15 +551,16 @@ export class SendPage {
     return its.map((edit) => ({ edit, aside: aside.includes(edit) }));
   }
 
-  /** Save some (lib/foundry-compare.ts's `editsFrom`), take some out by id, or take back what an update did. Throws only when that didn't happen: not being able to read them after it is `loadError`. */
-  async changeEdits(change: EditChanges): Promise<void> {
-    await this.#io.changeEdits(this.file, change);
+  /** Save some (lib/foundry-compare.ts's `editsFrom`), take some out by id, or take back what an update did. Gives those the file had just before, which another window can have changed. Throws only when that didn't happen: not being able to read them after it is `loadError`. */
+  async changeEdits(change: EditChanges): Promise<SavedEdit[]> {
+    const before = await this.#io.changeEdits(this.file, change);
     await this.load();
     try {
       if (this.#ctx) this.#look(await this.#ctx);
     } catch (e) {
       this.loadError ||= errorText(e);
     }
+    return before;
   }
 
   /** Some of it goes with what was prepared, for its text now or an earlier one. */

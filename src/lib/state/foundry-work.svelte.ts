@@ -107,7 +107,7 @@ export interface Written extends Went {
   saved?: number;
   /** How many earlier edits an undo has as they were before the update. */
   back?: number;
-  /** How many of the update's edits an undo left in the app, as the entry was sent with them since. */
+  /** How many of the update's edits an undo left in the app, as their document was sent or updated since. */
   stay?: number;
   /** How many saved edits it took out of the app, as Foundry has the file's own value again. */
   taken?: number;

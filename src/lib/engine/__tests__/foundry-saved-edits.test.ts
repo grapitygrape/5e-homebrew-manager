@@ -887,6 +887,7 @@ describe('taking back what an update did to the list', () => {
         edits: before,
         out: 0,
         back: 0,
+        stayed: 0,
       });
       // Moved to the world's own id meanwhile, it's the same edit.
       const moved = after.map((e) => ({
@@ -898,6 +899,17 @@ describe('taking back what an update did to the list', () => {
     },
   );
 
+  it('leaves those of a document that stays, and takes back the others', () => {
+    const next = {
+      ...one('new', 2, ['value', '90'], ['units', 'ft']),
+      doc: 'x|2',
+    };
+    const { after, undo } = updated(one('wide', 2, ['value', '90']), next);
+    const { edits, ...did } = undoneEdits(after, { ...undo, stay: [KEY] });
+    expect(edits).toEqual(after.filter((e) => e.id !== 'new'));
+    expect(did).toEqual({ out: 1, back: 0, stayed: 1 });
+  });
+
   it('puts nothing back over one that was removed, cut or saved again since', () => {
     const { after, undo } = updated(
       one('new', 2, ['value', '90'], ['units', 'ft']),
@@ -908,7 +920,11 @@ describe('taking back what an update did to the list', () => {
       { add: [one('later', 4, ['units', 'yd'])] },
     ]) {
       const now = changedEdits(after, change);
-      expect(undoneEdits(now, undo)).toEqual({ edits: now, out: 0, back: 0 });
+      expect(undoneEdits(now, undo)).toMatchObject({
+        edits: now,
+        out: 0,
+        back: 0,
+      });
     }
     // The same for one it only took away.
     const taken = updated(one('new', 2, ['value', '1'], ['units', '1']));

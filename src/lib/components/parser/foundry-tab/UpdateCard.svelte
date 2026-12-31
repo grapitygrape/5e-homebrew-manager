@@ -103,7 +103,12 @@
     ),
   );
   /** The entry's edits in the app, under the list. */
-  const saved = $derived(comparison ? tab.savedEdits : []);
+  const saved = $derived(
+    (comparison ? tab.savedEdits : []).map((s) => ({
+      ...s,
+      words: updating.wordsOf(s.edit),
+    })),
+  );
   const inUse = $derived(saved.filter((s) => !s.aside).length);
   /** What Remove just took out, and of which entry. */
   let removed = $state({ row: '', text: '' });
@@ -119,8 +124,13 @@
     return text[0].toUpperCase() + text.slice(1);
   });
   const takesBack = $derived(updating.takesBack);
-  const STAY =
-    'The edits it saved in the app stay, as it was sent with them since.';
+  /** Of the edits the update saved, those an undo leaves. `others`: some that it doesn't. */
+  const stayText = (n: number, others: number) =>
+    !n
+      ? ''
+      : others
+        ? `${formatNumber(n)} ${plural(n, "stays, as what it's", "stay, as what they're")} in was sent or updated since.`
+        : "The edits it saved in the app stay, as what they're in was sent or updated since.";
   /** What an undo did to the edits in the app; '' for nothing. */
   const tookBackText = ({
     saved: out = 0,
@@ -132,7 +142,7 @@
         `${formatNumber(out)} ${plural(out, 'edit')} it saved in the app ${plural(out, 'was', 'were')} taken back too.`,
       back &&
         `${formatNumber(back)} earlier ${plural(back, 'edit is as it was', 'edits are as they were')}.`,
-      stay && STAY,
+      stayText(stay, out),
     ]
       .filter(Boolean)
       .join(' ');
@@ -144,7 +154,7 @@
       taken &&
         `${formatNumber(taken)} ${plural(taken, 'edit was', 'edits were')} taken out of the app, as Foundry has this file's own value again.`,
       cut &&
-        `${formatNumber(cut)} saved ${plural(cut, 'edit covers', 'edits cover')} less now, as Foundry has part of this file's own value again. Prepare lists what is left of ${plural(cut, 'it', 'them')}.`,
+        `${formatNumber(cut)} saved ${plural(cut, 'edit covers', 'edits cover')} less now, as Foundry has part of this file's own value again.`,
     ]
       .filter(Boolean)
       .join(' ');
@@ -272,13 +282,18 @@
 </script>
 
 {#snippet alsoTakesBack()}
-  {#if takesBack.saved}
+  {#if takesBack.saved && takesBack.stay}
+    {formatNumber(takesBack.saved)} of the edits it saved in the app {plural(
+      takesBack.saved,
+      'is',
+      'are',
+    )} taken back too.
+  {:else if takesBack.saved}
     The edits it saved in the app are taken back too.
   {:else if takesBack.back}
     The edits it changed in the app are put back too.
-  {:else if takesBack.stay}
-    {STAY}
   {/if}
+  {stayText(takesBack.stay, takesBack.saved)}
 {/snippet}
 
 {#snippet undoControl()}
@@ -393,11 +408,7 @@
           </StatusText>
           {#if result.did === 'update' && result.saved}
             <p>
-              {savedText(result.saved)} all the same. Prepare lists {plural(
-                result.saved,
-                'it',
-                'them',
-              )}.
+              {savedText(result.saved)} all the same.
             </p>
           {/if}
           {#if lessText(result)}<p>{lessText(result)}</p>{/if}
@@ -448,7 +459,7 @@
                 result.saved,
                 'it',
                 'them',
-              )} too. Prepare lists {plural(result.saved, 'it', 'them')}.
+              )} too.
             {/if}
             {lessText(result)}
           </p>
@@ -689,12 +700,14 @@
         {#if saved.length}
           <section class="update-section">
             <h3>Saved in the app</h3>
-            {#each saved as { edit, aside } (edit.id)}
+            {#each saved as { edit, aside, words } (edit.id)}
               <DifferenceTable
                 difference={edit}
+                {words}
                 aside={aside ? whyAside(edit, page.edits) : ''}
                 held={tab.blocked}
-                onremove={() => remove(edit)}
+                onremove={() =>
+                  remove({ ...edit, value: words.saved ?? edit.value })}
               />
             {/each}
           </section>

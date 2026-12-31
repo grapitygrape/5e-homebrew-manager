@@ -189,8 +189,8 @@ export const POST = apiHandler(async ({ params, request }) => {
     }
     case 'edits': {
       if (!isChange(body)) throw badRequest('Expected { add: SavedEdit[], remove: string[], undo: EditsUndo }.');
-      await changeSavedEdits(file, { add: body.add as SavedEdit[] | undefined, remove: body.remove as string[] | undefined, undo: body.undo as EditsUndo | undefined });
-      return json({ ok: true });
+      const before = await changeSavedEdits(file, { add: body.add as SavedEdit[] | undefined, remove: body.remove as string[] | undefined, undo: body.undo as EditsUndo | undefined });
+      return json({ ok: true, before });
     }
     case 'call-size': {
       const num = (v: unknown) => (v === null ? null : typeof v === 'number' && v > 0 ? v : undefined);

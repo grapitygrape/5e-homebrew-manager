@@ -5,8 +5,8 @@
   has one row and nothing to pick. With `saving` it has a checkbox under it that
   saves Foundry's version in the app, and what goes with that or why it's off.
   An edit that's saved there already has what goes to Foundry and what the file
-  itself has, with Remove. One that isn't used (`aside`) says why, and not what
-  the file has, which can be another value since.
+  itself has (`words`), with Remove. What can't be told now has no row. One that
+  isn't used (`aside`) says why.
   Used by UpdateCard. Changes nothing itself: `onpick`, `onsave` and `onremove`
   say what was pressed.
 -->
@@ -31,6 +31,7 @@
     saving,
     held = false,
     onsave = () => {},
+    words = {},
     aside = '',
     onremove = () => {},
   }: {
@@ -44,6 +45,8 @@
     /** That, or Remove, can't be pressed now. */
     held?: boolean;
     onsave?: (on: boolean) => void;
+    /** What a saved edit and the file have now; null: nothing. */
+    words?: { saved?: string | null; file?: string | null };
     /** Why a saved edit isn't used; '' when it is. */
     aside?: string;
     onremove?: () => void;
@@ -63,12 +66,10 @@
   const rows = $derived.by((): { label: string; value: string | null }[] => {
     if ('pick' in d) return [];
     if (!('changes' in d)) return [{ label: 'Foundry', value: d.foundry }];
-    const { value, file } = d;
+    const { saved, file } = words;
     return [
-      { label: 'Saved', value },
-      ...(file !== undefined && !aside
-        ? [{ label: 'This file', value: file }]
-        : []),
+      ...(saved === undefined ? [] : [{ label: 'Saved', value: saved }]),
+      ...(file === undefined ? [] : [{ label: 'This file', value: file }]),
     ];
   });
   const part = $derived(

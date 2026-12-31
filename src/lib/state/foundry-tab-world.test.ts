@@ -13,6 +13,7 @@ import {
   vi,
   type Mock,
 } from 'vitest';
+import { render } from 'svelte/server';
 import { emptyOverlay } from '../engine/intake/overlay.ts';
 import {
   emptyIntakeState,
@@ -25,6 +26,7 @@ import {
   BRIDGE_FEATURES,
   type BridgeClientInfo,
 } from '../engine/foundry/types.ts';
+import type { SavedEdit } from '../engine/foundry/saved-edits.ts';
 import type { Obj } from '../util.ts';
 import {
   catalog,
@@ -90,6 +92,8 @@ vi.mock('#lib/api/index.ts', async (original) => {
 const { updateEntry } = await import('../foundry-update.ts');
 const { FoundryTab } = await import('./foundry-tab.svelte.ts');
 const { SendPage } = await import('./send-page.svelte.ts');
+const { default: UpdateCard } =
+  await import('#lib/components/parser/foundry-tab/UpdateCard.svelte');
 
 const AT = '2026-12-20T12:00:00Z';
 const SPARK = { prop: 'spell', name: 'Tallow Spark', source: 'TTR' };
@@ -311,6 +315,12 @@ async function update(says = '') {
   expect(tab.updating.result?.error).toContain(says);
   if (!says) expect(tab.updating.result?.error).toBe('');
 }
+/** What the open Update card says, without tags. */
+const cardText = (tab: Tab) =>
+  render(UpdateCard, { props: { tab, onopen: () => {} } })
+    .body.replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/\s+/g, ' ');
 const updateLine = (tab: Tab) => tab.cards.find((c) => c.id === 'update')!.line;
 const system = () => w.named(key.name)[0].system as Obj;
 const buttons = () =>
@@ -1301,6 +1311,9 @@ describe('an edit made in Foundry', () => {
     tab.updating.keepInApp(drip, true);
     await update(tab);
     expect(tab.savedEdits.map(({ aside }) => aside)).toEqual([false, false]);
+    expect(
+      cardText(tab).match(/Saved (?!in)[^.]*? This file Not there/g),
+    ).toHaveLength(2);
     expect(tab.comparison!.added).toEqual([]);
 
     // Without the effect, the button isn't used either.
@@ -1355,6 +1368,16 @@ describe('an edit made in Foundry', () => {
       error: "foundry-edits.json couldn't be read.",
       saved: 1,
     });
+  });
+
+  it('that takes a button out is listed with the one the file has', async () => {
+    write(SPARK, burning('Wax drips.'));
+    await send();
+    w.edit(SPARK.name, (d) => void ((d.system as Obj).activities = {}));
+    const tab = await opened();
+    tick(tab, 'Removed in Foundry');
+    await update(tab);
+    expect(cardText(tab)).toMatch(/Saved Not there This file Action, Dexterity save/);
   });
 
   describe('and Undo', () => {
@@ -1419,9 +1442,10 @@ describe('an edit made in Foundry', () => {
       tick(tab, 'Range');
       await update(tab);
       // The file's own, not that of the edit that was on it.
-      expect(disk.edits).toMatchObject([
-        { value: '90 feet away', file: '30 feet away' },
-      ]);
+      expect(disk.edits).toMatchObject([{ value: '90 feet away' }]);
+      expect(cardText(tab)).toContain(
+        'Saved 90 feet away This file 30 feet away',
+      );
       await undo(tab);
       expect(disk.edits).toEqual(before);
       expect(tab.updating.result).toMatchObject({ saved: 1, back: 1 });
@@ -1493,6 +1517,250 @@ describe('an edit made in Foundry', () => {
       const after = await opened();
       expect(listed(after).filter(([what]) => what === 'Range')).toEqual([]);
       expect(range()).toBe('60');
+    });
+
+    const ONE_STAYS =
+      /1 of the edits it saved in the app is taken back too\. 1 stays, as what it's in was sent or updated since\./;
+    const STAY =
+      "The edits it saved in the app stay, as what they're in was sent or updated since.";
+    const usesOf = (name: string) =>
+      ((w.named(name)[0].system as Obj).uses as Obj).max;
+    const limit = (name: string) =>
+      w.edit(name, (d) => {
+        (d.system as Obj).uses = { max: '3', spent: 0, recovery: [] };
+      });
+    const updated = async (tab: Tab) => {
+      await update(tab);
+      expect(tab.updating.result!.error).toBe('');
+    };
+
+    it('leaves the one in what a later send got to, though Foundry refused the rest of that', async () => {
+      const names = FEATURES.map((f) => f.name);
+      writeClass('You glow.');
+      await send();
+      names.forEach(limit);
+      writeClass('You glow more.');
+      const tab = await opened();
+      for (const d of tab.comparison!.differences)
+        if (d.what === 'Uses') tab.updating.keepInApp(d.id, true);
+      await updated(tab);
+      expect(disk.edits).toHaveLength(2);
+
+      writeClass('You glow a lot.');
+      w.refuse.add('Snuff');
+      const { at } = line();
+      await send();
+      w.refuse.clear();
+      // It was taken for part of it only, so nothing logs it.
+      expect(line().at).toBe(at);
+      const later = await opened();
+      await later.updating.readUndo();
+      expect(cardText(later)).toMatch(ONE_STAYS);
+      await undo(later, true);
+      expect(later.updating.result).toMatchObject({
+        error: '',
+        saved: 1,
+        stay: 1,
+      });
+      expect(disk.edits.map((e) => e.heading)).toEqual(['Hot Wax']);
+      // The one that went is Foundry's again, and the next update writes over neither.
+      const uses = later.comparison!.differences.filter(
+        (d) => d.what === 'Uses',
+      );
+      expect(uses.map((d) => [d.heading, d.under, d.pick])).toEqual([
+        ['Snuff', 'foundry', 'foundry'],
+      ]);
+      await update(later);
+      expect(names.map(usesOf)).toEqual(['3', '3']);
+    });
+
+    it('leaves it after a later send that could not be logged', async () => {
+      const tab = await saved();
+      disk.noLog = true;
+      const sending = await opened();
+      await sending.send([], { replace: true });
+      await settle();
+      disk.noLog = false;
+      await tab.page!.load();
+      await undo(tab, true);
+      expect(tab.updating.result).toMatchObject({ error: '', stay: 1 });
+      expect(disk.edits).toHaveLength(1);
+      expect(listed(tab).filter(([what]) => what === 'Range')).toEqual([]);
+    });
+
+    describe('in an item that another entry shares', () => {
+      const [WICK, WAX] = ['Wick Eater', 'Wax Eater'].map((name) => ({
+        prop: 'feat',
+        name,
+        source: 'TTR',
+      }));
+      /** The two feats that hand out the item, the one the cursor is in first. */
+      const feats = (first: Key, says = 'Eat.') => {
+        key = first;
+        const all = [first, first === WICK ? WAX : WICK];
+        const of = ({ name, source }: Key) => ({ name, source });
+        const item = {
+          name: 'Tallow',
+          source: 'TTR',
+          type: 'G',
+          rarity: 'none',
+          weight: 1,
+          entries: ['Yum.'],
+        };
+        w.file.brew.feat = all.map((k) => ({ ...of(k), entries: [says] }));
+        w.file.brew.foundryFeat = all.map((k) => ({
+          ...of(k),
+          subEntities: { item: [item] },
+        }));
+      };
+      const weight = () =>
+        ((w.named('Tallow')[0].system as Obj).weight as Obj).value;
+      /** Both sent, then the item's weight kept by an update of Wick Eater. */
+      const kept = async () => {
+        for (const one of [WAX, WICK]) {
+          feats(one);
+          await send();
+        }
+        w.edit(
+          'Tallow',
+          (d) => void (((d.system as Obj).weight as Obj).value = 5),
+        );
+        feats(WICK, 'Eat more.');
+        const tab = await opened();
+        tick(tab, 'Weight');
+        await updated(tab);
+        expect(disk.edits).toMatchObject([{ what: 'Weight' }]);
+      };
+      const undone = async () => {
+        feats(WICK, 'Eat more.');
+        const tab = await opened();
+        await tab.updating.readUndo();
+        expect(cardText(tab)).toContain(STAY);
+        await undo(tab, true);
+        expect(tab.updating.result).toMatchObject({ error: '', stay: 1 });
+        expect(cardText(tab)).toContain(STAY);
+        expect(disk.edits).toHaveLength(1);
+        return tab;
+      };
+
+      it('leaves it once that one was sent since', async () => {
+        await kept();
+        feats(WAX, 'Eat more.');
+        await send();
+        const tab = await undone();
+        expect(listed(tab).filter(([what]) => what === 'Weight')).toEqual([]);
+        await update(tab);
+        expect(weight()).toBe(5);
+      });
+
+      it('leaves it once that one was updated since, whose own Undo then has it too', async () => {
+        await kept();
+        feats(WAX, 'Eat more.');
+        await updated(await opened());
+        await undone();
+        feats(WAX, 'Eat more.');
+        const other = await opened();
+        await undo(other, true);
+        expect(other.updating.result!.error).toBe('');
+        expect(listed(other)).toEqual([['Description', 'file', 'file']]);
+      });
+
+      it('leaves it once an update of that one lost the item, which this leaves alone', async () => {
+        await kept();
+        feats(WAX, 'Eat more.');
+        w.file.brew.foundryFeat = structuredClone(w.file.brew.foundryFeat);
+        for (const f of w.file.brew.foundryFeat as Obj[])
+          ((f.subEntities as Obj).item as Obj[])[0].entries = ['Divine.'];
+        const other = await opened();
+        w.hooks.deleted = (pack) =>
+          void (w.state.closed = pack.endsWith('.item'));
+        await update(other);
+        Object.assign(w.hooks, { deleted: () => undefined });
+        w.state.closed = false;
+        expect(w.named('Tallow')).toEqual([]);
+        await undone();
+      });
+    });
+
+    it('takes it back also after an update that wrote nothing', async () => {
+      const tab = await saved();
+      w.edit(SPARK.name, (d) => void ((d.system as Obj).level = 2));
+      await tab.compare();
+      tick(tab, 'Level');
+      w.log.length = 0;
+      await updated(tab);
+      expect(w.log).toEqual([]);
+      await undo(tab, true);
+      expect(tab.updating.result).toMatchObject({ saved: 1, stay: 0 });
+      expect(disk.edits.map((e) => e.what)).toEqual(['Level']);
+    });
+
+    const reaching = (amount: number, type = 'feet') =>
+      write(SPARK, {
+        ...burning('Wax drips.', '3d6'),
+        range: { type: 'point', distance: { type, amount } },
+      });
+
+    it('is listed with both values as they are, once another field of its value changed in the file', async () => {
+      await saved();
+      reaching(30, 'miles');
+      const tab = await opened();
+      expect(tab.savedEdits).toMatchObject([{ aside: false }]);
+      expect(cardText(tab)).toContain('Saved 60 mi This file 30 mi');
+      await updated(tab);
+      expect(updateLine(tab)).toBe('Up to date');
+      expect(cardText(tab)).toContain('Saved 60 mi This file 30 mi');
+    });
+
+    it("that leaves one which wasn't used doesn't say that a send had it", async () => {
+      await saved();
+      reaching(45);
+      await send();
+      const tab = await opened();
+      expect(tab.savedEdits).toMatchObject([{ aside: true }]);
+      await tab.updating.readUndo();
+      expect(cardText(tab)).toContain(STAY);
+      expect(cardText(tab)).toContain(
+        'Saved 60 feet away This file 45 feet away',
+      );
+      await undo(tab, true);
+      expect(cardText(tab)).toContain(`was undone. ${STAY}`);
+    });
+
+    it('has one back that another window saved while this one was saving its own', async () => {
+      const tab = await saved();
+      await undo(tab);
+      tick(tab, 'Range');
+      // Of the file as it was once, so it isn't used and the list is the same.
+      const [path] = tab.comparison!.differences.find(
+        (d) => d.what === 'Range',
+      )!.paths;
+      const other = {
+        id: 'other',
+        at: AT,
+        doc: tab.comparison!.differences[0].doc,
+        part: [],
+        worlds: {},
+        heading: SPARK.name,
+        what: 'Range',
+        value: '90 feet away',
+        changes: [{ path, was: '45', now: '90' }],
+        marks: [[]],
+      } as SavedEdit;
+      // While Update looks at Foundry once more.
+      w.hooks.before = (action) =>
+        void (
+          action === 'read' &&
+          !disk.edits.length &&
+          disk.edits.push(other)
+        );
+      await tab.update();
+      w.hooks.before = () => undefined;
+      await settle();
+      expect(tab.updating.result).toMatchObject({ error: '', saved: 1 });
+      expect(disk.edits.map((e) => e.id)).not.toContain('other');
+      await undo(tab);
+      expect(disk.edits).toEqual([other]);
     });
 
     it.each([

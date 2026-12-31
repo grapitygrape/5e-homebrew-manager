@@ -190,7 +190,7 @@ export async function loadSendLog(brewFile: string, world?: Pick<WorldRef, 'key'
 /** Saves of one file, or in one world's folder, wait their turn: each changes its part of what is there. */
 const turns = new Map<string, Promise<unknown>>();
 
-function inTurn(file: string, save: () => Promise<void>): Promise<void> {
+function inTurn<T>(file: string, save: () => Promise<T>): Promise<T> {
   const mine = (turns.get(file) ?? Promise.resolve()).catch(() => undefined).then(save);
   turns.set(file, mine);
   return mine;
@@ -363,9 +363,13 @@ export async function getSavedEdits(brewFile: string): Promise<SavedEdit[]> {
   }
 }
 
-/** Save edits, take some out by id, or take back what an update did (`undo`). Throws, and leaves the file alone, when what's there can't be read. */
-export const changeSavedEdits = (brewFile: string, change: { add?: SavedEdit[]; remove?: string[]; undo?: EditsUndo }): Promise<void> =>
-  inTurn(editsPath(brewFile), async () => writeAtomic(editsPath(brewFile), editsText(changedEdits(await getSavedEdits(brewFile), change))));
+/** Save edits, take some out by id, or take back what an update did (`undo`). Gives those there were just before. Throws, and leaves the file alone, when what's there can't be read. */
+export const changeSavedEdits = (brewFile: string, change: { add?: SavedEdit[]; remove?: string[]; undo?: EditsUndo }): Promise<SavedEdit[]> =>
+  inTurn(editsPath(brewFile), async () => {
+    const before = await getSavedEdits(brewFile);
+    await writeAtomic(editsPath(brewFile), editsText(changedEdits(before, change)));
+    return before;
+  });
 
 /**
  * The overlay a Foundry export applies, or null when there is none.

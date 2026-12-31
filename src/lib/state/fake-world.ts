@@ -159,7 +159,9 @@ export const fakeApi = {
     change: { add?: SavedEdit[]; remove?: string[]; undo?: EditsUndo },
   ) => {
     if (disk.noEditSaves) throw new Error(FULL);
-    disk.edits = changedEdits(savedEdits(), change);
+    const before = savedEdits();
+    disk.edits = changedEdits(before, change);
+    return before;
   },
   getFoundryCatalogPacks: catalog.packs,
   getFoundryCatalogRows: catalog.rows,

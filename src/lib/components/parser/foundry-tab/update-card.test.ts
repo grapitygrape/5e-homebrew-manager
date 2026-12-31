@@ -174,9 +174,11 @@ function pageOf(): SendPage {
     /** As the app does it, but for what several become together. */
     async changeEdits(change: { add?: { id: string }[]; undo?: EditsUndo }) {
       await changeEdits(change);
+      const before = page.edits as SavedEdit[];
       page.edits = change.undo
         ? undoneEdits(page.edits as SavedEdit[], change.undo).edits
         : [...page.edits, ...(change.add ?? [])];
+      return before;
     },
     phase: '',
     running: null,
@@ -997,7 +999,11 @@ describe('Using an edit in every send', () => {
     const opened = async () => {
       const tab = await open(compared([inFoundry('a')]));
       const page = tab.page!;
-      page.changeEdits = async () => void (page.edits = []);
+      page.changeEdits = async () => {
+        const before = page.edits;
+        page.edits = [];
+        return before;
+      };
       tick(tab, 'a');
       return tab;
     };
@@ -1019,17 +1025,23 @@ describe('Using an edit in every send', () => {
   });
 
   it('one that was only cut down is told as that', async () => {
-    const CUT = `1 saved edit covers less now, as Foundry has part of this file's own value again. Prepare lists what is left of it.`;
+    const CUT = `1 saved edit covers less now, as Foundry has part of this file's own value again.`;
     const range = { id: 'range', changes: [1, 2] };
     extra = { edits: [range] };
     const tab = await open(compared([inFoundry('a')]));
     const page = tab.page!;
-    page.changeEdits = async () =>
-      void Object.assign(page, { edits: [{ ...range, changes: [1] }] });
+    page.changeEdits = async () => {
+      const before = page.edits;
+      Object.assign(page, { edits: [{ ...range, changes: [1] }] });
+      return before;
+    };
     tick(tab, 'a');
     await tab.update();
     expect(card(tab)).toContain(CUT);
-    expect(card(tab)).not.toMatch(/taken out|is saved in|Nothing was sent/);
+    // The card itself does.
+    expect(card(tab)).not.toMatch(
+      /taken out|is saved in|Nothing was sent|Prepare lists/,
+    );
   });
 
   it('one is set aside as this world has it, whose ids can tell more than the file', async () => {
@@ -1542,17 +1554,29 @@ const savedEdit = (more: Partial<SavedEdit> = {}): SavedEdit => ({
   heading: 'Hot Wax',
   what: 'Range',
   value: '60 feet away',
-  file: '120 feet away',
   changes: [{ path: 'system.range.value', was: '120', now: '60' }],
   marks: [],
   ...more,
 });
 
 describe('The edits saved in the app', () => {
+  /** The file's documents, the ones the edits are of with that range on. */
+  const reaching = (feet: string) => ({
+    type: 'spell',
+    system: { range: { value: feet, units: 'ft' }, uses: { max: '' } },
+  });
   const open = async (
     all: [edit: SavedEdit, aside?: boolean][],
-    c = compared([]),
+    differences: Difference[] = [],
   ) => {
+    const plain = reaching('120');
+    const versions = { ...docsOf(['fury', true])['class|fury'], plain };
+    const c = compared(differences, {
+      edits: all.flatMap(([e, aside]) => (aside ? [] : [e])),
+      aside: all.flatMap(([e, aside]) => (aside ? [e] : [])),
+      docs: { 'class|fury': { ...versions, file: reaching('60') } },
+      unedited: { 'class|fury': plain },
+    });
     extra = {
       edits: all.map(([e]) => e),
       editsOf: () => all.map(([edit, aside = false]) => ({ edit, aside })),
@@ -1581,22 +1605,22 @@ describe('The edits saved in the app', () => {
     expect(body).not.toMatch(/Saved in the app|stands in for/);
   });
 
-  it('come after what differs, one from before the app kept the file value without it, and one set aside with why', async () => {
-    const { file: _, ...older } = savedEdit({ what: 'Uses', value: '3' });
-    const gone = savedEdit({ id: 'gone', value: null, file: '1 fire' });
+  it('come after what differs, one that can no longer be told has no value, and one set aside has why', async () => {
+    // No part of the file has it.
+    const step = { kind: 'activities', id: 'x', type: 'save', name: 'Drip' };
+    const lost = savedEdit({ id: 'lost', part: [step], marks: [[step]] } as object);
     const body = card(
       await open(
-        [[older], [gone], [savedEdit({ id: 'old' }), true]],
-        compared([diff('a')]),
+        [[lost], [savedEdit({ id: 'old', value: '90 feet away' }), true]],
+        [diff('a')],
       ),
     );
     expect(body.indexOf('Changed in this file')).toBeLessThan(
       body.indexOf('Saved in the app'),
     );
     expect(tables(body)).toEqual([
-      'Hot Wax Uses Saved 3 Remove',
-      'Hot Wax Range Saved Not there This file 1 fire Remove',
-      'Hot Wax Range Saved 60 feet away Not used: the file changed since. Remove',
+      'Hot Wax Range Remove',
+      'Hot Wax Range Saved 90 feet away This file 120 feet away Not used: the file changed since. Remove',
     ]);
   });
 
@@ -1698,25 +1722,67 @@ describe('Undo', () => {
     );
   });
 
-  it('says before and after that they stay when the entry was sent with them since', async () => {
-    const STAY =
-      'The edits it saved in the app stay, as it was sent with them since.';
-    const edits = { at: AT, saved: { range: '' }, was: [], order: [] };
-    lib.undoOf.mockResolvedValue({ at: AT, edits, sentSince: true });
-    extra = { edits: [savedEdit()] };
+  /** `both`: one of the two it saved goes. */
+  it.each([
+    {
+      which: 'they stay',
+      both: false,
+      before:
+        "The edits it saved in the app stay, as what they're in was sent or updated since.",
+      after:
+        "The edits it saved in the app stay, as what they're in was sent or updated since.",
+    },
+    {
+      which: 'one stays and one goes',
+      both: true,
+      before:
+        "1 of the edits it saved in the app is taken back too. 1 stays, as what it's in was sent or updated since.",
+      after:
+        "1 edit it saved in the app was taken back too. 1 stays, as what it's in was sent or updated since.",
+    },
+  ])('says before and after that $which', async ({ both, before, after }) => {
+    const all = [savedEdit()];
+    if (both) all.push(savedEdit({ id: 'uses', doc: 'class|snuff' }));
+    const saved = Object.fromEntries(all.map((e) => [e.id, '']));
+    const stay = ['class|fury'];
+    const edits = { at: AT, saved, was: [], order: [], stay };
+    lib.undoOf.mockResolvedValue({ at: AT, edits });
+    extra = { edits: all };
     const tab = await tabOf('update');
     await tab.updating.readUndo();
     lib.undoUpdate.mockResolvedValue('changed');
     await tab.undo();
     expect(card(tab)).toMatch(/Undo anyway/);
-    expect(card(tab)).toContain(STAY);
-    expect(card(tab)).not.toContain('taken back');
-    lib.undoUpdate.mockResolvedValue('done');
+    expect(card(tab)).toContain(before);
+    lib.undoUpdate.mockImplementation(async (_t, { takeBack }) => {
+      await takeBack(edits);
+      return 'done';
+    });
     lib.undoOf.mockResolvedValue(null);
     await tab.updating.undo({ evenIfChanged: true });
     await tab.updating.readUndo();
-    expect(card(tab)).toContain(`was undone. ${STAY}`);
-    expect(card(tab)).not.toContain('taken back');
+    expect(card(tab)).toContain(`was undone. ${after}`);
+  });
+
+  it('says before and after that earlier edits are put back', async () => {
+    const edit = savedEdit();
+    const was = [{ edit, left: null, by: [] }];
+    const edits = { at: AT, saved: {}, was, order: [edit.id] };
+    lib.undoOf.mockResolvedValue({ at: AT, edits });
+    const tab = await tabOf('update');
+    await tab.updating.readUndo();
+    expect(card(tab)).toContain(
+      'The edits it changed in the app are put back too.',
+    );
+    lib.undoUpdate.mockImplementation(async (_t, { takeBack }) => {
+      await takeBack(edits);
+      return 'done';
+    });
+    lib.undoOf.mockResolvedValue(null);
+    await tab.undo();
+    await tab.updating.readUndo();
+    expect(tab.page!.edits).toEqual([edit]);
+    expect(card(tab)).toContain('was undone. 1 earlier edit is as it was.');
   });
 
   it('drops the question when its card is left', async () => {

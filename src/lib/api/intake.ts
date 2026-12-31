@@ -158,13 +158,11 @@ export const getSavedEdits = (file: string): Promise<SavedEdit[]> =>
     async () => (await getJson<{ edits: SavedEdit[] }>(`${intakeUrl(file)}?edits=1`)).edits,
   );
 
-/** Save some, take some out by id, or take back what an update did (`undo`). One of the same values as an earlier one takes its place. */
-export const changeSavedEdits = (file: string, change: { add?: SavedEdit[]; remove?: string[]; undo?: EditsUndo }): Promise<void> =>
+/** Save some, take some out by id, or take back what an update did (`undo`). One of the same values as an earlier one takes its place. Gives those there were just before. */
+export const changeSavedEdits = (file: string, change: { add?: SavedEdit[]; remove?: string[]; undo?: EditsUndo }): Promise<SavedEdit[]> =>
   rpc(
     () => writeEdits(file, change),
-    async () => {
-      await postJson(intakeUrl(file), { op: 'edits', ...change });
-    },
+    async () => (await postJson<{ before: SavedEdit[] }>(intakeUrl(file), { op: 'edits', ...change })).before,
   );
 
 /** The run state and the calls written for a brew. */

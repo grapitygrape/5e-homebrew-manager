@@ -62,9 +62,9 @@
  *
  * EDITS SAVED FROM FOUNDRY
  *   Update saves them (`keep`), and both Update and Prepare list and remove them
- *   (`savedEdits`, `removeEdit`). So Prepare can be opened for an entry that has some, also
- *   when there's nothing to prepare. While their file can't be read nothing of
- *   the book can be prepared, sent or updated, and `nothing` says so.
+ *   (`savedEdits`, `removeEdit`). So Prepare can be opened for an entry that has
+ *   some, also when there's nothing to prepare. While their file can't be read
+ *   nothing of the book can be prepared, sent or updated, and `nothing` says so.
  *
  * REUSE NOTES
  *   - Getters, not $derived: a card asks for them a few times a draw, and the

@@ -211,8 +211,13 @@ back, so what they took the place of is there again. An edit that was saved
 again, cut or removed since stays as it is, told by its content and time. When
 that can't be saved, the undo stays and can be tried again. An undo file from an
 older app has only their ids (`saved`): those go, and nothing comes back. An Undo
-of what a send took out touches none. Nor does one that goes on after a later
-send of the entry: that send's copies stay, and have the edits.
+of what a send took out touches none.
+
+They stay in a document that a newer copy has them in (`keepsEdits`), or the
+file's own value would read as a change to send: one that was sent or updated
+since, by this entry or another that has it, also when that couldn't be logged,
+and one the Undo leaves alone. The rest of the same update's still go. The card
+says how many do which, before and after.
 
 ### Lost documents
 
@@ -286,14 +291,15 @@ judges the translation.
 difference picked as Foundry's and on each part added there, off with the reason
 when it can't be saved. Its words come with each one (`Saving`). The ticked ones
 are saved before the update is written, all or none, and only when Foundry and
-the file are still as listed. An update always follows, also when there's nothing else in it, or this world would read as changed since
-it was sent. When it stops after that, the edits stay saved, and the card says
-so. It counts what the app has afterwards (`savedOf`): several can become one
-edit, and one with the file's own value only takes an earlier one out. Update
-lists an entry's edits under what differs, and Prepare under the part each is
-of, with Remove, and with why one isn't used. Update shows what the file itself
-has beside each (`file`), worked out from the build without edits; one saved
-before the app kept that shows only its own value.
+the file are still as listed. An update always follows, also when there's
+nothing else in it, or this world would read as changed since it was sent. When
+it stops after that, the edits stay saved, and the card says so. It counts what
+the app has afterwards (`savedOf`): several can become one edit, and one with
+the file's own value only takes an earlier one out. Update lists an entry's
+edits under what differs, and Prepare under the part each is of, with Remove,
+and with why one isn't used. Update shows each one's value and the file's own,
+both from the build it compared (`wordsNow`), as another field of the same value
+can change while the edit is still used. One it can't tell has no row.
 
 - Not kept: long text, a removed document, a part or value that points into this
   world (its compendiums, its documents, files in its folder), and what a
