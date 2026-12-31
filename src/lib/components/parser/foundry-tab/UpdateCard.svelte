@@ -25,10 +25,12 @@
   } from '#lib/engine/foundry/saved-edits.ts';
   import { shortDay } from '#lib/engine/foundry/send-log.ts';
   import {
+    backText,
     fileText,
     leftText,
     sectionOf,
     sentText,
+    stayText as fileStayText,
     type Section,
   } from '#lib/state/entry-update.svelte.ts';
   import {
@@ -131,11 +133,6 @@
   });
   const takesBack = $derived(updating.takesBack);
   const putsBack = $derived(updating.putsBack);
-  /** What was changed in the file since the update, so an undo leaves it. */
-  const fileStayText = (values: readonly { what: string }[]) =>
-    values.length
-      ? `${values.map((v) => v.what).join(' and ')} ${plural(values.length, 'was', 'were')} changed in this file since, so that stays.`
-      : '';
   /** Of the edits the update saved, those an undo leaves. `others`: some that it doesn't. */
   const stayText = (n: number, others: number) =>
     !n
@@ -150,18 +147,19 @@
     stay = 0,
     inFile = [],
     fileStay = [],
+    fileLost = [],
     fileSent = [],
     fileLeft = [],
   }: Partial<typeof takesBack> &
     Pick<
       NonNullable<typeof result>,
-      'inFile' | 'fileStay' | 'fileSent' | 'fileLeft'
+      'inFile' | 'fileStay' | 'fileLost' | 'fileSent' | 'fileLeft'
     >) =>
     [
       fileText(inFile, 'file'),
       result?.error ? leftText(fileLeft) : '',
       sentText(fileSent),
-      fileStayText(fileStay),
+      fileStayText(fileStay, fileLost),
       out &&
         `${formatNumber(out)} ${plural(out, 'edit')} it saved in the app ${plural(out, 'was', 'were')} taken back too.`,
       back &&
@@ -314,11 +312,9 @@
 </script>
 
 {#snippet alsoTakesBack()}
-  {#each putsBack.back as v, i (i)}
-    {v.what} goes back to {v.file ?? 'nothing'} in this file.
-  {/each}
+  {backText(putsBack.back)}
   {sentText(putsBack.sent)}
-  {fileStayText(putsBack.stay)}
+  {fileStayText(putsBack.stay, putsBack.lost)}
   {#if takesBack.saved && takesBack.stay}
     {formatNumber(takesBack.saved)} of the edits it saved in the app {plural(
       takesBack.saved,

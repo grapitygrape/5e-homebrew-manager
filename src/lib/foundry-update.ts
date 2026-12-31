@@ -25,7 +25,7 @@
  *   others in the app, for this same press. `appUndo` keeps what undoes that,
  *   with the same time, so the update's own takes its place: a press that stops
  *   before Foundry can be undone. It's kept before the file is written, and
- *   dropped when that couldn't be.
+ *   dropped when it's known that it wasn't.
  *
  * `noteVersion` is an update that takes nothing: only the app's own files change.
  *
@@ -43,10 +43,11 @@ import type {
   Pick,
   Versions,
 } from '#lib/engine/foundry/doc-merge.ts';
-import type {
-  EntryUndo,
-  FileDone,
-  UndoUpdate,
+import {
+  withUndo,
+  type EntryUndo,
+  type FileDone,
+  type UndoUpdate,
 } from '#lib/engine/foundry/entry-undo.ts';
 import type { EditsDone } from '#lib/engine/foundry/saved-edits.ts';
 import { BRIDGE_FEATURES } from '#lib/engine/foundry/types.ts';
@@ -82,15 +83,14 @@ export interface AppUndo {
   at: string;
   /** With all that was done until now, or is about to be. */
   keep: (did: Omit<AppDone, 'at'>) => Promise<void>;
-  /** Nothing was done after all: the update before is the last again. */
+  /** Nothing was done after all: the update before is the last again. Throws when something else was saved since. */
   drop: () => Promise<void>;
 }
 
 /** Reads how the entry's line and copies are now, before anything changes, so that nothing does when they can't be. */
 export async function appUndo(c: EntryComparison): Promise<AppUndo> {
   const { file, world, row } = c.target;
-  const kept = () => getEntryUndo(file, world.key, row);
-  const last = await kept();
+  const last = await getEntryUndo(file, world.key, row);
   const log = (await getSendLog(file, world)).worlds[world.key];
   const copies: EntryUndo['copies'] = {};
   for (const key of Object.keys(c.docs)) {
@@ -99,13 +99,7 @@ export async function appUndo(c: EntryComparison): Promise<AppUndo> {
     const sent = pack ? await getSentCopies(file, world.key, pack) : {};
     copies[key] = sent[id] ?? null;
   }
-  const save = (undo: EntryUndo | null, of?: string) =>
-    saveEntryUndo(file, {
-      world: world.key,
-      row,
-      undo,
-      ...(of !== undefined && { of }),
-    });
+  const whose = { world: world.key, row };
   const at = new Date().toISOString();
   const undo: EntryUndo = {
     row,
@@ -119,10 +113,16 @@ export async function appUndo(c: EntryComparison): Promise<AppUndo> {
     sentAt: log?.at ?? '',
     lost: {},
   };
+  /** `valueHash` of the undo file as `keep` left it: another window can have saved its own since. */
+  let mine = '';
   return {
     at,
-    keep: (did) => save({ ...undo, ...did }),
-    drop: async () => save(last, valueHash(await kept())),
+    keep: async (did) => {
+      const add = { ...whose, undo: { ...undo, ...did } };
+      await saveEntryUndo(file, add);
+      mine = valueHash(withUndo(last, add));
+    },
+    drop: () => saveEntryUndo(file, { ...whose, undo: last, of: mine }),
   };
 }
 

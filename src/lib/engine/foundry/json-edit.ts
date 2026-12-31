@@ -8,7 +8,8 @@
  *   It refuses, and changes nothing, unless there is exactly one record of that
  *   name and source, each field still has what it's said to have, and the text
  *   it makes reads as the same file with only those fields changed. Text this
- *   can't follow (a key that's there twice) comes out as a refusal too.
+ *   can't follow (a key that's there twice, or written with an escape) comes out
+ *   as a refusal too.
  *
  * Pure.
  */
@@ -58,6 +59,15 @@ const findProperty = (
   children(obj, 'Property').find((prop) => {
     const name = prop.getChild('PropertyName');
     return name && text.slice(name.from, name.to) === JSON.stringify(key);
+  });
+
+/** The object has the key with an escape in it (`"l\u0065vel"`), which `findProperty` doesn't see: set, it would be there twice. */
+const hasEscaped = (text: string, obj: SyntaxNode, key: string): boolean =>
+  children(obj, 'Property').some((prop) => {
+    const name = prop.getChild('PropertyName');
+    if (!name) return false;
+    const written = text.slice(name.from, name.to);
+    return written !== JSON.stringify(key) && JSON.parse(written) === key;
   });
 
 /** The property's value node, matched by its unquoted name. */
@@ -177,6 +187,7 @@ function setPath(
   const last = keys.pop()!;
   let at: SyntaxNode | null = rootOf(text).firstChild;
   for (const key of [...from, ...keys]) at = at && step(text, at, key);
+  if (at?.name === 'Object' && hasEscaped(text, at, last)) return null;
   if (at?.name === 'Object')
     return now === undefined
       ? dropKey(text, at, last)

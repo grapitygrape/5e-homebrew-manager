@@ -283,24 +283,28 @@ function takenBack(
   return { saved: out, back, stay: stayed };
 }
 
-/** What an Undo does to what its update wrote into the file: what goes back, what stays as its document went again since (`sent`), and what was changed there since. */
+/** What an Undo does to what its update wrote into the file: what goes back, what stays as its document went again since (`sent`), what was changed there since, and what it can't find: its record isn't the only one by that name. */
 interface PutBack {
   back: FileValue[];
   sent: FileValue[];
   stay: FileValue[];
+  lost: FileValue[];
 }
 function putBackIn(
   brew: Obj | null,
   file: FileDone | undefined,
   stays = false,
 ): PutBack {
-  if (!file) return { back: [], sent: [], stay: [] };
+  const none: PutBack = { back: [], sent: [], stay: [], lost: [] };
+  if (!file) return none;
   const { record, values } = file;
   const now = brew && placeOfRecord(brew, record)?.record;
+  if (!now) return { ...none, lost: values };
   const has = (v: FileValue, which: 'was' | 'now') =>
-    !!now && hasFields(now, v.sets, which);
+    hasFields(now, v.sets, which);
   const its = values.filter((v) => has(v, 'now'));
   return {
+    ...none,
     back: stays ? [] : its,
     sent: stays ? its : [],
     stay: values.filter((v) => !has(v, 'now') && !has(v, 'was')),
@@ -317,6 +321,34 @@ export const sentText = (values: readonly FileValue[]): string =>
       (v) =>
         `${v.what} ${isMany(v) ? 'stay' : 'stays'} ${v.foundry ?? 'as it is'} in this file, as this entry was sent or updated since.`,
     )
+    .join(' ');
+
+const listOf = (values: readonly FileValue[]): string =>
+  values.map((v) => v.what).join(' and ');
+const areMany = (values: readonly FileValue[]): boolean =>
+  values.length > 1 || values.some(isMany);
+
+/** What an undo is going to put back in the file, in the card's words. */
+export const backText = (values: readonly FileValue[]): string =>
+  values
+    .map(
+      (v) =>
+        `${v.what} ${isMany(v) ? 'go' : 'goes'} back to ${v.file ?? 'nothing'} in this file.`,
+    )
+    .join(' ');
+
+/** Those it leaves, as they were changed in the file since, or as it can't tell where they are. */
+export const stayText = (
+  stay: readonly FileValue[],
+  lost: readonly FileValue[],
+): string =>
+  [
+    stay.length &&
+      `${listOf(stay)} ${areMany(stay) ? 'were changed in this file since, so those stay' : 'was changed in this file since, so that stays'}.`,
+    lost.length &&
+      `${listOf(lost)} ${areMany(lost) ? 'stay as they are' : 'stays as it is'} in this file, as the app can't tell which entry by this name it changed.`,
+  ]
+    .filter(Boolean)
     .join(' ');
 
 /** Those an undo that stopped hasn't put back in the file yet, in the card's words. */
@@ -1444,16 +1476,18 @@ export class EntryUpdate {
       const takeBack = async (undo: EditsUndo) => {
         took = takenBack(await page.changeEdits({ undo }), undo);
       };
-      let told: globalThis.Pick<Written, 'inFile' | 'fileStay' | 'fileSent' | 'fileLeft'> =
-        {};
+      let told: globalThis.Pick<
+        Written,
+        'inFile' | 'fileStay' | 'fileLost' | 'fileSent' | 'fileLeft'
+      > = {};
       /** The fields that go back. When they are already, as it's tried again, what was prepared may still have to move along. */
       const setsOf = (
         { values }: FileDone,
-        { back, stay }: PutBack,
+        { back, stay, lost }: PutBack,
       ): FieldSet[] => {
         const its = back.length
           ? back
-          : values.filter((v) => !stay.includes(v));
+          : values.filter((v) => !stay.includes(v) && !lost.includes(v));
         return turned(its.flatMap((v) => v.sets));
       };
       const inFile: FilePutter = {
@@ -1471,6 +1505,7 @@ export class EntryUpdate {
           told = {
             fileSent: does.sent,
             fileStay: does.stay,
+            fileLost: does.lost,
             fileLeft: does.back,
           };
         },
@@ -1481,14 +1516,18 @@ export class EntryUpdate {
             ? await this.#tab.changeFile(file.record, sets)
             : { problem: '' };
           if ('no' in got) {
-            if (got.unsure) told = { fileStay: does.stay };
+            if (got.unsure) told = { ...told, fileLeft: [] };
             throw new Error(
               got.unsure
                 ? `All but the file is as it was before, and the app can't tell whether that was changed back. ${got.no} Undo can be tried again.`
                 : `All but the file is as it was before, and the file couldn't be changed. ${got.no} Undo can be tried again.`,
             );
           }
-          told = { fileStay: does.stay, inFile: does.back };
+          told = {
+            fileStay: does.stay,
+            fileLost: does.lost,
+            inFile: does.back,
+          };
           if (got.problem)
             throw new Error(
               `All of it is as it was before, but Undo has to be tried again. ${got.problem}`,

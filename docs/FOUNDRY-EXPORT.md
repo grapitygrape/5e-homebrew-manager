@@ -200,8 +200,10 @@ What an update replaces is saved first, in the entry's undo file; when that can'
 be saved, the update doesn't start. There's one step for each entry in each
 world, of the last update that did anything. One that wrote nothing in Foundry
 can still have changed the homebrew file or the saved edits, and undoing it leaves
-Foundry alone; after that the one before it is the last again. A version that was
-only noted (`noteVersion`) leaves the one before it.
+Foundry alone; after that the one before it is the last again. That goes back
+over several, ten in all (`STEPS`), as each has a copy of what the entry was sent
+as. An update that writes in Foundry leaves none before it. A version that was
+only noted (`noteVersion`) is no step.
 
 What an update does in the app comes before Foundry, so what undoes that is saved
 by itself first (`appUndo`), and the update's own takes its place. A press that

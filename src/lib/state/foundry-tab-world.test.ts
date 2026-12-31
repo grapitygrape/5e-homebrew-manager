@@ -152,6 +152,7 @@ function type(text: string): void {
 }
 
 const { updateEntry } = await import('../foundry-update.ts');
+const { backText, stayText } = await import('./entry-update.svelte.ts');
 const { FoundryTab } = await import('./foundry-tab.svelte.ts');
 const { ParserController } = await import('./parser-controller.svelte.ts');
 const { SendPage } = await import('./send-page.svelte.ts');
@@ -2368,6 +2369,27 @@ describe("a value of Foundry's that the file has a field for", () => {
     expect(tab.updating.toFile).toBe(1);
   });
 
+  it("leaves what another window can undo when the file can't be written", async () => {
+    const tab = await edited();
+    widen();
+    await tab.compare();
+    tick(tab, 'Range');
+    const theirs = await opened();
+    tick(theirs, 'Area');
+    const change = vi.spyOn(fields, 'change');
+    change.mockImplementationOnce(async () => {
+      await press(theirs);
+      return { no: 'Tallow.json changed on disk.' };
+    });
+    await press(tab);
+    change.mockRestore();
+    expect(tab.updating.result!.error).toMatch(/changed on disk/);
+    expect(disk.edits).toHaveLength(1);
+    await undo(theirs);
+    expect(theirs.updating.result).toMatchObject({ error: '', saved: 1 });
+    expect(disk.edits).toEqual([]);
+  });
+
   it("can be undone when it isn't known whether the file was written", async () => {
     const tab = await edited();
     tick(tab, 'Range');
@@ -2421,6 +2443,41 @@ describe("a value of Foundry's that the file has a field for", () => {
     expect(tab.updating.result!.error).toBe('');
     expect(cardText(tab)).toContain(STAYS);
     expect(typed.text).toBe(layout(45));
+  });
+
+  it("stays when the app can't tell which entry it was in, and the card doesn't say it was changed", async () => {
+    const tab = await edited();
+    tick(tab, 'Range');
+    await press(tab);
+    const twice = JSON.parse(typed.text) as { spell: Obj[] };
+    twice.spell.push({ ...twice.spell[0], level: 3 });
+    type(JSON.stringify(twice));
+    await tab.read(3);
+    await tab.updating.readUndo();
+    const STAYS =
+      "Range stays as it is in this file, as the app can't tell which entry by this name it changed.";
+    expect(cardText(tab)).toContain(STAYS);
+    expect(cardText(tab)).not.toContain('was changed in this file since');
+    const before = typed.text;
+    await undo(tab, true);
+    expect(cardText(tab)).toContain(STAYS);
+    expect(typed.text).toBe(before);
+  });
+
+  it('is told of in the plural where its name is one', () => {
+    const points = {
+      what: 'Hit points',
+      foundry: '20',
+      file: '11',
+      sets: [],
+    };
+    expect(backText([points])).toBe('Hit points go back to 11 in this file.');
+    expect(stayText([points], [])).toBe(
+      'Hit points were changed in this file since, so those stay.',
+    );
+    expect(stayText([{ ...points, what: 'Armor Class' }], [])).toBe(
+      'Armor Class was changed in this file since, so that stays.',
+    );
   });
 
   describe('after that Undo', () => {
@@ -2482,6 +2539,39 @@ describe("a value of Foundry's that the file has a field for", () => {
       await undo(tab, true);
       expect(tab.updating.result!.error).toBe('');
       expect(typed.text).toContain('"amount": 120');
+    });
+
+    it('each update before it can still be undone, also when a version was noted after several that wrote nothing in Foundry', async () => {
+      await updated();
+      const tab = await opened();
+      tick(tab, 'Level');
+      await press(tab);
+      widen();
+      await tab.compare();
+      tick(tab, 'Area');
+      await press(tab);
+      const { rows } = Object.values(disk.log.worlds)[0];
+      const before = structuredClone(rows);
+      type(typed.text.replace('"level": 2', '"level": 2, "miscTags": ["SGT"]'));
+      const later = await opened();
+      await settle();
+      expect(Object.values(disk.log.worlds)[0].rows).not.toEqual(before);
+
+      const has = () => [
+        disk.edits.length,
+        typed.text.includes('"level": 2'),
+        typed.text.includes('"amount": 60'),
+        JSON.stringify(doc()).includes('Hot wax'),
+      ];
+      expect(has()).toEqual([1, true, true, true]);
+      await undo(later);
+      expect(has()).toEqual([0, true, true, true]);
+      await undo(later);
+      expect(has()).toEqual([0, false, true, true]);
+      // The area was edited in Foundry since that one, so it asks.
+      await undo(later, true);
+      expect(has()).toEqual([0, false, false, false]);
+      expect(later.updating.undoable).toBe('');
     });
 
     it("an update of the same entry that only changed the app doesn't count as sent since, nor the one before it", async () => {

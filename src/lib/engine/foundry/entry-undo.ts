@@ -19,7 +19,8 @@
  * AN UPDATE THAT WRITES NOTHING IN FOUNDRY
  *   can still have changed the homebrew file (`file`) or the saved edits
  *   (`edits`), and is undone like any other: undoing it leaves Foundry alone, and
- *   the one before it is the last again (`was`).
+ *   the one before it is the last again (`was`). That goes back over several,
+ *   `STEPS` at most, to the last that wrote in Foundry.
  *   One that did nothing at all, as it only noted a version, leaves nothing to
  *   undo, so the one before it stays the last. It gives the line and the copies
  *   its own time all the same, and so does an update of another entry that shares
@@ -93,7 +94,7 @@ export interface EntryUndo {
   saved?: string[];
   /** When an undo of it last began: a document that's missing now may be in the middle of that. */
   undoing?: string;
-  /** The one before, until this one has written something in Foundry. */
+  /** The one before, with those before that, until this one has written something in Foundry. */
   was?: EntryUndo;
 }
 
@@ -196,10 +197,14 @@ const without = <T>(
 ): Record<string, T> =>
   Object.fromEntries(Object.entries(from).filter(([k]) => !keys.includes(k)));
 
-/** One that wrote nothing in Foundry, without the one before it, whose losses it takes: those would else go on adding up. */
-function alone(undo: EntryUndo): EntryUndo {
+/** How many updates one undo file holds. Each has a copy of what the entry was sent as, so they can't go on adding up. */
+export const STEPS = 10;
+
+/** `undo` with only so many before it. The last one takes the losses of those that go. */
+function upTo(undo: EntryUndo, before: number): EntryUndo {
   const { was, ...own } = undo;
-  return was && !Object.keys(undo.wrote).length ? withLosses(own, was) : undo;
+  if (!was) return undo;
+  return before ? { ...own, was: upTo(was, before - 1) } : withLosses(own, was);
 }
 
 export function withUndo(
@@ -216,7 +221,12 @@ export function withUndo(
     // Of the same press, saved for what it did in the app.
     const last = there.at === u.undo.at ? there.was : there;
     const { was: _, ...own } = withLosses(u.undo, there, u.undo.was);
-    next = { ...own, ...(last && { was: alone(last) }) };
+    // What it did in the app is there from the start. Without that it may only note a version, which is no step.
+    const isStep = didAnything(u.undo);
+    next = {
+      ...own,
+      ...(last && { was: upTo(last, STEPS - (isStep ? 2 : 1)) }),
+    };
   }
   // An undo made of a part would put back only that part.
   if (next === null && u.undo === undefined)

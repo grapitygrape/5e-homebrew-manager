@@ -114,6 +114,8 @@ export interface Written extends Went {
   inFile?: FileValue[];
   /** What an undo left in the file, as it was changed there since. */
   fileStay?: FileValue[];
+  /** What it left there, as the app can't tell which record it was in. */
+  fileLost?: FileValue[];
   /** What it left there, as the entry's document was sent or updated since. */
   fileSent?: FileValue[];
   /** What an undo that stopped was still to put back there. */

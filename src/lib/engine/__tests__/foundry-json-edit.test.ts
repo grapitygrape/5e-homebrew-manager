@@ -94,4 +94,11 @@ describe('what it leaves alone', () => {
   ])('%s', (_what, text) => {
     expect(planFields(text, SPARK, [range])).toBeNull();
   });
+
+  it('a key written with an escape, which would be there twice', () => {
+    const text = TEXT.replace('"level": 1.0,', String.raw`"l\u0065vel": 1.0,`);
+    const level = { path: 'level', was: 1, now: 2 };
+    expect(planFields(TEXT, SPARK, [level])).not.toBeNull();
+    expect(planFields(text, SPARK, [level])).toBeNull();
+  });
 });
