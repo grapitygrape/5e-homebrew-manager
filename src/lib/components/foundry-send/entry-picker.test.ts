@@ -52,7 +52,6 @@ function pageOf(ticked: string[], over: Partial<Record<keyof SendPage, unknown>>
     worldName: 'Greyhollow',
     worldOpen: true,
     checkProblem: '',
-    untested: new Set(),
     notListed: [],
     siteDataMissing: false,
     brew: null,

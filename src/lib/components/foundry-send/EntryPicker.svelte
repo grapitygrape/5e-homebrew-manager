@@ -11,7 +11,6 @@
   import { SEND_GROUPS, type SendGroup, type SendRow } from '#lib/engine/foundry/send-rows.ts';
   import { foundry } from '#lib/state/foundry.svelte.ts';
   import type { Prepared, SendPage } from '#lib/state/send-page.svelte.ts';
-  import Badge from '#lib/ui/Badge.svelte';
   import Button from '#lib/ui/Button.svelte';
   import SearchInput from '#lib/ui/SearchInput.svelte';
   import StatusText from '#lib/ui/StatusText.svelte';
@@ -165,7 +164,6 @@
           onclick={() => (opened = { ...opened, [g.id]: !g.open })}
         >
           <span>{g.label}</span>
-          {#if page.untested.has(g.id)}<Badge variant="warning">Untested</Badge>{/if}
           {#if narrowed}<span class="entry-picker-muted">{formatNumber(g.rows.length)} shown</span>{/if}
           <span class="entry-picker-count">{formatNumber(g.picked)} of {formatNumber(g.all.length)}</span>
           <i class="fa-sharp-duotone fa-regular {g.open ? 'fa-chevron-down' : 'fa-chevron-right'}" aria-hidden="true"></i>

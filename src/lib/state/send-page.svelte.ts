@@ -118,13 +118,6 @@ import { errorText, type Obj } from '#lib/util.ts';
 
 export const SEND_STEPS = ['Translate', 'Look over', 'Send'];
 
-/**
- * Kinds of content that come out wrong too often. The page marks them. The
- * counts are in the runs' progress file; the mark is at most 1 wrong in 30
- * (decided for release on December 30, 2026).
- */
-export const UNTESTED_KINDS: ReadonlySet<string> = new Set<string>([]);
-
 /** What the run is doing now; '' when nothing runs. */
 export type SendPhase = '' | 'reading-file' | 'translating' | 'checking' | 'saving';
 
@@ -235,8 +228,6 @@ export class SendPage {
   readonly pick: AgentPick;
   /** The world it goes to, the same one on every step. */
   readonly world = new WorldPick();
-  /** The kinds the page marks (`UNTESTED_KINDS`). */
-  readonly untested: ReadonlySet<string>;
   readonly #io: SendPageIo;
 
   step = $state(0);
@@ -313,11 +304,10 @@ export class SendPage {
   #lost = $state.raw<ReadonlySet<string>>(new Set());
   #checks = 0;
 
-  constructor(file: string, io: Partial<SendPageIo> = {}, pick: AgentPick = new AgentPick(), untested: ReadonlySet<string> = UNTESTED_KINDS) {
+  constructor(file: string, io: Partial<SendPageIo> = {}, pick: AgentPick = new AgentPick()) {
     this.file = file;
     this.#io = { ...appIo, ...io };
     this.pick = pick;
-    this.untested = untested;
     this.fixes = new SourceFixes({
       file,
       overlay: () => this.files?.overlay,

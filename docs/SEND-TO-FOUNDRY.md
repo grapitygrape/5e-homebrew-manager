@@ -33,7 +33,7 @@ Homebrew text says what a feature does; Foundry needs it as attacks, saves, uses
    - **Not sent** and **Changed since sent** list only those entries. With a search or one of these on, a kind's box ticks just what is shown.
    - A class goes with its features, and a species with its traits.
    - Below the list, **Can't go to Foundry yet** names the entries of kinds we can't write, such as rewards and vehicles. When an item gives such a reward, the AI gets the reward's text with it, so its effect can go on the item.
-   - We haven't checked enough of the kinds marked **Untested** to say how often they come out wrong, so look those over yourself.
+   - Validate all content in Foundry before using, conversion can miss things ~1-5% of the time.
 3. **Look over.** You only see the entries that need you, with the book's text beside what Foundry will get:
    - **Looks right** keeps it.
    - **Ask again** sends it back with your note, such as "the save should be Wisdom".

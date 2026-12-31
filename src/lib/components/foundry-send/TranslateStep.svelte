@@ -126,9 +126,7 @@
   {/if}
   <EntryPicker {page} disabled={page.busy} />
   <LeftOutNote {page} />
-  {#if page.untested.size}
-    <p class="translate-note">Untested kinds come out wrong more often. Check those entries before you send.</p>
-  {/if}
+  <p class="translate-note">Validate all content in Foundry before using, conversion can miss things ~1-5% of the time.</p>
   {#if page.again}
     <div class="translate-again">
       <ConfirmRow
