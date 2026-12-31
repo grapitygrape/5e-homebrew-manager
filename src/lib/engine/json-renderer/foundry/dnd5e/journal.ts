@@ -37,10 +37,10 @@
  *   stat block shows it.
  *
  * WHAT IT LEAVES OUT
- *   Pictures and maps (`image`, `gallery`), other stat blocks shown in
- *   place (records carried inline…) and one that links nowhere:
- *   the first need the files hosted somewhere, the rest are their records'
- *   own documents. Each entry notes how many.
+ *   A picture with no web address to copy it from (the others are copied,
+ *   `picture-marks.ts`), other stat blocks shown in place (records carried
+ *   inline…) and one that links nowhere: those are their records' own
+ *   documents. Each entry notes how many.
  *
  * REUSE NOTES
  *   - Pure. Each chapter's entries go in a folder named after it ("Ch. 1:
@@ -69,11 +69,14 @@ import {
   titleText,
   type BookPlan,
 } from './journal-layout.ts';
+import { markPictures, splitPictures } from './picture-marks.ts';
 import { FLAG_SCOPE } from './spell.ts';
 import type {
   ExportedDocument,
   FoundryExport,
   FoundryExportContext,
+  TextPicture,
+  TextPictures,
 } from './types.ts';
 
 const escape = (s: string) =>
@@ -182,6 +185,18 @@ export function leftOut(items: unknown): string[] {
   );
 }
 
+/** Where a journal's page has its text. */
+export const pageText = (page: number) => `pages.${page}.text.content`;
+
+/** A text to write now; its pictures go in `into`. */
+export function take(
+  { html, pictures }: ReturnType<typeof splitPictures>,
+  into: TextPictures[],
+): string {
+  into.push(...pictures);
+  return html;
+}
+
 /** A name not yet used among `used`, numbered after the first. */
 const unique = (name: string, used: Set<string>): string => {
   let out = name;
@@ -201,6 +216,7 @@ const unique = (name: string, used: Set<string>): string => {
 export function bookDocuments(
   plan: BookPlan,
   links: FileLinks,
+  ctx: FoundryExportContext,
   opts: { prefix?: boolean; position?: number } = {},
 ): ExportedDocument[] {
   const start = opts.position ?? 0;
@@ -218,7 +234,11 @@ export function bookDocuments(
       links.unlinked.clear();
       const chapter = e.kind === 'chapter';
       const name = chapter && opts.prefix ? `${plan.name}: ${e.name}` : e.name;
-      const shown = e.pages.map((p) => embedStatblocks(p.entries, links));
+      const lists = e.pages.map((): TextPicture[] => []);
+      const shown = e.pages.map((p, j) =>
+        markPictures(embedStatblocks(p.entries, links), p.name, ctx, lists[j]),
+      );
+      const textPictures: TextPictures[] = [];
       const pages = e.pages.map((p, j) => ({
         _id: p.id,
         name: p.name,
@@ -226,7 +246,14 @@ export function bookDocuments(
         title: { show: true, level: 1 },
         text: {
           format: 1,
-          content: pageHtml(shown[j], links, 2, p.levels),
+          content: take(
+            splitPictures(
+              pageHtml(shown[j], links, 2, p.levels),
+              lists[j],
+              pageText(j),
+            ),
+            textPictures,
+          ),
         },
         sort: (j + 1) * 100000,
       }));
@@ -272,6 +299,7 @@ export function bookDocuments(
           },
         },
         notes: [...leftOut(shown), ...unlinkedNotes(links)],
+        ...(textPictures.length && { textPictures }),
       };
     });
   });
@@ -302,7 +330,7 @@ export const booksToFoundry =
     let position = 0;
     const documents = plans.flatMap((plan) => {
       try {
-        const docs = bookDocuments(plan, links, {
+        const docs = bookDocuments(plan, links, ctx, {
           prefix: plans.length > 1,
           position,
         });

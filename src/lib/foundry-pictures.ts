@@ -3,10 +3,11 @@
  * its documents are written.
  *
  * The exporter says which web pictures a document shows and where their copies
- * go (`picturesOf`): an item's icon, and the ones at the end of a creature's or
- * vehicle's biography. The world's bridge copies them (`pictureCopy`, module
- * 1.17.0), and the documents then get those that are there (`usePictures`). An
- * item without its picture keeps dnd5e's default icon; a biography goes without.
+ * go (`picturesOf`): an item's icon, a creature's portrait and token, and the ones
+ * in a text or a book's pages. The world's bridge copies them (`pictureCopy`,
+ * module 1.17.0), and the documents then get those that are there
+ * (`usePictures`). An item or creature without its picture keeps dnd5e's
+ * default art; a text goes without.
  *
  * Nothing here fails an export: what went wrong comes back as one line for
  * its warnings.
@@ -105,5 +106,5 @@ export async function bringPictures(
     .map((f) => `${names.get(f.name) ?? f.name} (${f.error})`);
   if (failed.length > NAMED) why.push(`${failed.length - NAMED} more`);
   if (stopped) why.push(stopped);
-  return `${missing} of ${plural(total, 'picture')} couldn't be copied into Foundry, so they're left out (an item keeps the default icon): ${why.join('; ')}${/[.!?]$/.test(why.at(-1) ?? '') ? '' : '.'}`;
+  return `${missing} of ${plural(total, 'picture')} couldn't be copied into Foundry, so they're left out (an item or creature keeps the default art): ${why.join('; ')}${/[.!?]$/.test(why.at(-1) ?? '') ? '' : '.'}`;
 }

@@ -207,15 +207,28 @@ export interface ExportGap {
   quote?: string;
 }
 
-/** One document, ready for the bridge to write. */
-/** Pictures for the end of a biography, and the biography they go under. */
-export interface BiographyPictures {
-  /** The biography as exported. One that isn't this any more (an edit made in
-   * Foundry, which has its own pictures) gets none. */
-  under: string;
-  list: { url: string; path: string; html: string }[];
+/** One picture in a text: the web address to copy, where the copy goes, and
+ * how it is shown, with its title and artist under it (`words`, HTML). */
+export interface TextPicture {
+  url: string;
+  path: string;
+  img: string;
+  words?: string;
 }
 
+/** The pictures of one of a document's texts (`picture-marks.ts`). */
+export interface TextPictures {
+  /** Where the text is in `data` ("pages.0.text.content"). */
+  at: string;
+  /** The text as exported. One that isn't this any more (an edit made in
+   * Foundry, which has its own pictures) gets none. */
+  under: string;
+  /** The text with a mark where each picture goes. */
+  full: string;
+  list: TextPicture[];
+}
+
+/** One document, ready for the bridge to write. */
 export interface ExportedDocument {
   name: string;
   /** Foundry document data (`toObject()` shape) with a stable `_id`. */
@@ -243,18 +256,17 @@ export interface ExportedDocument {
    * document, its notes among them. */
   gaps?: ExportGap[];
   /**
-   * The picture its file shows with it, to be its icon (items): the web
-   * address to copy, and where the copy goes in Foundry's data folder
-   * (`pictures.ts`). `data.img` isn't set until the host has copied it and
-   * calls `usePictures`.
+   * The picture its file shows with it, to be its icon (items) or portrait
+   * (creatures, vehicles, traps): the web address to copy, and where the copy
+   * goes in Foundry's data folder (`pictures.ts`). `data.img` isn't set until
+   * the host has copied it and calls `usePictures`.
    */
   picture?: { url: string; path: string };
-  /**
-   * The pictures that go at the end of its biography (creatures, vehicles),
-   * in order. Like `picture`, none is in `data` until the host has copied it
-   * and calls `usePictures`.
-   */
-  biographyPictures?: BiographyPictures;
+  /** The same for an actor's token art. */
+  token?: { url: string; path: string };
+  /** The pictures in its texts. Like `picture`, none is in `data` until the
+   * host has copied it and calls `usePictures`. */
+  textPictures?: TextPictures[];
   /**
    * Its folder inside the compendium, outermost first ("Wizard", "Class
    * Features"). A writer may set it (a book when the file has several);

@@ -17,7 +17,7 @@ import {
 } from '../../../../foundry-homebrew-bridge/scripts/lib/pictures.js';
 import { BRIDGE_FEATURES } from '../foundry/types.ts';
 import { IMPORT_FOLDER } from '../json-renderer/foundry/index.ts';
-import { picturePath } from '../json-renderer/foundry/dnd5e/pictures.ts';
+import { picturePath } from '../json-renderer/foundry/dnd5e/picture-marks.ts';
 import { readFileSync } from 'node:fs';
 
 const bytes = (text: string) => Uint8Array.from(text, (c) => c.charCodeAt(0));

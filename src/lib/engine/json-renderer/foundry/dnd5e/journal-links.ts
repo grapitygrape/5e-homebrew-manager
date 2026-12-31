@@ -78,7 +78,7 @@ import { optionalFeatureId } from './optionalfeature.ts';
 import { rewardId } from './reward.ts';
 import { charoptionId } from './charoption.ts';
 import { facilityId } from './facility.ts';
-import { LORE_PROPS, loreEntries } from './lore.ts';
+import { loreEntries, WRITES_LORE } from './lore.ts';
 import { lineageId, raceId, speciesName } from './race.ts';
 import { spellId } from './spell.ts';
 import { trapId } from './trap.ts';
@@ -665,7 +665,7 @@ export function linkDescriptions(
     for (const { origin } of pack.documents) {
       collect(origin?.record);
       // Lore is mostly beside the record, in the file's fluff.
-      if (origin && LORE_PROPS[origin.prop])
+      if (origin && WRITES_LORE.has(origin.prop))
         collect(loreEntries(origin.record as Entity, origin.prop, ctx));
     }
     const plains = [...swaps.keys()].filter((p) => p.trim());

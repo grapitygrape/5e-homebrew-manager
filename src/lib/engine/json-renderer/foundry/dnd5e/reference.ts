@@ -78,7 +78,7 @@ const ITEM_COMMON: FoundryField[] = [
     path: 'img',
     type: 'string',
     description:
-      "Art: the file's side data (`foundryImg`, a `foundry*` entry's `img`), else the export's when it has some, else the picture shown with the item, once it is copied into the Foundry data folder (`assets/item-imports`), else dnd5e's default.",
+      "Art: the file's side data (`foundryImg`, a `foundry*` entry's `img`), else the export's when it has some, else the first picture shown with the item, creature, vehicle or trap (a creature with none: its token), once it is copied into the Foundry data folder (`assets/item-imports`), else dnd5e's default.",
     from: 'foundryImg',
   },
   {
@@ -88,7 +88,13 @@ const ITEM_COMMON: FoundryField[] = [
       "The text, as HTML in the official compendia's style: inline tags become text or roll links.",
     from: 'entries',
   },
-  { path: 'system.description.chat', type: 'html', description: 'Empty.' },
+  {
+    path: 'system.description.chat',
+    type: 'html',
+    description:
+      "Empty, but for a spell, feat, option or reward with lore or pictures: its rules alone, so using it doesn't post them to chat.",
+    from: 'entries',
+  },
   {
     path: 'system.identifier',
     type: 'string',
@@ -705,6 +711,13 @@ const TOKEN_FIELDS: FoundryField[] = [
     from: 'name',
   },
   {
+    path: 'prototypeToken.texture.src',
+    type: 'string',
+    description:
+      "The token art it names (an address, a picture, or another creature's token on the site), once it is copied into Foundry; without one its portrait, else dnd5e's default.",
+    from: 'tokenUrl, token, tokenHref',
+  },
+  {
     path: 'prototypeToken.width',
     type: 'number',
     description: 'Squares wide, by size.',
@@ -917,8 +930,8 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
         path: 'system.details.biography.value',
         type: 'html',
         description:
-          'A Challenge Rating with words to it ("4 (CR 3 without legendary actions)") as printed, its lore, its lair\'s regional effects, then its pictures, copied into Foundry.',
-        from: 'cr, fluff, monsterFluff, legendaryGroup',
+          'A Challenge Rating with words to it ("4 (CR 3 without legendary actions)") as printed, saves and skills that say more than a number ("+5 (+7 in forest)"), its lore, its lair\'s regional effects, then its pictures, copied into Foundry.',
+        from: 'cr, save, skill, fluff, monsterFluff, legendaryGroup',
       },
       {
         path: 'system.details.biography.public',
@@ -1174,7 +1187,9 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
       {
         path: 'system.details.biography.value',
         type: 'html',
-        description: 'Empty: its text is on its feature.',
+        description:
+          'Empty but for its lore and pictures: its text is on its feature.',
+        from: 'fluff, trapFluff, hazardFluff, objectFluff',
       },
       {
         path: 'system.details.biography.public',
@@ -4410,7 +4425,7 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
         path: 'text.content',
         type: 'html',
         description:
-          "The text, as HTML in the official compendia's style; a book's smaller sections as <h2> and <h3> (Foundry anchors them by their text). Tags naming the file's own records (spells, items, creatures, feats, species, classes…) link into the export's compendium for that type; others into the world's compendia when they have them. Pictures and stat blocks shown in place are left out, noted. A card's face is a picture before its text, when it has a URL (a web address, or a site path the caller hosts); else left out, noted.",
+          "The text, as HTML in the official compendia's style; a book's smaller sections as <h2> and <h3> (Foundry anchors them by their text). Tags naming the file's own records (spells, items, creatures, feats, species, classes…) link into the export's compendium for that type; others into the world's compendia when they have them. Its lore comes after the text. Pictures stand where the text shows them, once copied into Foundry; one with no web address, and a stat block that links nowhere, are left out, noted. A card's face is a picture before its text, when it has a URL (a web address, or a site path the caller hosts); else left out, noted.",
         from: 'entries',
       },
       { path: 'sort', type: 'number', description: 'Its place in the entry.' },

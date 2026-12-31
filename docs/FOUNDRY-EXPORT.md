@@ -458,7 +458,7 @@ run from a text, whose file it made itself, writes them unasked.
 | `src/lib/state/source-fixes.svelte.ts` | Fixes to the homebrew file: how many wait, writing them all, and the undo. |
 | `src/lib/engine/foundry/left-out.ts` | **Pure.** The entries of kinds the exporter can't write, for the page to name. |
 | `src/lib/components/FoundryExportModal.svelte` | "More options": a compendium name for each type that gets something (types the exporter can't write yet are listed too), an empty-first option, exporting as a module, progress, and the result with what the exporter couldn't carry over. |
-| `src/lib/foundry-pictures.ts` | Copies the entries' pictures through the bridge and puts them in: item icons, and the end of a biography ("Pictures" below). |
+| `src/lib/foundry-pictures.ts` | Copies the entries' pictures through the bridge and puts them in: icons, portraits, tokens, and those in a text ("Pictures" below). |
 | `foundry-homebrew-bridge/scripts/write.js`, `scripts/lib/write.js` | The writer in Foundry. `lib/write.js` is pure: pack names, and the replace/create/refuse plan. |
 
 ## The world shapes the export
@@ -522,17 +522,31 @@ bridge registers every export's pages on each client's `ready`
 
 ## Pictures
 
-An item whose homebrew shows a picture gets it as its icon. A creature's or
-vehicle's pictures all go at the end of its biography, each with its title and
-artist under it; its portrait and token stay dnd5e's default. The exporter
-names the web pictures and where their copies go (`picturesOf`), the bridge
+- An item's first picture is its icon.
+- A creature's, vehicle's or object's first picture is its portrait. Its token is the
+  one the file names (`tokenUrl`, `tokenHref`, or another creature's with `token`).
+  With only one of the two, both show it.
+- A book's or rule's pictures stand where its text shows them.
+- The other pictures of a record go at the end of its lore: a biography's end, or
+  under the description ("Lore" below).
+
+Each picture in a text has its title and artist under it. The exporter names the web pictures and where their copies go (`picturesOf`), the bridge
 (1.17.0, `pictureCopy`) copies them into Foundry's `assets/item-imports`, and
 `usePictures` puts in the ones that arrived. When a copy fails, an item keeps
-dnd5e's default icon and a biography goes without that picture. A biography
+dnd5e's default icon and a text goes without that picture. A text
 edited in Foundry is sent as it was saved, with the pictures it had then. A
 picture already in the folder isn't copied again. `src/lib/foundry-pictures.ts` runs
 this between building and writing; whatever goes wrong is one line in the
 result, never a failed export. With an older bridge no pictures are copied.
+
+## Lore
+
+What the site keeps on a record's Info tab (`fluff`, or the file's `raceFluff`,
+`spellFluff`…) goes under its rules, after a line: in the description of a species,
+background, class, subclass, spell, feat, option, reward or item, on a rule's or
+language's page, and in a trap's or object's biography. Paragraphs the rules say
+already are left out. dnd5e posts a description to chat when something is used, so a
+spell, feat, option or reward with lore has its rules alone as its chat description.
 
 ## Folders
 
@@ -711,7 +725,8 @@ The sheet shows what the stat block prints:
 
 ## A creature's biography
 
-In this order: a Challenge Rating's words, its lore (`fluff`, or the file's
+In this order: a Challenge Rating's words, saves and skills that say more than a
+number ("+5 (+7 in forest)"), its lore (`fluff`, or the file's
 `monsterFluff`), its lair's regional effects, and its pictures. Lore copied from
 an official creature is loaded and sent too. A stat block shown in the lore is a
 link to it.
@@ -772,8 +787,8 @@ page about a family of items, each of which is an item of its own). Each is a pa
 the Rules compendium, in a journal for its kind, led by what the site shows beside its
 text: a deity's alignment and domains, a language's speakers and script, an action's
 time. An item group's page links its items. A mention of one in any other entry's text
-links to its page. Pictures (a deity's symbol) aren't sent, and the journal's notes
-say how many.
+links to its page. Its lore and pictures (a deity's symbol) come after
+its text.
 
 ## Records shown in the text
 

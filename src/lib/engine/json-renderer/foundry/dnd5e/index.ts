@@ -72,6 +72,8 @@ import {
 import { applyFolders } from './folders.ts';
 import { summonCount } from './creature-summon.ts';
 import { addPictures } from './pictures.ts';
+import { addLore } from './record-lore.ts';
+import { itemFluff } from '../../item/fluff.ts';
 import { recordContext, recordRules } from './rules.ts';
 import { addRecordsAndGaps } from './gaps.ts';
 import type {
@@ -538,7 +540,10 @@ export function exportForFoundry(
           ),
         );
       }
-      return fluffOf(rec as Rec, prop, fluff.get(prop)!);
+      const index = fluff.get(prop)!;
+      return prop === 'itemFluff'
+        ? itemFluff(rec as Rec, index)
+        : fluffOf(rec as Rec, prop, index);
     },
     // Refs are case-insensitive ("alert|xphb").
     hasRecord: (prop, name, source) =>
@@ -674,15 +679,16 @@ export function exportForFoundry(
   const side = applySideDataToExport(packs, sideIndex, ctx);
   failed.push(...side.failed);
   for (const pack of packs) for (const doc of pack.documents) keepRolled(doc);
-  // The pictures to copy: an item's icon, where side data gave no art, and
-  // those at the end of a creature's or vehicle's biography.
-  addPictures(packs, ITEM_WRITER_PROPS, brew, opts.dependencies ?? [], ctx);
   // Folders inside each compendium, from the records the documents came
   // from (their origins).
   if (opts.folders !== false)
     applyFolders(packs, { source: context.source.json, meta: brew._meta });
   // Each document's record key and gaps (`gaps.ts`), for the intake.
   addRecordsAndGaps(packs, sideIndex);
+  // After the gaps, which are about the rules: lore has nothing to automate.
+  addLore(packs, ITEM_WRITER_PROPS, brew, ctx, files);
+  // The pictures to copy, where side data gave no art.
+  addPictures(packs, ITEM_WRITER_PROPS, ctx);
   // Origins are for those steps only: `record` is their serialisable key.
   for (const pack of packs) for (const doc of pack.documents) delete doc.origin;
   const unsupported = CONTENT_KEYS.filter(

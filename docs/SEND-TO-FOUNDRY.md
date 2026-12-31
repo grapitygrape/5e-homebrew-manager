@@ -15,7 +15,8 @@ Send to Foundry and Build New Source aren't released yet. To release them:
 - Send to Foundry: bastion facilities go to Foundry for the Bastion tab of a character's sheet, with their level, size, order and hirelings.
 - Export to Foundry: deities, languages, cults, actions and item groups are journal pages, and a mention of one in other entries links to its page.
 - Export to Foundry: where a feat, feature or item shows another record in its text, the description links it. It was left out before.
-- Send to Foundry: a creature's or vehicle's lore is in its biography, with its pictures and their artists at the end.
+- Send to Foundry: a creature's or vehicle's lore is in its biography, with its pictures and their artists at the end. Its portrait and token are the ones in the file.
+- Export to Foundry: a book's pictures and maps are in its journals, where the text has them. The lore and art of species, backgrounds, classes, spells, feats and items are under their rules.
 - Export to Foundry: you can name the book's compendium folder, and it never shares a folder with another module's of the same name. Bridge 1.19.0.
 - Export to Foundry leaves alone a compendium you duplicated, moved to another folder or made yourself, so sending a book again only updates its own.
 - Export to Foundry: items that come with a subclass, species or other feature get their own Items compendium. Each file has its own Manual Steps journal.

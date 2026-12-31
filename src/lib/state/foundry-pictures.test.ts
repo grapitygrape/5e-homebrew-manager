@@ -115,7 +115,7 @@ describe('bringPictures', () => {
       'Leaf Belt',
     ].map((n, i) => doc(n, `p-${i}`));
     expect(await bringPictures(docs, 'c1', io)).toBe(
-      "4 of 5 pictures couldn't be copied into Foundry, so they're left out (an item keeps the default icon): Fern Cloak (its site answered 404); Bark Hat (its site answered 404); Reed Boots (its site answered 404); 1 more.",
+      "4 of 5 pictures couldn't be copied into Foundry, so they're left out (an item or creature keeps the default art): Fern Cloak (its site answered 404); Bark Hat (its site answered 404); Reed Boots (its site answered 404); 1 more.",
     );
     expect(docs.map((d) => d.data.img)).toEqual([
       pathOf('p-0'),

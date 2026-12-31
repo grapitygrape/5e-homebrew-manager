@@ -1748,7 +1748,7 @@ describe("a picture that couldn't be copied", () => {
     expect(said((await compare('Moss Ring')).differences)).toEqual([]);
   });
 
-  it("leaves a creature's biography as text, and is offered again", async () => {
+  it("leaves a creature's biography as text and its art as it was, and is offered again", async () => {
     const image = { type: 'image', href: { type: 'external', url: 'https://art.example.com/wisp.png' } };
     const biography = () => ((doc('Ember Wisp').system as Obj).details as { biography: { value: string } }).biography.value;
     addPicture(false);
@@ -1756,10 +1756,11 @@ describe("a picture that couldn't be copied", () => {
     await send('Ember Wisp');
     expect(biography()).toBe('<p>It drifts.</p>');
     const c = await compare('Ember Wisp');
-    expect(c.differences.map((d) => d.what)).toEqual(['Biography']);
+    expect(c.differences.map((d) => d.what)).toEqual(['Icon', 'Biography', 'Token art']);
     addPicture(true);
     await update('Ember Wisp');
     expect(biography()).toMatch(/^<p>It drifts\.<\/p><img src="assets\/item-imports\/wisp-/);
+    expect(doc('Ember Wisp').img).toMatch(/wisp-/);
     expect(said((await compare('Ember Wisp')).differences)).toEqual([]);
   });
 

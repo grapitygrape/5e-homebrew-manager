@@ -1,174 +1,147 @@
 // Generated copy, edits will be replaced.
 /**
  * src/foundry/dnd5e/pictures.ts — the pictures a file shows with a record: an
- * item's becomes its icon (2026-12-23, decision 106), a creature's or
- * vehicle's go at the end of its biography.
+ * item's becomes its icon (2026-12-23, decision 106), an actor's its portrait
+ * and token, and the rest stand in the document's texts (`record-lore.ts`,
+ * `journal.ts`).
  *
  * A creator's picture sits on a web server that isn't theirs or the
  * table's, so Foundry shouldn't load it from there: it is copied into the
  * Foundry data folder (`IMPORT_FOLDER`) and the document points at the copy.
  * Nothing here can copy a file, so it takes two steps:
- *   1. `addPictures` says on each document which picture to copy and where
- *      to (`ExportedDocument.picture`, `biographyPictures`). For now an
- *      item keeps dnd5e's default icon and a biography is only text.
+ *   1. The export says on each document which pictures to copy and where
+ *      to (`ExportedDocument.picture`, `token`, `textPictures`). For now the
+ *      document keeps dnd5e's default art and its texts have none.
  *   2. The host copies what it can, then `usePictures` puts in the pictures
  *      that arrived. A copy that fails costs the picture, never a broken
  *      image.
  *
- * Art the file's side data names (`foundryImg`) always wins over an icon.
+ * Art the file's side data names (`foundryImg`) always wins.
  */
-import type { Rec } from '../../core/copy.ts';
-import { imageUrl } from '../../core/doc.ts';
-import { parseEntries } from '../../core/entries.ts';
-import { fluffIndex, resolveFluffRecords } from '../../core/fluff.ts';
-import { filesFinder } from '../../core/page-records.ts';
-import { escapeHtml } from '../../core/print/html.ts';
-import { imageText } from '../../core/print/text.ts';
+import { imageUrl, type MediaHref } from '../../core/doc.ts';
 import type { Entity } from '../entity.ts';
-import { itemFluff } from '../../item/fluff.ts';
-import { stableId } from './ids.ts';
-import { LORE_PROPS } from './lore.ts';
+import { loreImages } from './lore.ts';
 import { change } from './magic-variant.ts';
+import { picturePath, picturesOfEntry, withPictures } from './picture-marks.ts';
 import type {
-  BiographyPictures,
   ExportedDocument,
   ExportedPack,
   FoundryExportContext,
+  TextPictures,
 } from './types.ts';
 
+export { IMPORT_FOLDER } from './picture-marks.ts';
+
 type Raw = Record<string, any>;
-
-/** Where the copies go, in Foundry's data folder. */
-export const IMPORT_FOLDER = 'assets/item-imports';
-
-/** The picture kinds Foundry takes as an icon. Not SVG: a file from the web
- * can carry script. */
-const PICTURE = /\.(apng|avif|bmp|gif|jpe?g|png|webp)$/i;
-
-/**
- * Where a picture is copied to: its own file name, and a few characters of
- * its address, since two books may both have a "ring.webp". The same address
- * always gives the same path, so items that share a picture share the copy.
- * Undefined when the address names no picture file.
- */
-export function picturePath(url: string): string | undefined {
-  let file: string;
-  try {
-    file = decodeURIComponent(new URL(url).pathname.split('/').pop() ?? '');
-  } catch {
-    return undefined;
-  }
-  const kind = PICTURE.exec(file);
-  if (!kind) return undefined;
-  const name = file
-    .slice(0, kind.index)
-    .normalize('NFD')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .slice(0, 60)
-    .replace(/^-+|-+$/g, '');
-  // Lower case: Windows sees two names that differ only in case as one.
-  const id = stableId(`picture:${url}`).slice(0, 8).toLowerCase();
-  return `${IMPORT_FOLDER}/${name || 'item'}-${id}${kind[0].toLowerCase()}`;
+interface Copy {
+  url: string;
+  path: string;
 }
 
-const biographyOf = (data: Raw): Raw | undefined =>
-  data.system?.details?.biography;
+/** Where the site keeps the tokens it has itself, by kind. */
+const TOKEN_FOLDER: Record<string, string> = {
+  monster: 'bestiary/tokens',
+  vehicle: 'vehicles/tokens',
+  object: 'objects/tokens',
+};
+
+/** A name as the site's token files have it: no accents, no quotes. */
+const tokenName = (name: string) =>
+  name
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/Æ/g, 'AE')
+    .replace(/æ/g, 'ae')
+    .replace(/"/g, '');
 
 /**
- * A record's pictures as they go in a biography, each with its title and
- * artist under it. The picture is a block of its own, as Foundry's editor
- * writes one.
+ * The token art a record names, in the order the site looks: an address of
+ * its own, another record's token, a picture. A bare `hasToken` says only that
+ * the site has a file for it, which it hasn't for homebrew.
  */
-function biographyList(
+function tokenOf(
   rec: Entity,
   prop: string,
   ctx: FoundryExportContext,
-): BiographyPictures['list'] {
-  const list: BiographyPictures['list'] = [];
-  const images = ctx.findFluff?.(LORE_PROPS[prop], rec)?.images ?? [];
-  for (const block of images.flatMap((e) => parseEntries(e, 0, {})))
-    for (const image of block.kind === 'gallery' ? block.images : [block]) {
-      if (image.kind !== 'image') continue;
-      const url = imageUrl(image.href, {
-        imageHref: (path) => ctx.img?.site?.(path) ?? null,
-      });
-      const path = url && picturePath(url);
-      if (!path || list.some((p) => p.path === path)) continue;
-      const words = escapeHtml(imageText(image).trim());
-      const alt = escapeHtml(image.alt || String(rec.name ?? ''));
-      list.push({
-        url,
-        path,
-        html: `<img src="${path}" class="centered" alt="${alt}">${words && `<p><em>${words}</em></p>`}`,
-      });
-    }
-  return list;
+): Copy | undefined {
+  const folder = TOKEN_FOLDER[prop];
+  if (!folder) return undefined;
+  const other = rec.token as { name?: string; source?: string } | undefined;
+  const href = (
+    rec.tokenUrl
+      ? { type: 'external', url: String(rec.tokenUrl) }
+      : other?.name && other.source
+        ? {
+            type: 'internal',
+            path: `${folder}/${other.source}/${tokenName(other.name)}.webp`,
+          }
+        : rec.tokenHref
+  ) as MediaHref | undefined;
+  const url = imageUrl(href, {
+    imageHref: (path) => ctx.img?.site?.(path) ?? null,
+  });
+  const path = url && picturePath(url);
+  return path ? { url, path } : undefined;
 }
 
-/** Says on each document which pictures to copy: for an item's icon the first
- * one its record shows, for a biography all of them. */
+/** Says on each document which pictures to copy for its art: an item's icon
+ * and an actor's portrait are the first its record shows. */
 export function addPictures(
   packs: ExportedPack[],
-  props: ReadonlySet<string>,
-  brew: Record<string, unknown>,
-  dependencies: unknown[],
+  itemProps: ReadonlySet<string>,
   ctx: FoundryExportContext,
 ): void {
-  const arrays = [brew, ...dependencies] as Raw[];
-  let index: ReturnType<typeof fluffIndex> | undefined;
-  for (const pack of packs)
+  for (const pack of packs) {
+    const actors = pack.documentName === 'Actor';
     for (const doc of pack.documents) {
       const { origin } = doc;
-      const biography = biographyOf(doc.data);
-      if (origin && LORE_PROPS[origin.prop] && biography) {
-        const list = biographyList(origin.record as Entity, origin.prop, ctx);
-        if (list.length)
-          doc.biographyPictures = {
-            under: String(biography.value ?? ''),
-            list,
-          };
-        continue;
-      }
-      if (!origin || !props.has(origin.prop) || doc.data.img) continue;
-      index ??= fluffIndex(
-        arrays.flatMap((file) =>
-          resolveFluffRecords(
-            structuredClone(
-              Array.isArray(file?.itemFluff) ? file.itemFluff : [],
-            ) as Rec[],
-            'itemFluff',
-            { fallback: filesFinder('itemFluff', arrays) },
-          ),
-        ),
+      if (!origin || !(actors || itemProps.has(origin.prop))) continue;
+      const rec = origin.record as Entity;
+      const token = actors ? tokenOf(rec, origin.prop, ctx) : undefined;
+      if (token) doc.token = token;
+      if (doc.data.img) continue;
+      const [first] = loreImages(rec, origin.prop, ctx).flatMap((e) =>
+        picturesOfEntry(e, String(rec.name ?? ''), ctx),
       );
-      const images = itemFluff(origin.record as Rec, index)?.images;
-      const first = (images as Raw[] | undefined)?.find(
-        (i) => i?.type === 'image',
-      );
-      const url = imageUrl(first?.href, {
-        imageHref: (path) => ctx.img?.site?.(path) ?? null,
-      });
-      const path = url && picturePath(url);
-      if (path) doc.picture = { url, path };
+      if (first) doc.picture = { url: first.url, path: first.path };
+      else if (token) doc.picture = token;
     }
+  }
 }
 
+/** The object and key a text is under (`TextPictures.at`). */
+function place(data: Raw, at: string): [Raw | undefined, string] {
+  const keys = at.split('.');
+  const last = keys.pop()!;
+  return [keys.reduce<Raw | undefined>((o, k) => o?.[k], data), last];
+}
+
+/** The texts still as exported: one edited in Foundry has its own pictures. */
+const untouched = (doc: ExportedDocument): TextPictures[] =>
+  (doc.textPictures ?? []).filter(({ at, under }) => {
+    const [holder, key] = place(doc.data, at);
+    return (holder?.[key] ?? '') === under;
+  });
+
+/** The token art still to be set; undefined when the document has some. */
+const wantsToken = (data: Raw): Raw | undefined =>
+  data.prototypeToken && !data.prototypeToken.texture?.src
+    ? data.prototypeToken
+    : undefined;
+
 /** The paths of the pictures a document waits for. */
-export const picturesOf = (
-  doc: ExportedDocument,
-): { url: string; path: string }[] => [
+export const picturesOf = (doc: ExportedDocument): Copy[] => [
   ...(doc.picture && !doc.data.img ? [doc.picture] : []),
-  ...(doc.biographyPictures &&
-  biographyOf(doc.data)?.value === doc.biographyPictures.under
-    ? doc.biographyPictures.list
-    : []),
+  ...(doc.token && wantsToken(doc.data) ? [doc.token] : []),
+  ...untouched(doc).flatMap((t) => t.list),
 ];
 
 /**
  * Puts in the pictures that were copied (`copied`: the paths that are now in
- * Foundry's data folder): an item's as its icon, a biography's at its end. A
- * magic variant's goes on the item it enchants too, as its side data's art
+ * Foundry's data folder): an item's as its icon, an actor's as its portrait
+ * and token, and those of a text in their places. An actor with a portrait
+ * and no token art gets the portrait as its token, as Foundry does. A magic
+ * variant's icon goes on the item it enchants too, as its side data's art
  * does. Returns how many documents got one.
  */
 export function usePictures(
@@ -177,30 +150,36 @@ export function usePictures(
 ): number {
   let set = 0;
   for (const doc of documents) {
-    const { data, picture, biographyPictures } = doc;
-    const biography = biographyOf(data);
-    if (biographyPictures && biography?.value === biographyPictures.under) {
-      const html = biographyPictures.list
-        .filter((p) => copied.has(p.path))
-        .map((p) => p.html)
-        .join('');
-      if (html) {
-        biography.value = biographyPictures.under + html;
-        set++;
+    const { data, picture } = doc;
+    const has = (p: Copy) => copied.has(p.path);
+    let got = false;
+    for (const { at, full, list } of untouched(doc)) {
+      if (!list.some(has)) continue;
+      const [holder, key] = place(data, at);
+      holder![key] = withPictures(full, list, has);
+      got = true;
+    }
+    const icon = !data.img && picture && has(picture) ? picture.path : '';
+    if (icon) {
+      data.img = icon;
+      got = true;
+      for (const e of (data.effects ?? []) as Raw[]) {
+        if (e.type !== 'enchantment') continue;
+        const changes = (e.system?.changes ?? []) as Raw[];
+        if (changes.some((c) => c.key === 'img')) continue;
+        e.system = {
+          ...e.system,
+          changes: [...changes, change('img', icon, 'override')],
+        };
       }
     }
-    if (!picture || !copied.has(picture.path) || data.img) continue;
-    data.img = picture.path;
-    set++;
-    for (const e of (data.effects ?? []) as Raw[]) {
-      if (e.type !== 'enchantment') continue;
-      const changes = (e.system?.changes ?? []) as Raw[];
-      if (changes.some((c) => c.key === 'img')) continue;
-      e.system = {
-        ...e.system,
-        changes: [...changes, change('img', picture.path, 'override')],
-      };
+    const token = wantsToken(data);
+    const art = doc.token && has(doc.token) ? doc.token.path : icon;
+    if (token && art) {
+      token.texture = { ...token.texture, src: art };
+      got = true;
     }
+    if (got) set++;
   }
   return set;
 }

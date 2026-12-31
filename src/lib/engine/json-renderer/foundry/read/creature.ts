@@ -130,6 +130,26 @@ function printedBonus(v: unknown, mod: number, pb: number): number | null {
   return (given == null ? mod : Number(given)) + pb * Number(m[2] ?? 1);
 }
 
+/**
+ * The saves or skills whose printed bonus says more than a number the sheet
+ * can hold ("+5 (+7 in forest)", "thieves' tools +6"), as printed.
+ */
+export function bonusesInWords(raw: unknown): string {
+  return Object.entries((raw ?? {}) as Record<string, unknown>)
+    .filter(
+      ([, v]) =>
+        typeof v === 'string' &&
+        /[a-z]/i.test(v.replace(/\{@\w+ /g, '')) &&
+        !WITH_PB.test(v),
+    )
+    .map(([k, v]) =>
+      k === 'special'
+        ? String(v)
+        : `${k[0].toUpperCase()}${k.slice(1)} ${String(v)}`,
+    )
+    .join('; ');
+}
+
 /** What stands for "no rating" where a rating goes. */
 const NO_CR = /^(?:unknown|none|varies|n\/a|[—–-]|\?+)?$/i;
 

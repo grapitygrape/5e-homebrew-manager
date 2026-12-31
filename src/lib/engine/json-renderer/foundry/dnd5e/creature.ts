@@ -35,6 +35,7 @@ import { legendaryIntro, type CreatureData } from '../../creature/format.ts';
 import type { Entity } from '../entity.ts';
 import {
   ABILITIES,
+  bonusesInWords,
   readCreature,
   type CreatureReading,
 } from '../read/creature.ts';
@@ -395,6 +396,15 @@ export function creatureToFoundry(
             (r.crText
               ? renderEntry(`{@b Challenge Rating:} ${r.crText}`, 'foundry')
               : '') +
+            [
+              ['Saving Throws', bonusesInWords(rec.save)],
+              ['Skills', bonusesInWords(rec.skill)],
+            ]
+              .filter(([, words]) => words)
+              .map(([name, words]) =>
+                renderEntry(`{@b ${name}:} ${words}`, 'foundry'),
+              )
+              .join('') +
             loreText(rec, 'monster', ctx) +
             (Array.isArray(group?.regionalEffects)
               ? `<h2>Regional Effects</h2>${renderEntry(group.regionalEffects as never, 'foundry')}`

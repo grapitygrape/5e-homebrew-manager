@@ -37,14 +37,18 @@ import {
   unlinkedNotes,
   type RuleKind,
 } from './journal-links.ts';
-import { leftOut } from './journal.ts';
+import { leftOut, pageText, take } from './journal.ts';
 import { isRule, pageEntries } from './journal-pages.ts';
+import { loreEntries, loreImages } from './lore.ts';
+import { markPictures, splitPictures } from './picture-marks.ts';
 import { FLAG_SCOPE } from './spell.ts';
 import { plainTables, type NamedTable } from './table.ts';
 import type {
   ExportedDocument,
   FoundryExport,
   FoundryExportContext,
+  TextPicture,
+  TextPictures,
 } from './types.ts';
 
 /** Each kind's journal entry. */
@@ -140,6 +144,7 @@ export function rulesToFoundry(
     const pages: Record<string, unknown>[] = [];
     const shown: unknown[] = [];
     const written: Entity[] = [];
+    const textPictures: TextPictures[] = [];
     for (const rec of recs) {
       const name = String(rec.name ?? '?');
       if (rec._copy) {
@@ -151,7 +156,7 @@ export function rulesToFoundry(
         continue;
       }
       try {
-        const entries = pageEntries(kind, rec, {
+        const page = pageEntries(kind, rec, {
           style: ctx.rules === '2024' ? 'one' : 'classic',
           itemFiles: [
             ...(files.siteFiles ?? []),
@@ -159,8 +164,29 @@ export function rulesToFoundry(
             brew,
           ],
         });
-        shown.push(entries, rec.symbolImg);
-        const html = linkedHtml(entries, links);
+        const lore = loreEntries(rec, kind, ctx);
+        const list: TextPicture[] = [];
+        const entries = markPictures(
+          [
+            ...page,
+            ...(page.length && lore.length ? [{ type: 'hr' }] : []),
+            ...lore,
+            ...(rec.symbolImg ? [rec.symbolImg] : []),
+            ...loreImages(rec, kind, ctx),
+          ],
+          name,
+          ctx,
+          list,
+        );
+        shown.push(entries);
+        const html = take(
+          splitPictures(
+            linkedHtml(entries, links),
+            list,
+            pageText(pages.length),
+          ),
+          textPictures,
+        );
         pages.push(rulePage(kind, rec, html, (pages.length + 1) * 100000));
         written.push(rec);
       } catch (err) {
@@ -190,36 +216,38 @@ export function rulesToFoundry(
         flags: { [FLAG_SCOPE]: { kind, exporter: 'rules@1' } },
       },
       notes,
+      ...(textPictures.length && { textPictures }),
     });
   }
+  const tableText = (t: NamedTable, i: number, into: TextPictures[]) => {
+    const list: TextPicture[] = [];
+    const entries = markPictures(
+      [{ ...t.table, type: 'table', name: undefined, caption: undefined }],
+      t.name,
+      ctx,
+      list,
+    );
+    return take(
+      splitPictures(linkedHtml(entries, links), list, pageText(i)),
+      into,
+    );
+  };
   const plain = plainTables((prop) => lib.records(prop) as Entity[]);
   if (plain.length) {
     links.unlinked.clear();
+    const textPictures: TextPictures[] = [];
     documents.push({
       name: 'Tables',
       data: {
         _id: rulesEntryId('table'),
         name: 'Tables',
         pages: plain.map((t, i) =>
-          tablePage(
-            t,
-            linkedHtml(
-              [
-                {
-                  ...t.table,
-                  type: 'table',
-                  name: undefined,
-                  caption: undefined,
-                },
-              ],
-              links,
-            ),
-            (i + 1) * 100000,
-          ),
+          tablePage(t, tableText(t, i, textPictures), (i + 1) * 100000),
         ),
         flags: { [FLAG_SCOPE]: { kind: 'table', exporter: 'rules@1' } },
       },
       notes: unlinkedNotes(links),
+      ...(textPictures.length && { textPictures }),
     });
   }
   return { documents, failed };
