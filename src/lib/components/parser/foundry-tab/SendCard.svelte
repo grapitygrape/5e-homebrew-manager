@@ -145,6 +145,8 @@
   const untold = $derived(
     differences.filter((d) => d.under === 'unknown').length,
   );
+  /** Those of them an Undo can put back before the replacement. */
+  const first = $derived(dropped.filter((l) => l.undo === 'can'));
   const allOf = (docs: readonly LostOne[]) => listNames(docs, docs.length);
   /** Those with edits that an entry's Undo can bring back as things stand, by that entry. */
   const kept = $derived.by(() => {
@@ -391,18 +393,20 @@
               {/if}
               {#if dropped.length}
                 <p>
-                  Only the app still has {allOf(dropped)},
-                  as {dropped.every((l) => l.bySend)
+                  Only the app still has {allOf(dropped)}, as {dropped.every(
+                    (l) => l.bySend,
+                  )
                     ? 'a send'
                     : 'a send or an update'} took {plural(
                     dropped.length,
                     'it',
                     'them',
-                  )} out, and this loses that. Update says what can put {plural(
-                    dropped.length,
-                    'it',
-                    'them',
-                  )} back first.
+                  )} out, and this loses that.
+                  {#if first.length}
+                    Update can put {first.length < dropped.length
+                      ? allOf(first)
+                      : plural(first.length, 'it', 'them')} back first.
+                  {/if}
                 </p>
               {/if}
               {#each kept as { entry, docs } (entry.id)}

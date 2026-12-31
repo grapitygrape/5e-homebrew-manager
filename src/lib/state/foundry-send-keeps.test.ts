@@ -1756,15 +1756,24 @@ describe('what a Replace takes with it, on the card and by the count of the page
       /** What the page names as only the app's. */
       held?: string[];
       said: RegExp;
+      /** The card points to Update, whose Undo can put it back before the Replace. */
+      first?: boolean;
       edits?: [name: string, text: string][];
     }
     const kept =
       /Undo last update can put back [^.]*Wick[^.]*, until the next update of Chandler\./;
-    const onlyApp = /Only the app still has [^.]*Wick[^.]*, and this loses that\./;
+    const onlyApp =
+      /Only the app still has [^.]*Wick[^.]*, and this loses that\./;
     const STATES: [string, State][] = [
       [
         'a send, and no update since: there is nothing to undo',
-        { set: bySend, counted: 2, held: ['Glow', 'Wick'], said: onlyApp },
+        {
+          set: bySend,
+          counted: 2,
+          held: ['Glow', 'Wick'],
+          said: onlyApp,
+          first: true,
+        },
       ],
       [
         'an update, whose Undo works',
@@ -1808,6 +1817,7 @@ describe('what a Replace takes with it, on the card and by the count of the page
           counted: 3,
           held: ['Glow', 'Wick'],
           said: onlyApp,
+          first: true,
           edits: [
             ['Wick', LATER],
             ['Glow', EDIT],
@@ -1889,6 +1899,7 @@ describe('what a Replace takes with it, on the card and by the count of the page
         expect(body).toMatch(said);
         if (onCard !== null) expect(listed).toBe(onCard);
         expect(body).not.toContain('No changes made');
+        expect(body.includes('Update can put')).toBe(!!state.first);
         await tab.send([], { replace: true });
         expect(tab.lastWritten?.error).toBe('');
         expect((await undoAll()).length).toBeLessThanOrEqual(onCard ?? 2);
