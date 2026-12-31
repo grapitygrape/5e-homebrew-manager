@@ -25,7 +25,8 @@
  *   nothing (`isUnused`): a spell's button goes by the spell's own casting time,
  *   range, duration and targets until it says it has its own, and a creature's
  *   flat Armor Class counts for nothing once its override is set. The exporter
- *   writes both, and an edit in Foundry changes one.
+ *   writes both, and an edit in Foundry changes one. Only a field the spell has
+ *   too: whether the button asks to place its area is the button's own.
  *
  * `compareDoc` sees one document. When a part's id changed, a link to it from
  * another document is a difference in that other one, listed like any other.
@@ -230,6 +231,13 @@ const isFeature = (doc: Obj): boolean =>
 const given = (v: unknown): boolean =>
   v !== undefined && v !== null && v !== '';
 
+/**
+ * What a spell has of its own, and dnd5e puts over its buttons' (`_setOverride`
+ * in its activity data). `target.prompt` isn't among them.
+ */
+const OF_SPELL =
+  /^(?:(activation)\.(?:type|value|condition)|(duration)\.(?:value|units|expiry|special|concentration)|(range)\.(?:value|units|special)|(target)\.(?:template|affects)\..+)$/;
+
 /** Neither side's version of a field is used (see WHAT DND5E DOESN'T USE). */
 function isUnused(
   path: string,
@@ -243,7 +251,7 @@ function isUnused(
       given(valueAt(d, 'system.attributes.ac.override')),
     );
   if (kind !== 'activities' || docType !== 'spell' || isRider) return false;
-  const own = /^(activation|duration|range|target)\./.exec(path)?.[1];
+  const own = OF_SPELL.exec(path)?.slice(1).find(Boolean);
   return !!own && [a, b].every((d) => valueAt(d, `${own}.override`) === false);
 }
 

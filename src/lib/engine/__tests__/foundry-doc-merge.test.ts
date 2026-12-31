@@ -529,7 +529,10 @@ it("a part only Foundry has is no difference, but told apart; not one a creature
     type: 'npc',
     system: {},
     items: [
-      { ...lantern, _stats: { compendiumSource: 'Compendium.reef.gear.Item.x' } },
+      {
+        ...lantern,
+        _stats: { compendiumSource: 'Compendium.reef.gear.Item.x' },
+      },
     ],
   };
   const look = (sent: Obj, stored: Obj, foundry: Obj) => {
@@ -556,13 +559,45 @@ describe("what dnd5e doesn't use", () => {
     list(all(sent, { file: set(sent, change) }));
   const bonus = { [`${BUTTON}.type`]: 'bonus' };
 
-  it("isn't listed for a spell's button, which goes by the spell", () => {
-    expect(listed(spell, bonus)).toEqual([]);
+  it.each([
+    ['activation.type', 'action', 'bonus'],
+    ['duration.concentration', false, true],
+    ['range.value', '30', '60'],
+    ['target.template.size', '20', '30'],
+    ['target.affects.count', '1', '2'],
+  ])(
+    "isn't listed for a spell's button, which goes by the spell: %s",
+    (path, was, now) => {
+      const [own] = path.split('.');
+      const sent = set(spell, {
+        [`${SCALDS}.${own}.override`]: false,
+        [`${SCALDS}.${path}`]: was,
+      });
+      expect(listed(sent, { [`${SCALDS}.${path}`]: now })).toEqual([]);
+    },
+  );
+
+  it("is listed for what's the button's own: whether it asks to place the area", () => {
+    const sent = set(spell, {
+      [`${SCALDS}.target`]: { override: false, prompt: true },
+    });
+    const foundry = set(sent, { [`${SCALDS}.target.prompt`]: false });
+    expect(list(all(sent, { foundry }))).toEqual([
+      ['Tide Lantern', 'Placing the area', 'foundry', 'foundry'],
+    ]);
   });
 
   it.each<[string, Obj, Obj]>([
-    ['one that has its own', set(spell, { [`${BUTTON}.override`]: true }), bonus],
-    ['one that gets its own', spell, { ...bonus, [`${BUTTON}.override`]: true }],
+    [
+      'one that has its own',
+      set(spell, { [`${BUTTON}.override`]: true }),
+      bonus,
+    ],
+    [
+      'one that gets its own',
+      spell,
+      { ...bonus, [`${BUTTON}.override`]: true },
+    ],
     [
       'one an enchantment brings',
       set(spell, { 'flags.dnd5e.riders.activity': [SCALD] }),
