@@ -1285,8 +1285,9 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
       {
         path: 'system.identifier',
         type: 'string',
-        description: 'The short name as a slug ("deep").',
-        from: 'shortName',
+        description:
+          'The full name as a slug, without "of" and "the" ("path-deep").',
+        from: 'name',
       },
       {
         path: 'system.classIdentifier',
@@ -3499,8 +3500,8 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
         path: 'system.identifier',
         type: 'string',
         description:
-          'A spell list: its owner\'s identifier, as its item has it (a subclass\'s short name, "deep").',
-        from: 'shortName, name',
+          'A spell list: its owner\'s identifier, as its item has it (a subclass\'s full name without "of" and "the", "path-deep").',
+        from: 'name',
       },
       {
         path: 'system.grouping',

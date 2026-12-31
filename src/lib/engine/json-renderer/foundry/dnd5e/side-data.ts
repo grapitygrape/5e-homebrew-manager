@@ -180,6 +180,7 @@ import {
 import { findInCompendium, renamed } from './links.ts';
 import { type LinkedSpell, linkSpell, withoutSpell } from './feature-spells.ts';
 import { flagRiders } from './magic-variant.ts';
+import { followSubclassNames } from './subclass-names.ts';
 import { applyVariantSideData } from './variant-side-data.ts';
 import type {
   ExportedDocument,
@@ -2999,6 +3000,7 @@ export function applySideDataToExport(
     });
   }
   noteFeatTargets(packs);
+  followSubclassNames(packs);
   return { failed, unsupported: index.unsupported() };
 }
 

@@ -23,21 +23,22 @@
  *   writer in index.ts, for the bridge to set.
  *
  * STAT BLOCKS
- *   A stat block shown in place (`statblock`) of a creature, an item or a
- *   background is embedded where it stood, as dnd5e's own journals embed
- *   them (`@Embed`, decisions 65, 76 and 77): the document a tag of its
+ *   A stat block shown in place (`statblock`) of a creature, an item, a
+ *   background or a spell is embedded where it stood, as dnd5e's own journals
+ *   embed them (`@Embed`, decisions 65, 76, 77 and 81): the document a tag of its
  *   kind links to, the export's own, else the world's. A creature is its
  *   NPC stat block, its name linking to the actor (`caption=false
  *   cite=true statblock`, as the 2024 core books write it); an item or a
  *   background is its description under its name linking to the item
  *   (`caption=false`, as they write a background's; their magic item
  *   lists drop the name too, `cite=false`, only because a heading linking
- *   the item stands above each). So each section a bookmark opens at a
+ *   the item stands above each); a spell the same, with its level, school,
+ *   casting time, range, components and duration (`details`). So each section a bookmark opens at a
  *   stat block shows it.
  *
  * WHAT IT LEAVES OUT
  *   Pictures and maps (`image`, `gallery`), other stat blocks shown in
- *   place (spells, records carried inline…) and one that links nowhere:
+ *   place (records carried inline…) and one that links nowhere:
  *   the first need the files hosted somewhere, the rest are their records'
  *   own documents. Each entry notes how many.
  *
@@ -115,6 +116,7 @@ export const EMBED_OPTIONS: Record<string, string> = {
   creature: 'caption=false cite=true statblock',
   item: 'caption=false',
   background: 'caption=false',
+  spell: 'caption=false details',
 };
 
 /** A stat block shown in place (`statblock`) of a kind `EMBED_OPTIONS`

@@ -49,6 +49,7 @@ import {
 } from '../read/additional-spells.ts';
 import { renderEntry, resolveFile } from '../../api/index.ts';
 import type { Entity } from '../entity.ts';
+import { subclassIdentifier } from '../read/class.ts';
 import { activity, type ActivityData } from './activities.ts';
 import {
   advancementMap,
@@ -552,6 +553,9 @@ export interface SpellListOwner {
   /** The owner's identifier ("fiend", "sea-witch"), as its item has it. */
   identifier: string;
   name: string;
+  /** What its page's id is made from, when not the identifier: a subclass's
+   * short name, so a list sent before keeps its page. */
+  idKey?: string;
 }
 
 /**
@@ -571,6 +575,7 @@ export function spellListPage(
   );
   const spells = new Set<string>();
   const unlinked = new Map<string, Record<string, unknown>>();
+  const listId = `spell-list:${owner.type}:${owner.idKey ?? owner.identifier}`;
   for (const s of expanded.spells) {
     const linked = linkSpell(ctx, s);
     if (linked) spells.add(linked.uuid);
@@ -582,7 +587,7 @@ export function spellListPage(
           ? ctx.findSpell?.(s.name, s.source)?.level
           : undefined;
       unlinked.set(s.name, {
-        _id: stableId(`spell-list:${owner.type}:${owner.identifier}:${s.name}`),
+        _id: stableId(`${listId}:${s.name}`),
         identifier: slug(s.name),
         name: titleCase(s.name),
         system: {
@@ -599,7 +604,7 @@ export function spellListPage(
     );
   return {
     page: {
-      _id: stableId(`spell-list:${owner.type}:${owner.identifier}`),
+      _id: stableId(listId),
       name: `${owner.name} Spells`,
       type: 'spells',
       title: { show: true, level: 1 },
@@ -626,8 +631,9 @@ const LIST_OWNERS: Record<string, (r: Entity) => SpellListOwner> = {
   }),
   subclass: (r) => ({
     type: 'subclass',
-    identifier: slug(String(r.shortName || r.name)),
+    identifier: subclassIdentifier(String(r.name)),
     name: String(r.name),
+    idKey: slug(String(r.shortName || r.name)),
   }),
   race: (r) => {
     // A subrace by dnd5e's name for it ("Hill Dwarf"), as the species writer.

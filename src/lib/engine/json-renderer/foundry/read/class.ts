@@ -184,6 +184,12 @@ export const slugify = (s: string): string =>
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '');
 
+/** A subclass's identifier as dnd5e's 2024 classes write theirs: its full
+ * name without "of" and "the" ("path-berserker"), for either edition
+ * (decision 88). */
+export const subclassIdentifier = (name: string): string =>
+  slugify(untag(name).replace(/\b(?:of|the)\b/gi, ' ')) || slugify(name);
+
 const PROGRESSION: Record<string, CasterProgression> = {
   full: 'full',
   '1/2': 'half',
@@ -1352,7 +1358,7 @@ export function readSubclass(
     page: typeof rec.page === 'number' ? rec.page : undefined,
     className,
     classSource: String(rec.classSource ?? ''),
-    identifier: slugify(shortName),
+    identifier: subclassIdentifier(String(rec.name)),
     classIdentifier: slugify(className),
     intro,
     spellcasting: spellcasting(rec, tableScales),
