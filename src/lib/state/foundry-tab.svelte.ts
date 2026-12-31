@@ -19,8 +19,8 @@
  *   Reading builds the whole book. Where that would hold the editor up at each
  *   save (`page.slowToBuild`), a save is read only once something needs it: a
  *   card is opened or open, `act`, or the cursor rests in a saved entry there's
- *   no row for (`readSoon`), once for each such thing: what gets no row then
- *   never does. Until then (`unreadSave`) no card says what the file was
+ *   no row for (`readSoon`), once for each such thing as it is then: what
+ *   gets no row doesn't until its text is another. Until then (`unreadSave`) no card says what the file was
  *   before: Prepare and Send say to open them, as "Sent" would be of the text
  *   before, and View and Update too, but for what Update has of the log and
  *   the world alone.
@@ -264,8 +264,8 @@ export class FoundryTab {
   #reading: Promise<void> | null = null;
   /** The last save wasn't read, as that would hold the editor up and nothing needed it. */
   #putOff = $state(false);
-  /** What the cursor was in after a read, saved, and had no row: by `#keyOf`. It doesn't go to Foundry, so no save is read for it. */
-  #rowless = new Set<string>();
+  /** What the cursor was in after a read, saved, and had no row: its text, by `#keyOf`. As it is it doesn't go to Foundry, so no save is read for it until it's another: one saved half done gets a row later. */
+  #rowless = new Map<string, string>();
   /** `act` is saving, and reads the file itself after. */
   #saving = false;
   #acting = $state(false);
@@ -496,11 +496,19 @@ export class FoundryTab {
       this.#image(),
       { ...card, id: 'prepare', line: UNREAD },
       // "Sent" would be of the text before, and no other card says it changed.
-      asIs(send) ? send : { ...card, id: 'send', line: UNREAD },
+      // What runs is said, whatever was saved meanwhile.
+      asIs(send) || this.doing === 'send'
+        ? send
+        : { ...card, id: 'send', line: UNREAD },
       asIs(view) || !world
         ? view
         : { ...card, id: 'view', line: `Open to look in ${world.world}` },
-      asIs(update) || !world || updating.inModule || isLost
+      asIs(update) ||
+      !world ||
+      updating.inModule ||
+      isLost ||
+      this.doing === 'update' ||
+      this.doing === 'undo'
         ? { ...update, next: isLost }
         : {
             ...card,
@@ -1337,8 +1345,13 @@ export class FoundryTab {
     if (!this.page || this.#saving || this.page.busy) return;
     this.#closeLost();
     if (saved === this.#read) return;
+    // Not one after a read that failed: that would leave its reason standing.
     this.#putOff =
-      !needed && this.#read >= 0 && this.page.slowToBuild && !this.#held;
+      !needed &&
+      this.#read >= 0 &&
+      this.page.slowToBuild &&
+      !this.#held &&
+      !this.page.loadError;
     if (this.#putOff) return;
     this.#read = saved;
     await this.#track(this.page.open());
@@ -1347,7 +1360,7 @@ export class FoundryTab {
     const at = this.#at;
     const isLast = this.#read === this.#saved;
     if (isLast && at && !at.dirty && !this.page.loadError && !this.row)
-      this.#rowless.add(this.#keyOf(at));
+      this.#rowless.set(this.#keyOf(at), JSON.stringify(at.entity));
   }
 
   /**
@@ -1360,7 +1373,7 @@ export class FoundryTab {
     if (page.loadError) {
       this.#read = -1;
       void this.read(this.#saved);
-    } else void this.#track(page.refresh());
+    } else void this.#track(page.refresh()).catch(() => undefined);
   }
 
   /** The last save isn't read yet: nothing needed it, and the cards say so. */
@@ -1376,7 +1389,8 @@ export class FoundryTab {
       !this.#at.dirty &&
       !this.row &&
       !this.page?.busy &&
-      !this.#rowless.has(this.#keyOf(this.#at))
+      this.#rowless.get(this.#keyOf(this.#at)) !==
+        JSON.stringify(this.#at.entity)
     );
   }
 
@@ -1455,8 +1469,9 @@ export class FoundryTab {
 
   /**
    * Read the last save for something that needs it, after whatever is being
-   * read now: a refresh isn't a read of the save. Stops when a read fails or
-   * can't start, so it never goes round for nothing; the next press tries again.
+   * read now: a refresh isn't a read of the save, also one that fails. Stops
+   * when the read of the save fails or can't start, so it never goes round for
+   * nothing; the next press tries again.
    */
   async #readSave(): Promise<void> {
     while (this.#behind) {
@@ -1464,7 +1479,7 @@ export class FoundryTab {
       try {
         await this.#catchUp();
       } catch {
-        return;
+        if (!waited) return;
       }
       if (!waited && this.#read === read) return;
     }

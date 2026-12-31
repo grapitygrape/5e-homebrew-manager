@@ -466,7 +466,7 @@
 
     <!-- ── Result ────────────────────────────────────────────────── -->
     {#if outcome}
-      {#each outcome.warnings as w (w)}
+      {#each outcome.warnings as w, i (i)}
         <p class="export-warning" data-slot="export-warning">{w}</p>
       {/each}
       {#if moduleInfo}

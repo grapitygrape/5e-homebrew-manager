@@ -1328,6 +1328,73 @@ describe('A save of a book that is slow to build', () => {
     expect(builds).toBe(2);
   });
 
+  it('reads again for one of those once its text is another: it was saved half done', async () => {
+    const tab = await slowTab();
+    const deck = (more: object = {}) => ({
+      prop: 'deck',
+      entity: { name: 'Ash Deck', source: 'TTR', ...more },
+      dirty: false,
+    });
+    const rested = async () => {
+      const off = tab.readSoon();
+      await vi.advanceTimersByTimeAsync(500);
+      off();
+    };
+    tab.follow(deck());
+    await tab.read(2);
+    await rested();
+    expect(builds).toBe(2);
+    expect(tab.nothing).toBe("This doesn't go to Foundry.");
+    tab.follow(deck({ cards: ['Soot|Ash Deck|TTR'] }));
+    await tab.read(3);
+    expect(tab.nothing).toBe('Reading the file…');
+    await rested();
+    expect(builds).toBe(3);
+    // As it was read: not again.
+    await tab.read(4);
+    await rested();
+    expect(builds).toBe(3);
+  });
+
+  it('still says a send is running', async () => {
+    const tab = await slowTab();
+    (tab.page as { sending: string | null }).sending = 'embers';
+    expect(lines(tab).send).toBe('Sending…');
+    await tab.read(2);
+    expect(tab.unreadSave).toBe(true);
+    expect(lines(tab).send).toBe('Sending…');
+  });
+
+  it("reads the next save when the last one couldn't be read", async () => {
+    const tab = await slowTab();
+    const page = tab.page as { loadError: string };
+    page.loadError = 'Not there.';
+    onDisk = () => {
+      builds++;
+      page.loadError = '';
+    };
+    await tab.read(2);
+    expect(builds).toBe(2);
+    expect(tab.nothing).toBe('');
+  });
+
+  it('reads the save for a card that waited for a drawing that failed', async () => {
+    let fail!: (why: Error) => void;
+    extra = {
+      slowToBuild: true,
+      refresh: () => new Promise<void>((_, no) => (fail = no)),
+    };
+    builds = 0;
+    onDisk = () => void builds++;
+    const tab = await tabOf();
+    await tab.read(2);
+    tab.refresh();
+    tab.open = 'prepare';
+    fail(new Error('The disk went away.'));
+    await settle();
+    expect(builds).toBe(2);
+  });
+
   it('keeps what Update says of the log and the world: missing there, to get back', async () => {
     missing = new Set(ALL.map((key) => uuid(key)));
     read();
