@@ -29,8 +29,8 @@
  *   Only the editor writes it (`deps.fields`), so Ctrl+Z and what's typed
  *   meanwhile are safe. `changeFile` is that for Foundry's values, from inside
  *   `act`: written and saved, what was prepared moved along with the text, and
- *   the file read again, so all here is of the new text. Without it nothing is
- *   offered for the file (`canChangeFile`).
+ *   the file read again, so all here is of the new text. Nothing is offered for
+ *   the file while the editor can't save it (`canChangeFile`).
  *
  * WHAT COMES NEXT
  *   Each card says whether it's something to do now (`next`); `cards` leaves
@@ -271,6 +271,8 @@ type OfFields = [
 
 /** The editor, for what changes a record's fields in the file (`ParserController.fields`). */
 export interface FieldsEditor {
+  /** It can save the file: one it only shows can't be. */
+  canSave: () => boolean;
   /** Why they can't be changed now; '' when they can. Changes nothing. */
   whyNot: (...of: OfFields) => Promise<string>;
   /** Change and save them. `no`: why that couldn't be, and then nothing changed. */
@@ -1523,7 +1525,7 @@ export class FoundryTab {
 
   /** Values from Foundry can go into the file. */
   get canChangeFile(): boolean {
-    return !!this.#fields;
+    return !!this.#fields?.canSave();
   }
 
   /** Whether an entry's record has these values already. */
@@ -1539,7 +1541,9 @@ export class FoundryTab {
     sets: readonly FieldSet[],
   ): Promise<string> {
     if (this.#hasNow(record, sets)) return '';
-    return this.#fields!.whyNot(this.page!.file, record, sets);
+    if (!this.#fields)
+      return 'Open it in the Homebrew Builder and try again there.';
+    return this.#fields.whyNot(this.page!.file, record, sets);
   }
 
   /**

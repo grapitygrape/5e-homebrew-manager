@@ -536,6 +536,8 @@ export class EntryUpdate {
       page!.versionOf(row),
       page!.written,
       this.#anew[targetOf(row, world)] ?? 0,
+      // What's offered for the file goes by it.
+      this.#tab.canChangeFile,
     ].join('\n');
   }
 
@@ -1452,10 +1454,6 @@ export class EntryUpdate {
         check: async (file, stays) => {
           const does = putBackIn(page.brew, file, stays);
           if (!stays) {
-            if (!this.#tab.canChangeFile)
-              throw new Error(
-                'This update also changed the homebrew file. Open that in the Homebrew Builder and undo it there.',
-              );
             const sets = setsOf(file, does);
             const no =
               sets.length && (await this.#tab.whyNotChange(file.record, sets));

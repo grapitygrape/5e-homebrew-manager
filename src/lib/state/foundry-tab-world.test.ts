@@ -107,6 +107,8 @@ const typed = {
   text: '',
   /** Why it can't be written; '' when it can. */
   no: '',
+  /** The editor only shows it. */
+  readOnly: false,
   /** Runs once it's known whether it can. */
   asked: (): void => undefined,
 };
@@ -114,10 +116,11 @@ const typed = {
 const plan: (
   ...of: Parameters<FieldsEditor['change']>
 ) => ReturnType<typeof planFields> | { no: string } = (_file, record, sets) =>
-  typed.no
-    ? { no: typed.no }
+  typed.no || typed.readOnly
+    ? { no: typed.no || "This file can't be changed from here." }
     : (planFields(typed.text, record, sets) ?? { no: "It isn't as it was." });
 const fields: FieldsEditor = {
+  canSave: () => !typed.readOnly,
   whyNot: async (...of) => {
     const got = plan(...of)!;
     typed.asked();
@@ -229,7 +232,12 @@ beforeEach(() => {
     calls: [],
     isFull: false,
   });
-  Object.assign(typed, { text: '', no: '', asked: () => undefined });
+  Object.assign(typed, {
+    text: '',
+    no: '',
+    readOnly: false,
+    asked: () => undefined,
+  });
 });
 
 /** The one entry the file has. */
@@ -2181,6 +2189,27 @@ describe("a value of Foundry's that the file has a field for", () => {
     expect(tab.updating.result).toMatchObject({ error: '', saved: 1 });
     expect(disk.edits).toMatchObject([{ what: 'Range' }]);
     expect(typed.text).toBe(layout(120));
+  });
+
+  it("is saved in the app while the editor can't save the file, and offered for it once it can", async () => {
+    await edited();
+    typed.readOnly = true;
+    const shown = await opened();
+    expect(shown.updating.savings[idOf(shown, 'Range')].label).toBe(
+      'Use this in every send to Foundry',
+    );
+    tick(shown, 'Range');
+    await press(shown);
+    expect(shown.updating.result).toMatchObject({ error: '', saved: 1 });
+    expect(disk.edits).toMatchObject([{ what: 'Range' }]);
+    expect(typed.text).toBe(layout(120));
+
+    await undo(shown);
+    typed.readOnly = false;
+    await shown.updating.compareOnce();
+    expect(shown.updating.savings[idOf(shown, 'Range')].label).toBe(
+      'Change it in this file too',
+    );
   });
 
   it('goes with one for the app and one for Foundry in one press, and one Undo takes all of it back', async () => {

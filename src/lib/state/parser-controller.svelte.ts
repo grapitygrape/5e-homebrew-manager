@@ -1123,6 +1123,7 @@ export class ParserController implements BuilderFile {
 
   /** For the Foundry tab. */
   readonly fields: FieldsEditor = {
+    canSave: () => this.canSave && !this.isNew,
     whyNot: async (...of) => {
       const plan = await this.#planFields(...of);
       return 'no' in plan ? plan.no : '';
