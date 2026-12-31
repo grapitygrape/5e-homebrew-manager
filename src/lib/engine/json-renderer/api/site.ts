@@ -204,7 +204,7 @@ export function siteDataPaths(
   {
     castSpells = false,
   }: {
-    /** Also the spells its creatures cast, the items they carry, the base
+    /** Also the lore its creatures' copies, the spells its creatures cast, the items they carry, the base
      * items its own items take their numbers from and the decks of the cards
      * its text tags (the Foundry export copies them when a world's compendia
      * lack them, and writes the decks with it). */
@@ -305,6 +305,31 @@ export function siteDataPaths(
     })
   )
     add('legroup', {});
+  // The official lore a creature's or vehicle's own copies or names.
+  if (castSpells)
+    for (const [prop, fluffProp] of [
+      ['monster', 'monsterFluff'],
+      ['vehicle', 'vehicleFluff'],
+    ]) {
+      const list = (p: string) => {
+        const l = (file as Rec | null)?.[p];
+        return Array.isArray(l) ? (l as Rec[]) : [];
+      };
+      const written = list(fluffProp);
+      const ownLore = new Set(written.map((r) => key(r)));
+      const cap = fluffProp[0].toUpperCase() + fluffProp.slice(1);
+      for (const ref of [
+        ...written.map((r) => r?._copy),
+        ...list(prop).flatMap((r) => {
+          const own = r?.fluff as Rec | undefined;
+          return [own?.[`_${fluffProp}`], own?.[`_append${cap}`]];
+        }),
+      ] as (Rec | undefined)[]) {
+        if (!ref?.name || ownLore.has(key(ref))) continue;
+        if (INDEXED[fluffProp]) add(fluffProp, ref);
+        else paths.add(FLUFF_FILES[fluffProp]);
+      }
+    }
   if (castSpells)
     for (const mon of ((file as Rec | null)?.monster as Rec[] | undefined) ??
       [])

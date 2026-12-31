@@ -25,7 +25,7 @@
  *
  *   Its legendary group's lair actions are features activated "lair", with
  *   the text around them as a "Lair Actions" feature and the regional
- *   effects in the biography. A boss whose Hit Points are "N (formula) plus
+ *   effects in the biography, under its lore. A boss whose Hit Points are "N (formula) plus
  *   N per player character" gets N (noted); its epic actions are legendary
  *   actions with one legendary action a round written (one player
  *   character, as its Hit Points), noted to be set to the party size.
@@ -46,6 +46,7 @@ import { spellcastingItems } from './creature-spellcasting.ts';
 import { gearItems, shieldBonus } from './creature-gear.ts';
 import { conditionKey } from './item-effects.ts';
 import { stableId } from './ids.ts';
+import { loreText } from './lore.ts';
 import { FLAG_SCOPE } from './spell.ts';
 import { SKILLS } from './traits.ts';
 import type { ExportedDocument, FoundryExportContext } from './types.ts';
@@ -387,12 +388,14 @@ export function creatureToFoundry(
         alignment: r.alignment,
         cr: r.cr,
         type: typeData(r, notes),
-        // A rating's words, and a lair's regional effects, which no item holds.
+        // What no item holds: a rating's words, its lore and a lair's regional
+        // effects. Its pictures come last, once copied (`pictures.ts`).
         biography: {
           value:
             (r.crText
               ? renderEntry(`{@b Challenge Rating:} ${r.crText}`, 'foundry')
               : '') +
+            loreText(rec, 'monster', ctx) +
             (Array.isArray(group?.regionalEffects)
               ? `<h2>Regional Effects</h2>${renderEntry(group.regionalEffects as never, 'foundry')}`
               : ''),

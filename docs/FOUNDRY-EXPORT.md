@@ -458,7 +458,7 @@ run from a text, whose file it made itself, writes them unasked.
 | `src/lib/state/source-fixes.svelte.ts` | Fixes to the homebrew file: how many wait, writing them all, and the undo. |
 | `src/lib/engine/foundry/left-out.ts` | **Pure.** The entries of kinds the exporter can't write, for the page to name. |
 | `src/lib/components/FoundryExportModal.svelte` | "More options": a compendium name for each type that gets something (types the exporter can't write yet are listed too), an empty-first option, exporting as a module, progress, and the result with what the exporter couldn't carry over. |
-| `src/lib/foundry-pictures.ts` | Copies the items' pictures through the bridge and sets their icons ("Item pictures" below). |
+| `src/lib/foundry-pictures.ts` | Copies the entries' pictures through the bridge and puts them in: item icons, and the end of a biography ("Pictures" below). |
 | `foundry-homebrew-bridge/scripts/write.js`, `scripts/lib/write.js` | The writer in Foundry. `lib/write.js` is pure: pack names, and the replace/create/refuse plan. |
 
 ## The world shapes the export
@@ -520,14 +520,17 @@ Spell lists (a class's or subclass's spells, as dnd5e `spells` pages in a
 bridge registers every export's pages on each client's `ready`
 (`spell-lists.js`), and again when an export writes them.
 
-## Item pictures
+## Pictures
 
-An item whose homebrew shows a picture gets it as its icon. The exporter
-names the web picture and where its copy goes (`ExportedDocument.picture`),
-the bridge (1.17.0, `pictureCopy`) copies it into Foundry's
-`assets/item-imports`, and `usePictures` sets the icon on the documents whose
-picture arrived. A copy that fails keeps dnd5e's default icon. A picture
-already in the folder isn't copied again. `src/lib/foundry-pictures.ts` runs
+An item whose homebrew shows a picture gets it as its icon. A creature's or
+vehicle's pictures all go at the end of its biography, each with its title and
+artist under it; its portrait and token stay dnd5e's default. The exporter
+names the web pictures and where their copies go (`picturesOf`), the bridge
+(1.17.0, `pictureCopy`) copies them into Foundry's `assets/item-imports`, and
+`usePictures` puts in the ones that arrived. When a copy fails, an item keeps
+dnd5e's default icon and a biography goes without that picture. A biography
+edited in Foundry is sent as it was saved, with the pictures it had then. A
+picture already in the folder isn't copied again. `src/lib/foundry-pictures.ts` runs
 this between building and writing; whatever goes wrong is one line in the
 result, never a failed export. With an older bridge no pictures are copied.
 
@@ -672,7 +675,7 @@ A vehicle is a `vehicle` actor, whichever of the site's six layouts it has:
 | `trait`, `action`, `bonus`, `reaction` | features |
 | sections of the text headed Traits, Actions or Weapons | the same as those fields |
 | any other text | the biography |
-| `fluff`, or the file's `vehicleFluff` | its lore, under that text; pictures are left out |
+| `fluff`, or the file's `vehicleFluff` | its lore, under that text, then its pictures |
 
 Choices made, and why:
 
@@ -706,7 +709,12 @@ The sheet shows what the stat block prints:
 - **No Challenge Rating** means no proficiency bonus in dnd5e, so the bonuses are
   written whole. One that goes by its owner's bonus isn't: its summon gives it.
 
-A creature's lore isn't sent.
+## A creature's biography
+
+In this order: a Challenge Rating's words, its lore (`fluff`, or the file's
+`monsterFluff`), its lair's regional effects, and its pictures. Lore copied from
+an official creature is loaded and sent too. A stat block shown in the lore is a
+link to it.
 
 ## Rewards
 

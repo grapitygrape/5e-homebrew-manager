@@ -74,6 +74,7 @@ import { itemExported, itemId } from './item.ts';
 import { isGenericVariant, variantId } from './magic-variant.ts';
 import { optionalFeatureId } from './optionalfeature.ts';
 import { rewardId } from './reward.ts';
+import { LORE_PROPS, loreEntries } from './lore.ts';
 import { lineageId, raceId, speciesName } from './race.ts';
 import { spellId } from './spell.ts';
 import { trapId } from './trap.ts';
@@ -613,7 +614,12 @@ export function linkDescriptions(
         for (const [k, v] of Object.entries(n))
           if (!NOT_TEXT.has(k)) collect(v);
     };
-    for (const doc of pack.documents) collect(doc.origin?.record);
+    for (const { origin } of pack.documents) {
+      collect(origin?.record);
+      // Lore is mostly beside the record, in the file's fluff.
+      if (origin && LORE_PROPS[origin.prop])
+        collect(loreEntries(origin.record as Entity, origin.prop, ctx));
+    }
     const plains = [...swaps.keys()].filter((p) => p.trim());
     if (!plains.length) continue;
     // One pass, longest first, so a link is never made inside another.

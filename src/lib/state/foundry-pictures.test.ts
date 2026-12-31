@@ -115,7 +115,7 @@ describe('bringPictures', () => {
       'Leaf Belt',
     ].map((n, i) => doc(n, `p-${i}`));
     expect(await bringPictures(docs, 'c1', io)).toBe(
-      "4 of 5 item pictures couldn't be copied into Foundry, so those items keep the default icon: Fern Cloak (its site answered 404); Bark Hat (its site answered 404); Reed Boots (its site answered 404); 1 more.",
+      "4 of 5 pictures couldn't be copied into Foundry, so they're left out (an item keeps the default icon): Fern Cloak (its site answered 404); Bark Hat (its site answered 404); Reed Boots (its site answered 404); 1 more.",
     );
     expect(docs.map((d) => d.data.img)).toEqual([
       pathOf('p-0'),
@@ -142,7 +142,7 @@ describe('bringPictures', () => {
     });
     const docs = [doc('ring'), doc('cloak')];
     expect(await bringPictures(docs, 'c1', io)).toMatch(
-      /^1 of 2 item pictures .*: Foundry did not answer within 15s\.$/,
+      /^1 of 2 pictures .*: Foundry did not answer within 15s\.$/,
     );
     expect(docs.map((d) => d.data.img)).toEqual([pathOf('ring'), undefined]);
   });

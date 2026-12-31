@@ -4,7 +4,7 @@
  * FLOW
  *   read the file → ask the world what it supports (worldInfo) → open or make
  *   each compendium (packOpen), so documents can link into it → build the
- *   documents (json-renderer/foundry, pure) → copy the items' pictures into
+ *   documents (json-renderer/foundry, pure) → copy the entries' pictures into
  *   Foundry (foundry-pictures.ts) → write each compendium's documents in
  *   batches (packWrite) so every command finishes well inside the bridge's
  *   timeout and progress can show.
@@ -98,6 +98,7 @@ import {
   exportableTypes,
   exportForFoundry,
   FOUNDRY_TYPES,
+  picturesOf,
   usePictures,
   writeBatches,
   type ExportedDocument,
@@ -415,8 +416,8 @@ export interface ExportIo {
   /** Reads documents back from a compendium (bridge 1.20.0; fails with an
    * older one). None: a send keeps no copy of what Foundry stored. */
   readPack?: typeof readFoundryPack;
-  /** Copies the items' pictures into Foundry. None: they keep the default
-   * icon. */
+  /** Copies the entries' pictures into Foundry. None: items keep the default
+   * icon, and biographies have only their text. */
   pictures?: PictureIo;
 }
 
@@ -665,7 +666,7 @@ export async function buildForWorld(
   const unedited = new Map(only(plain).flatMap((p) => p.documents.map((d) => [keyOf(p, d), structuredClone(d.data) as Obj] as const)));
   if (io.pictures) {
     const documents = packs.flatMap((p) => p.documents);
-    usePictures(documents, new Set(documents.flatMap((d) => d.picture?.path ?? [])));
+    usePictures(documents, new Set(documents.flatMap((d) => picturesOf(d).map((p) => p.path))));
   }
   return { packs, unedited, aside, on, warnings };
 }
@@ -766,7 +767,7 @@ export async function runFoundryExport(
       sending.flatMap((p) => p.documents),
       req.clientId,
       io.pictures,
-      (done, total) => progress('Copying item pictures', done, total),
+      (done, total) => progress('Copying pictures', done, total),
     );
     if (warning) warnings.push(warning);
   }

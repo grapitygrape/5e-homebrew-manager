@@ -11,6 +11,7 @@ Send to Foundry and Build New Source aren't released yet. To release them:
 - Send to Foundry: tables a book shows by name come through. They sit in the text where the book has them, and tables without dice are also in a Tables journal.
 - Export to Foundry: each book's compendia sit in a folder named for it, with short names ("Spells") in a fixed order, a colour per book and shaded spell levels; a parent folder and the colours are in Settings. A deck's cards always go with it, and site card art shows. Bridge 1.16.0.
 - Export to Foundry: an item with a picture in its homebrew gets it as its icon, copied into Foundry's `assets/item-imports`. Bridge 1.17.0.
+- Send to Foundry: a creature's or vehicle's lore is in its biography, with its pictures and their artists at the end.
 - Export to Foundry: you can name the book's compendium folder, and it never shares a folder with another module's of the same name. Bridge 1.19.0.
 - Export to Foundry leaves alone a compendium you duplicated, moved to another folder or made yourself, so sending a book again only updates its own.
 - Export to Foundry: items that come with a subclass, species or other feature get their own Items compendium. Each file has its own Manual Steps journal.

@@ -27,6 +27,7 @@ export {
   GAP_KINDS,
   IMPORT_FOLDER,
   MODEL_GAP_KINDS,
+  picturesOf,
   usePictures,
   writeBatches,
 } from './dnd5e/index.ts';

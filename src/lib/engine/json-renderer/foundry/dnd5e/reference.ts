@@ -917,8 +917,8 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
         path: 'system.details.biography.value',
         type: 'html',
         description:
-          'A Challenge Rating with words to it ("4 (CR 3 without legendary actions)") as printed, and its lair\'s regional effects.',
-        from: 'cr, legendaryGroup',
+          'A Challenge Rating with words to it ("4 (CR 3 without legendary actions)") as printed, its lore, its lair\'s regional effects, then its pictures, copied into Foundry.',
+        from: 'cr, fluff, monsterFluff, legendaryGroup',
       },
       {
         path: 'system.details.biography.public',
@@ -1425,7 +1425,8 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
       {
         path: 'system.details.biography.value',
         type: 'html',
-        description: 'The text that is none of its parts, then its lore.',
+        description:
+          'The text that is none of its parts, its lore, then its pictures, copied into Foundry.',
         from: 'action, other, entries, fluff, vehicleFluff',
       },
       {

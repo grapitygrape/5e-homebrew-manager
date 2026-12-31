@@ -107,7 +107,7 @@ renames it. When the book's compendia all sit somewhere else, `stays` names
 that folder: an export leaves them there. The book's folder is only ever one the bridge made: beside another
 of the same name, such as an official module's, it is called "… (Homebrew)", so
 deleting one can't delete the other's compendia.
-Since module 1.17.0 (feature `pictureCopy`) `pictureCopy` copies the items'
+Since module 1.17.0 (feature `pictureCopy`) `pictureCopy` copies an export's
 pictures into `Data/assets/item-imports`: the GM's browser fetches each one
 and saves it with Foundry's upload. The rules are in
 `scripts/lib/pictures.js`: http(s) addresses and that one folder only, real

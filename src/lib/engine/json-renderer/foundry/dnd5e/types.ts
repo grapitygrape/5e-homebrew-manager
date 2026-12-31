@@ -122,7 +122,7 @@ export interface FoundryExportContext {
   /** A creature's legendary group by name and source (`exportForFoundry`
    * sets it from the file and the files loaded with it). */
   findLegendaryGroup?: (name: string, source: string) => Entity | undefined;
-  /** A record's lore, in it or in the fluff (`vehicleFluff`) of the file and
+  /** A record's lore, in it or in the fluff (`monsterFluff`) of the file and
    * the files loaded with it (`exportForFoundry` sets it). */
   findFluff?: (prop: string, rec: Entity) => Fluff | null;
   /** Whether the exported file (or a file loaded with it) has this record,
@@ -208,6 +208,14 @@ export interface ExportGap {
 }
 
 /** One document, ready for the bridge to write. */
+/** Pictures for the end of a biography, and the biography they go under. */
+export interface BiographyPictures {
+  /** The biography as exported. One that isn't this any more (an edit made in
+   * Foundry, which has its own pictures) gets none. */
+  under: string;
+  list: { url: string; path: string; html: string }[];
+}
+
 export interface ExportedDocument {
   name: string;
   /** Foundry document data (`toObject()` shape) with a stable `_id`. */
@@ -241,6 +249,12 @@ export interface ExportedDocument {
    * calls `usePictures`.
    */
   picture?: { url: string; path: string };
+  /**
+   * The pictures that go at the end of its biography (creatures, vehicles),
+   * in order. Like `picture`, none is in `data` until the host has copied it
+   * and calls `usePictures`.
+   */
+  biographyPictures?: BiographyPictures;
   /**
    * Its folder inside the compendium, outermost first ("Wizard", "Class
    * Features"). A writer may set it (a book when the file has several);

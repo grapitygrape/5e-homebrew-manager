@@ -90,7 +90,7 @@ export type {
   RecordKey,
 } from './types.ts';
 export { GAP_KINDS, MODEL_GAP_KINDS } from './gaps.ts';
-export { IMPORT_FOLDER, usePictures } from './pictures.ts';
+export { IMPORT_FOLDER, picturesOf, usePictures } from './pictures.ts';
 
 export interface FoundryTypeWriter {
   /** The brew array key. */
@@ -653,7 +653,8 @@ export function exportForFoundry(
   const side = applySideDataToExport(packs, sideIndex, ctx);
   failed.push(...side.failed);
   for (const pack of packs) for (const doc of pack.documents) keepRolled(doc);
-  // The picture to copy for each item's icon, where side data gave no art.
+  // The pictures to copy: an item's icon, where side data gave no art, and
+  // those at the end of a creature's or vehicle's biography.
   addPictures(packs, ITEM_WRITER_PROPS, brew, opts.dependencies ?? [], ctx);
   // Folders inside each compendium, from the records the documents came
   // from (their origins).

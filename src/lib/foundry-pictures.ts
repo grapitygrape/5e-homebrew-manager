@@ -2,10 +2,11 @@
  * lib/foundry-pictures.ts — an export's pictures, copied into Foundry before
  * its documents are written.
  *
- * The exporter says which web picture is each item's icon and where its copy
- * goes (`ExportedDocument.picture`). The world's bridge copies them
- * (`pictureCopy`, module 1.17.0), and the documents whose picture is there
- * then get it as their icon (`usePictures`); the rest keep dnd5e's default.
+ * The exporter says which web pictures a document shows and where their copies
+ * go (`picturesOf`): an item's icon, and the ones at the end of a creature's or
+ * vehicle's biography. The world's bridge copies them (`pictureCopy`, module
+ * 1.17.0), and the documents then get those that are there (`usePictures`). An
+ * item without its picture keeps dnd5e's default icon; a biography goes without.
  *
  * Nothing here fails an export: what went wrong comes back as one line for
  * its warnings.
@@ -15,6 +16,7 @@ import {
   type PictureCopy,
 } from '#lib/engine/foundry/types.ts';
 import {
+  picturesOf,
   usePictures,
   type ExportedDocument,
 } from '#lib/engine/json-renderer/foundry/index.ts';
@@ -48,7 +50,7 @@ const NAMED = 3;
 const plural = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`;
 
 /**
- * Copies the documents' pictures and sets the icon of each one that arrived.
+ * Copies the documents' pictures and puts in each one that arrived.
  * Returns a line for the export's warnings, or '' when all went well.
  */
 export async function bringPictures(
@@ -57,14 +59,15 @@ export async function bringPictures(
   io: PictureIo,
   onProgress?: (done: number, total: number) => void,
 ): Promise<string> {
-  // Items that share a picture share its copy.
+  // Documents that share a picture share its copy.
   const wanted = new Map<string, PictureCopy>();
   const names = new Map<string, string>();
-  for (const { name, picture, data } of documents) {
-    if (!picture || data.img || wanted.has(picture.path)) continue;
-    wanted.set(picture.path, { url: picture.url, path: picture.path });
-    names.set(picture.path, name);
-  }
+  for (const doc of documents)
+    for (const { url, path } of picturesOf(doc)) {
+      if (wanted.has(path)) continue;
+      wanted.set(path, { url, path });
+      names.set(path, doc.name);
+    }
   if (!wanted.size) return '';
 
   const total = wanted.size;
@@ -74,7 +77,7 @@ export async function bringPictures(
   try {
     const features = await io.bridgeFeatures(clientId);
     if (!features.includes(BRIDGE_FEATURES.pictureCopy))
-      return "Item pictures weren't copied: this world's bridge module is older than 1.17.0. Deploy the bridge, reload the world and export again to add them.";
+      return "Pictures weren't copied: this world's bridge module is older than 1.17.0. Deploy the bridge, reload the world and export again to add them.";
     let stuck = 0;
     while (wanted.size) {
       onProgress?.(total - wanted.size, total);
@@ -102,5 +105,5 @@ export async function bringPictures(
     .map((f) => `${names.get(f.name) ?? f.name} (${f.error})`);
   if (failed.length > NAMED) why.push(`${failed.length - NAMED} more`);
   if (stopped) why.push(stopped);
-  return `${missing} of ${plural(total, 'item picture')} couldn't be copied into Foundry, so those items keep the default icon: ${why.join('; ')}${/[.!?]$/.test(why.at(-1) ?? '') ? '' : '.'}`;
+  return `${missing} of ${plural(total, 'picture')} couldn't be copied into Foundry, so they're left out (an item keeps the default icon): ${why.join('; ')}${/[.!?]$/.test(why.at(-1) ?? '') ? '' : '.'}`;
 }

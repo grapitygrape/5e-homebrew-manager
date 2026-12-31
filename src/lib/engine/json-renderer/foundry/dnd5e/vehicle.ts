@@ -27,7 +27,6 @@
  *   - Pure.
  */
 import { renderEntry } from '../../api/index.ts';
-import { fluffEntries } from '../../core/fluff.ts';
 import type { Entity } from '../entity.ts';
 import { slugify } from '../read/class.ts';
 import { ABILITIES } from '../read/creature.ts';
@@ -42,6 +41,7 @@ import { conditionTraits, damage, SIZE, TOKEN } from './creature.ts';
 import { featureItems } from './creature-items.ts';
 import { stableId } from './ids.ts';
 import { itemToFoundry, price } from './item.ts';
+import { loreText } from './lore.ts';
 import { FLAG_SCOPE } from './spell.ts';
 import type { ExportedDocument, FoundryExportContext } from './types.ts';
 
@@ -146,8 +146,6 @@ export function vehicleToFoundry(
     if (speed[m] != null) movement[m] = String(speed[m]);
   const { length, width, text: dimensions } = v.dimensions;
   const text = [...(v.sizeText ? [`Size: ${v.sizeText}`] : []), ...v.text];
-  const fluff = ctx.findFluff?.('vehicleFluff', rec);
-  const lore = fluff ? fluffEntries(v.name, fluff) : [];
 
   const data = {
     _id: id,
@@ -198,10 +196,9 @@ export function vehicleToFoundry(
         type: v.type,
         biography: {
           // What its text says in play, then its lore.
-          value: [text, lore]
-            .filter((x) => x.length)
-            .map((x) => renderEntry(x as never, 'foundry'))
-            .join(''),
+          value:
+            (text.length ? renderEntry(text as never, 'foundry') : '') +
+            loreText(rec, 'vehicle', ctx),
           public: '',
         },
       },

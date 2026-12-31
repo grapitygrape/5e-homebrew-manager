@@ -750,7 +750,7 @@ describe('Export to Foundry: item pictures (bridge 1.17.0)', () => {
     expect(String(img['Fern Ring'])).not.toMatch(/item-imports/);
     expect(out.warnings).toHaveLength(1);
     expect(out.warnings[0]).toMatch(/Fern Ring \(its site answered 404\)/);
-    expect(steps).toContain('Copying item pictures');
+    expect(steps).toContain('Copying pictures');
   });
 
   it('exports without them to an older bridge, saying so once', async () => {
