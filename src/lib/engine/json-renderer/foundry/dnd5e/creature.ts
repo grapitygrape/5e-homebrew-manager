@@ -50,7 +50,7 @@ import { FLAG_SCOPE } from './spell.ts';
 import { SKILLS } from './traits.ts';
 import type { ExportedDocument, FoundryExportContext } from './types.ts';
 
-const SIZE: Record<string, string> = {
+export const SIZE: Record<string, string> = {
   T: 'tiny',
   S: 'sm',
   M: 'med',
@@ -60,7 +60,7 @@ const SIZE: Record<string, string> = {
 };
 
 /** A token's squares by size. */
-const TOKEN: Record<string, number> = {
+export const TOKEN: Record<string, number> = {
   tiny: 0.5,
   sm: 1,
   med: 1,
@@ -118,13 +118,23 @@ function languageKeys(name: string): string[] {
   return [LANGUAGES[name.toLowerCase()] ?? ''];
 }
 
-function damage(t: CreatureReading['immune'], custom: string[] = []) {
+export function damage(t: CreatureReading['immune'], custom: string[] = []) {
   return {
     value: t.types,
     bypasses: t.bypasses.map((b) => BYPASS[b]).filter(Boolean),
     custom: [...t.custom, ...custom].join('; '),
   };
 }
+
+/** Condition immunities by dnd5e's keys ("disease" is `diseased`); one it
+ * lacks is kept in the custom note. */
+export const conditionTraits = (r: CreatureReading) => ({
+  value: r.conditionImmune.conditions.map(conditionKey).filter(Boolean),
+  custom: [
+    ...r.conditionImmune.conditions.filter((c) => !conditionKey(c)),
+    ...r.conditionImmune.custom,
+  ].join('; '),
+});
 
 function typeData(r: CreatureReading, notes: string[]) {
   const tags = r.type.tags.map((t) =>
@@ -347,15 +357,7 @@ export function creatureToFoundry(
         di: damage(r.immune),
         dr: damage(r.resist),
         dv: damage(r.vulnerable),
-        // dnd5e's keys ("disease" is `diseased`); one it lacks is kept in
-        // the custom note.
-        ci: {
-          value: r.conditionImmune.conditions.map(conditionKey).filter(Boolean),
-          custom: [
-            ...r.conditionImmune.conditions.filter((c) => !conditionKey(c)),
-            ...r.conditionImmune.custom,
-          ].join('; '),
-        },
+        ci: conditionTraits(r),
         languages: {
           value: [...new Set(langs)],
           custom: langCustom.join('; '),

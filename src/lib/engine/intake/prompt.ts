@@ -16,7 +16,7 @@ import { slugify } from '../json-renderer/foundry/read/class.ts';
 import type { IntakeFamily, IntakeRecord } from './families.ts';
 import { KIT_NAMES } from './plain.ts';
 import { MODEL_GAP_KINDS, noteKind, type GateReason } from './gate.ts';
-import { grantedSpells, readingOf, type ExportReading, type RecordDoc } from './reading.ts';
+import { grantedSpells, readingOf, vehicleNumbers, type ExportReading, type RecordDoc } from './reading.ts';
 import { untag } from './reply.ts';
 import { ENCHANT, ENCHANT_KINDS, EXAMPLE_KIND, kindGuide, NATIVE_FIELDS, RULES, SHAPES } from './templates.ts';
 
@@ -312,6 +312,14 @@ export function familyContext(
       if (t[k] !== undefined) stat[k] = t[k];
     lines.push(`statblock: ${JSON.stringify(stat)}`);
     lines.push(`its traits and actions: ${family.records.filter((r) => !r.parent).map((r) => `${r.key.name} (${r.key.prop})`).join('; ')}`);
+  } else if (family.kind === 'vehicle' && parent) {
+    const t = parent.text;
+    lines.push(`vehicle: ${family.meta.monsterName}`);
+    const stat: Obj = {};
+    for (const k of ['vehicleType', 'size', 'hull', 'ac', 'hp', 'speed', 'capCrew', 'capCreature', 'capPassenger', 'immune', 'resist', 'conditionImmune']) if (t[k] !== undefined) stat[k] = t[k];
+    lines.push(`its fields: ${JSON.stringify(stat)}`);
+    if (parentDoc) lines.push(`its sheet now: ${JSON.stringify(vehicleNumbers(parentDoc.data))}`);
+    lines.push(`its parts: ${family.records.filter((r) => !r.parent).map((r) => `${r.key.name} (${r.key.prop}${r.text.mounted ? ', mounted on it' : ''})`).join('; ') || 'none'}`);
   } else if (family.kind === 'item') {
     const conds = (Array.isArray(brew.condition) ? brew.condition : []).filter(isObj).map((c) => str(c.name));
     if (conds.length)
@@ -589,7 +597,9 @@ export function recordBundle(
   // That its text is unread goes for every item, and the guide says it.
   const gaps = work.filter((g) => g.kind !== 'unread-text');
   const why = (r: GateReason) =>
-    r === 'gap' && work.length && !gaps.length
+    r === 'numbers' && p.record.key.prop === 'vehicle'
+      ? 'its fields leave out a number every vehicle has (see the notes)'
+      : r === 'gap' && work.length && !gaps.length
       ? 'nobody has read its text yet'
       : r === 'parent' && (p.alone || p.creature)
         ? `it is asked about again${NATIVE_FIELDS[p.record.key.prop] ? '; propose native fields here only' : ''}`

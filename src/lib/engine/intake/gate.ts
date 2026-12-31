@@ -19,9 +19,11 @@
  *   5. `all`: none of these, but every record is asked about.
  *   6. `numbers`: a creature's own record, whose Armor Class or hit points
  *      stand in words, or that goes by numbers of whoever it belongs to, and
- *      that nothing asked about summons (`creaturesAsked`, prompt.ts).
+ *      that nothing asked about summons (`creaturesAsked`, prompt.ts). A
+ *      vehicle's, when its fields leave out a number every vehicle has.
  * The family's own record (a class, subclass, species, creature) never goes
- * for the first five alone, except a class whose multiclassing is only prose;
+ * for the first five alone, except a class whose multiclassing is only prose,
+ * and a vehicle, whose crew, speeds and actions are often only in its text;
  * a species or background record goes along when any of its traits does
  * (its native fields are proposed on it), a class's or subclass's when every
  * record is asked about, and a background with no feature goes by itself. An
@@ -180,9 +182,10 @@ export function gateFamily(
       // background's own fields): native-field work on the record itself.
       const native = (doc?.gaps ?? []).filter((g) => g.kind === 'advancement-prose').map((g) => g.text);
       if (native.length && !reasons.includes('gap')) reasons.push('gap');
-      if (opts.numbers?.has(r.id)) reasons.push('numbers');
+      if (opts.numbers?.has(r.id) || (r.key.prop === 'vehicle' && doc?.notes.some((n) => /: its fields give none$/.test(n)))) reasons.push('numbers');
       if (opts.redo?.has(r.id)) reasons.push('redo');
       if (!reasons.length && opts.retry?.has(r.id)) reasons.push('retry');
+      if (!reasons.length && r.key.prop === 'vehicle' && doc && opts.all?.has(family.id)) reasons.push('all');
       if (reasons.length)
         out.push({
           record: r,

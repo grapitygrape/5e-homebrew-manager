@@ -6,7 +6,7 @@
  * helpers. Pure.
  */
 import { isObj, type Obj } from '../../util.ts';
-import { creatureNumbers } from './reading.ts';
+import { creatureNumbers, vehicleNumbers } from './reading.ts';
 
 export interface PlainPart {
   label: string;
@@ -337,6 +337,32 @@ export function recovery(uses: Obj): string {
 /** A button's own name, or what its kind is called. */
 export const buttonName = (a: Obj): string => str(a.name) || BUTTON[str(a.type)] || upper(str(a.type));
 
+const WAYS: Readonly<Record<string, string>> = { walk: 'on land', fly: 'in the air', swim: 'on water', climb: 'climbing', burrow: 'burrowing', land: 'on land', water: 'on water', air: 'in the air' };
+const KINDS: Readonly<Record<string, string>> = { land: 'Land', water: 'Water', air: 'Air', space: 'Space' };
+
+/** A vehicle's sheet: what its record has the numbers for. */
+function vehicleParts(doc: Obj): PlainPart[] {
+  const n = vehicleNumbers(doc);
+  const ways = (v: unknown, unit: string) => Object.entries(obj(v)).map(([k, x]) => `${str(x)} ${unit} ${WAYS[k] ?? k}`).join(', ');
+  const cargo = obj(n.cargo);
+  const crew = list(n.actions).flatMap((x, i) => (x == null ? [] : [`${i + 1} with ${str(x)} crew`]));
+  const all: [string, string][] = [
+    ['Kind', KINDS[str(n.kind)] ?? ''],
+    ['Armor Class', str(n.ac)],
+    ['Hit points', str(n.hp)],
+    ['Damage threshold', str(n.dt)],
+    ['Mishap threshold', str(n.mt)],
+    ['Crew', str(n.crew)],
+    ['Passengers', str(n.passengers)],
+    ['Cargo', cargo.value == null ? '' : `${str(cargo.value)} ${cargo.units === 'lb' ? 'pounds' : 'tons'}`],
+    ['Price', str(n.price)],
+    ['Speed', [ways(n.speed, 'feet'), n.hover ? 'hovers' : ''].filter(Boolean).join(', ')],
+    ['Travel', ways(n.pace, 'miles an hour')],
+    ['Actions a turn', crew.join(', ')],
+  ];
+  return all.filter(([, value]) => value).map(([label, value]) => ({ label, value }));
+}
+
 /** What the document gives a player: its charges and bonuses, each button, each effect. */
 export function plainParts(doc: Obj): PlainPart[] {
   const s = obj(doc.system);
@@ -348,6 +374,7 @@ export function plainParts(doc: Obj): PlainPart[] {
     for (const a of Object.values(obj(obj(feature.system).activities)).filter(isObj)) out.push({ label: str(feature.name), value: button(a) || 'A button that places it' });
     return out;
   }
+  if (doc.type === 'vehicle') return vehicleParts(doc);
   if (s.attunement === 'required') out.push({ label: 'Attunement', value: 'Required' });
   if (s.magicalBonus) out.push({ label: 'Bonus', value: `${signed(str(s.magicalBonus))} ${doc.type === 'weapon' ? 'to attack and damage' : ''}`.trim() });
   const armor = obj(s.armor);

@@ -182,6 +182,16 @@ export function itemTypeFolder(doc: ExportedDocument): string | undefined {
   }
 }
 
+/** dnd5e's kinds of vehicle as folders. */
+const VEHICLE_FOLDER: Record<string, string> = {
+  air: 'Air Vehicles',
+  land: 'Land Vehicles',
+  space: 'Space Vehicles',
+  water: 'Water Vehicles',
+};
+const vehicleKind = (doc: ExportedDocument): unknown =>
+  (((doc.data as Obj).system as Obj)?.details as Obj)?.type;
+
 const metaNames = (meta: Obj, prop: string): Record<string, string> =>
   (meta[prop] && typeof meta[prop] === 'object' ? meta[prop] : {}) as Record<
     string,
@@ -196,6 +206,10 @@ const LAYOUTS: Record<string, (c: LayoutContext) => Layout> = {
   },
   monster: () => (doc) => {
     const name = creatureTypeFolder(record(doc).type);
+    return name ? [name] : undefined;
+  },
+  vehicle: () => (doc) => {
+    const name = VEHICLE_FOLDER[text(vehicleKind(doc))];
     return name ? [name] : undefined;
   },
   item: () => (doc) => {

@@ -45,6 +45,7 @@ export type SendGroup =
   | 'item'
   | 'spell'
   | 'creature'
+  | 'vehicle'
   | 'feature'
   | 'species'
   | 'background'
@@ -59,6 +60,7 @@ export const SEND_GROUPS: readonly { id: SendGroup; label: string }[] = [
   { id: 'item', label: 'Items' },
   { id: 'spell', label: 'Spells' },
   { id: 'creature', label: 'Creatures' },
+  { id: 'vehicle', label: 'Vehicles' },
   { id: 'feature', label: 'Classes and subclasses' },
   { id: 'species', label: 'Species' },
   { id: 'background', label: 'Backgrounds' },
@@ -105,6 +107,8 @@ const PACK_GROUP: Readonly<Record<string, SendGroup>> = {
   spell: 'spell',
   class: 'feature',
   monster: 'creature',
+  vehicle: 'vehicle',
+  vehicleUpgrade: 'vehicle',
   item: 'item',
   feat: 'feat',
   optionalfeature: 'feat',

@@ -19,7 +19,7 @@
 import { isObj, type Obj } from '../../util.ts';
 import { overlayExport } from './dry-run.ts';
 import { currentOverlay, overlayRecord, withAccepted } from './overlay.ts';
-import { creatureNumbers, grantedSpells, namedSpell, type RecordDoc } from './reading.ts';
+import { creatureNumbers, grantedSpells, namedSpell, vehicleNumbers, type RecordDoc } from './reading.ts';
 import { parseJsonReply } from './reply.ts';
 import { buildReview, recordParagraphs, type IntakeFiles, type ReviewItem } from './review.ts';
 import type { IntakeRecord } from './families.ts';
@@ -114,6 +114,7 @@ function trimmed(v: unknown): unknown {
 /** A document as the reader sees it: what it says, without the empty fields. */
 export function documentToRead(doc: Obj): Obj {
   if (doc.type === 'npc') return { type: 'npc', ...creatureNumbers(doc), ...(isObj(doc.summon) ? { summon: documentToRead(doc.summon) } : {}) };
+  if (doc.type === 'vehicle') return { type: 'vehicle', ...vehicleNumbers(doc) };
   const system = isObj(doc.system) ? doc.system : {};
   const out: Obj = { type: doc.type, system: trimmed(system), effects: trimmed(doc.effects ?? []) };
   const acts = isObj(system.activities) ? system.activities : {};
@@ -238,7 +239,7 @@ export function unreadDocuments(ctx: IntakeContext, files: RunFiles, accepted?: 
     const holder = parent && parent.id !== i.id ? docs.get(parent.id) : undefined;
     const spells = holder ? grantedSpells({ data: holder } as RecordDoc, ctx.reading.names) : [];
     if (!doc || !text) return [];
-    if (i.key.prop === 'monster') return [{ id: i.id, name: i.key.name, text, doc, told: i.result.leftOut.filter((l) => !l.assumed).map((l) => String(l.reason ?? '')).filter(Boolean) }];
+    if (i.key.prop === 'monster' || i.key.prop === 'vehicle') return [{ id: i.id, name: i.key.name, text, doc, told: i.result.leftOut.filter((l) => !l.assumed).map((l) => String(l.reason ?? '')).filter(Boolean) }];
     if (parent?.id === i.id)
       return [{ id: i.id, name: i.key.name, text, doc: withItemNames(doc, ctx.reading.names) as Obj, features: fam!.records.filter((r) => !r.parent).map((r) => featureLine(r, fam!.records)) }];
     return [{ id: i.id, name: i.key.name, text, doc, ...(spells.length ? { spells } : {}), ...(fam?.base ? { race: raceText(fam.base) } : {}) }];

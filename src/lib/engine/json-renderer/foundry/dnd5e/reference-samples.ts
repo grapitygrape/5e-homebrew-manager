@@ -989,6 +989,93 @@ export const SAMPLE_SIDE_DATA = {
   ],
 };
 
+/** A ship with a hull, a crew's actions, and something of each kind mounted on it. */
+export const SAMPLE_VEHICLE = {
+  name: 'Saltwing Galley',
+  source: SOURCE,
+  page: 40,
+  vehicleType: 'SHIP',
+  size: 'G',
+  dimensions: ['110 ft.', '20 ft.'],
+  terrain: ['sea'],
+  weight: 60000,
+  cost: 3000000,
+  capCrew: 60,
+  capPassenger: 30,
+  capCargo: 80,
+  pace: 4,
+  str: 22,
+  dex: 4,
+  con: 18,
+  int: 0,
+  wis: 0,
+  cha: 0,
+  immune: ['poison', 'psychic'],
+  conditionImmune: ['blinded', 'prone'],
+  hull: { ac: 15, hp: 400, dt: 20 },
+  trait: [
+    {
+      name: 'Barnacled Keel',
+      entries: ['The galley ignores difficult terrain made of ice.'],
+    },
+  ],
+  actionThresholds: { 1: 3, 2: 20, 3: 40 },
+  action: [
+    'On its turn, the galley can take up to 3 actions, choosing from the options below.',
+    {
+      name: 'Loose the Harpoons',
+      entries: ['The galley fires its harpoon throwers.'],
+    },
+  ],
+  control: [
+    {
+      name: 'Tide Wheel',
+      ac: 16,
+      hp: 50,
+      entries: ['Turn the galley up to 90 degrees.'],
+    },
+  ],
+  movement: [
+    {
+      name: 'Kelp Sails',
+      ac: 12,
+      hp: 90,
+      hpNote: '{@b −10 ft. speed} per 25 damage taken',
+      speed: [
+        { mode: 'water', entries: ['40 ft.', '20 ft. against the wind'] },
+      ],
+    },
+  ],
+  weapon: [
+    {
+      name: 'Harpoon Throwers',
+      count: 4,
+      crew: 3,
+      ac: 15,
+      hp: 50,
+      costs: [{ cost: 5000 }],
+      entries: [
+        '{@atk rw} {@hit 6} to hit, range 120/480 ft., one target. {@h}16 ({@damage 3d10}) piercing damage.',
+      ],
+    },
+  ],
+  other: [
+    {
+      name: 'Figurehead',
+      entries: ['A gull carved from whalebone looks out over the bow.'],
+    },
+  ],
+};
+
+export const SAMPLE_VEHICLE_UPGRADE = {
+  name: 'Coral Plating',
+  source: SOURCE,
+  page: 41,
+  upgradeType: ['SHP:H'],
+  cost: 250000,
+  entries: ['Living coral grows over the hull and mends it.'],
+};
+
 export const SAMPLE_BREW = {
   _meta: SAMPLE_META,
   baseitem: SAMPLE_BASE_ITEMS,
@@ -1006,6 +1093,8 @@ export const SAMPLE_BREW = {
   subclass: [SAMPLE_SUBCLASS],
   subclassFeature: SAMPLE_SUBCLASS_FEATURES,
   monster: [SAMPLE_CREATURE],
+  vehicle: [SAMPLE_VEHICLE],
+  vehicleUpgrade: [SAMPLE_VEHICLE_UPGRADE],
   feat: SAMPLE_FEATS,
   background: SAMPLE_BACKGROUNDS,
   race: SAMPLE_RACES,

@@ -75,6 +75,7 @@ import { isGenericVariant, variantId } from './magic-variant.ts';
 import { optionalFeatureId } from './optionalfeature.ts';
 import { lineageId, raceId, speciesName } from './race.ts';
 import { spellId } from './spell.ts';
+import { vehicleId, vehicleUpgradeId } from './vehicle.ts';
 import type { ExportFiles } from './index.ts';
 import {
   landingOf,
@@ -233,6 +234,22 @@ export function ownRecordLink(
             id: creatureId(str(r.source), str(r.name)),
             documentName: 'Actor',
           }
+        : null;
+    }
+    case 'vehicle': {
+      const r = find('vehicle');
+      return r
+        ? {
+            key: 'vehicle',
+            id: vehicleId(str(r.source), str(r.name)),
+            documentName: 'Actor',
+          }
+        : null;
+    }
+    case 'vehupgrade': {
+      const r = find('vehicleUpgrade');
+      return r
+        ? item('vehicleUpgrade', vehicleUpgradeId(str(r.source), str(r.name)))
         : null;
     }
     case 'feat': {

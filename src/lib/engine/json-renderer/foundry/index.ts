@@ -38,6 +38,12 @@ export {
 } from './dnd5e/official-features.ts';
 export { readClass, readSubclass } from './read/class.ts';
 export type { ClassReading, SubclassReading } from './read/class.ts';
+export {
+  readVehicle,
+  vehicleAsCreature,
+  vehicleParts,
+} from './read/vehicle.ts';
+export type { VehiclePart, VehicleReading } from './read/vehicle.ts';
 export { readProficiencies } from './read/proficiency.ts';
 export type { ProficiencyReading } from './read/proficiency.ts';
 export {

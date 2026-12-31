@@ -31,8 +31,8 @@ Homebrew text says what a feature does; Foundry needs it as attacks, saves, uses
    - **Check the whole book** ticks everything and does all of this for each entry not checked yet, also the ones translated before. Tables, rules, decks and chapters go to Foundry as they are.
    - Open a kind to see its entries. **Prepared** says how far each one's translation is, and the column beside it how it stands in your world: not sent, sent and when, changed since it was sent, removed or missing in Foundry, or there in a version unknown to the app. **Send again to link** means an entry went before one it links to: send it again and the link works.
    - **Not sent** and **Changed since sent** list only those entries. With a search or one of these on, a kind's box ticks just what is shown.
-   - A class goes with its features, and a species with its traits.
-   - Below the list, **Can't go to Foundry yet** names the entries of kinds we can't write, such as rewards and vehicles. When an item gives such a reward, the AI gets the reward's text with it, so its effect can go on the item.
+   - A class goes with its features, a species with its traits, and a vehicle with its weapons and stations.
+   - Below the list, **Can't go to Foundry yet** names the entries of kinds we can't write, such as rewards and traps. When an item gives such a reward, the AI gets the reward's text with it, so its effect can go on the item.
    - Validate all content in Foundry before using, conversion can miss things ~1-5% of the time.
 3. **Look over.** You only see the entries that need you, with the book's text beside what Foundry will get:
    - **Looks right** keeps it.

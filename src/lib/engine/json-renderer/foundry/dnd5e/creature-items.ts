@@ -138,13 +138,18 @@ export interface FeatureItems {
   notes: string[];
 }
 
-/** Every trait and action as an item. */
+/**
+ * Every trait and action as an item. `flat`: with the numbers as printed and
+ * nothing of the actor's own in them, for a vehicle: dnd5e gives one no
+ * proficiency bonus and no legendary actions.
+ */
 export function featureItems(
   actorId: string,
   r: CreatureReading,
   features: FeatureReading[],
   source: Source,
   ctx: FoundryExportContext,
+  { flat: asPrinted = false }: { flat?: boolean } = {},
 ): FeatureItems {
   const notes: string[] = [];
   let legendaryResistance = 0;
@@ -183,7 +188,7 @@ export function featureItems(
       });
     const consume = (a: ActivityData): ActivityData => {
       const targets = [];
-      if (legendary)
+      if (legendary && !asPrinted)
         targets.push({
           type: 'attribute',
           target: 'resources.legact.value',
@@ -229,7 +234,7 @@ export function featureItems(
       // does: the DC is worked out from it and the damage says `@mod`.
       const bonuses = sv.damage.filter((d) => d.die && d.bonus !== '');
       const from =
-        sv.dc != null && bonuses.length
+        sv.dc != null && bonuses.length && !asPrinted
           ? ABILITIES.find(
               (k) =>
                 8 + r.pb + mod(r.abilities[k]) === sv.dc &&
@@ -301,6 +306,9 @@ export function featureItems(
     };
     let weapon: Record<string, unknown> | undefined;
     const atk = f.attack;
+    // A creature's own numbers stand in for it; a vehicle has none.
+    if (asPrinted && atk && atk.bonus == null)
+      notes.push(`${f.name}: its bonus to hit isn't read`);
     if (f.epic === 'header') {
       // The epic actions' header only describes them.
     } else if (atk && !atk.spell) {
@@ -319,7 +327,10 @@ export function featureItems(
       ];
       const [first, ...rest] = atk.damage;
       const hits = order.filter(
-        (k) => atk.bonus != null && mod(r.abilities[k]) + r.pb === atk.bonus,
+        (k) =>
+          !asPrinted &&
+          atk.bonus != null &&
+          mod(r.abilities[k]) + r.pb === atk.bonus,
       );
       const pick =
         hits.find(
@@ -327,7 +338,7 @@ export function featureItems(
             first?.die && splitBonus(first.bonus).flat === mod(r.abilities[k]),
         ) ?? hits[0];
       const ability = pick ?? dflt;
-      const abilityMod = mod(r.abilities[ability]);
+      const abilityMod = asPrinted ? 0 : mod(r.abilities[ability]);
       // A flat first roll ("1 Piercing damage") gets no ability modifier:
       // it is a part of its own and the weapon's damage isn't rolled.
       const flat = first && !first.die;
@@ -343,8 +354,13 @@ export function featureItems(
       const attackWith = (n: number, parts: DamagePart[]) => {
         const a = attackActivity(n, base, ranged ? 'ranged' : '', '', parts);
         const attack = a.attack as Record<string, unknown>;
-        attack.ability = ability;
-        if (!pick && atk.bonus != null)
+        attack.ability = asPrinted ? 'none' : ability;
+        if (asPrinted)
+          Object.assign(attack, {
+            flat: true,
+            bonus: String(atk.bonus ?? 0),
+          });
+        else if (!pick && atk.bonus != null)
           attack.bonus = signed(atk.bonus - (abilityMod + r.pb));
         return a;
       };

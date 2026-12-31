@@ -361,7 +361,7 @@ function partsBeside(ctx: IntakeContext, id: string, asked: ReadonlySet<string>,
   const { prop } = ctx.record.get(id)!.key;
   const family = ctx.family.get(ctx.familyOfRecord.get(id)!)!;
   // A subrace's or a copy's may be asked about with another's, so not all of them come with it even the first time.
-  const elsewhere = ctx.record.get(id)!.parent && (family.kind === 'creature' || (family.kind === 'species' && mayShare(family)));
+  const elsewhere = ctx.record.get(id)!.parent && (family.kind === 'creature' || family.kind === 'vehicle' || (family.kind === 'species' && mayShare(family)));
   if (!rec && !elsewhere) return {};
   const parts = family.records.filter((r) => r.id !== id && !r.within);
   if (!rec) return { beside: parts.filter((r) => !asked.has(r.id) && !r.folded) };
@@ -415,14 +415,15 @@ function sharedParts(ctx: IntakeContext, state: IntakeState, send: Set<string>):
   const out = new Map<string, TwinRecord[]>();
   const first = new Map<string, string>();
   for (const f of ownersFirst(ctx.families)) {
-    if (!['creature', 'species', 'background'].includes(f.kind)) continue;
+    if (!['creature', 'vehicle', 'species', 'background'].includes(f.kind)) continue;
     for (const r of f.records) {
       const s = state.records[r.id];
       if (r.parent || !send.has(r.id) || s?.redo || s?.problems || ctx.side.has(r.id)) continue;
-      const same = `${r.key.prop}|${valueHash(r.text)}`;
+      // A creature adds its own numbers to what it does; a vehicle has none to add.
+      const same = `${f.kind === 'vehicle' ? 'vehicle ' : ''}${r.key.prop}|${valueHash(r.text)}`;
       const lead = first.get(same);
       if (!lead) first.set(same, r.id);
-      else if (lead !== r.id && (f.kind === 'creature' || mayShare(f))) {
+      else if (lead !== r.id && (f.kind === 'creature' || f.kind === 'vehicle' || mayShare(f))) {
         out.set(lead, [...(out.get(lead) ?? []), { id: r.id, key: r.key, hash: r.hash, family: f.id, label: f.label }]);
         send.delete(r.id);
       }
@@ -493,7 +494,7 @@ export function replyInputs(ctx: IntakeContext, call: PlannedCall): ReplyInput[]
     const fam = ctx.family.get(ctx.familyOfRecord.get(pr.id) ?? '');
     // A species', background's, class's or subclass's native fields quote its traits' text, and a creature's summon may.
     const quoteText =
-      fam && (READS_PARTS.has(rec.key.prop) || rec.key.prop === 'monster')
+      fam && (READS_PARTS.has(rec.key.prop) || rec.key.prop === 'monster' || rec.key.prop === 'vehicle')
         ? fam.records.map((r) => r.text)
         : [rec.text, ...namedConditions(rec.text, ctx.brew)];
     // dnd5e's own classes' too: most subclasses and feats are for one of them.

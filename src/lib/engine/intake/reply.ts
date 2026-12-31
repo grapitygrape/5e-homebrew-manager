@@ -279,6 +279,8 @@ export function loose(s: string): string {
   return untag(s)
     // Foundry's own roll marks, which a reader sees as the roll ("[[/r 1d4]]").
     .replace(/\[\[\/\w+ /g, '[[')
+    // "1,000 feet" as the number it is.
+    .replace(/(?<=\d),(?=\d{3}(?!\d))/g, '')
     .replace(/([a-z])DC (?=\d)/g, '$1 DC ')
     .toLowerCase()
     .replace(/[’‘]/g, "'")
@@ -704,6 +706,81 @@ function checkCreature(c: Checker, where: string, input: ReplyInput & { creature
   return other.length || Object.keys(at).length ? { ...rest, ...(Object.keys(at).length ? { attributes: at } : {}) } : undefined;
 }
 
+/** The numbers a vehicle's own record may give, with where its document has them and how a leftOut speaks of them. */
+const VEHICLE_NUMBERS: Readonly<Record<string, (n: number) => Obj>> = {
+  ac: (n) => ({ attributes: { ac: { calc: 'natural', flat: n } } }),
+  hp: (n) => ({ attributes: { hp: { value: n, max: n } } }),
+  dt: (n) => ({ attributes: { hp: { dt: n } } }),
+  mt: (n) => ({ attributes: { hp: { mt: n } } }),
+  crew: (n) => ({ crew: { max: n } }),
+  passengers: (n) => ({ passengers: { max: n } }),
+};
+const VEHICLE_KINDS = ['land', 'water', 'air', 'space'];
+
+/**
+ * A vehicle's own record: plain numbers for its sheet, each in its text. What
+ * its document lacks of what every vehicle has comes with them, or a leftOut
+ * says why not. Returns them as its document has them.
+ */
+function checkVehicle(c: Checker, where: string, input: ReplyInput, r: Obj, system: Obj | undefined, leftOut: Obj[]): Obj | undefined {
+  const takes = [...Object.keys(VEHICLE_NUMBERS), 'kind', 'size', 'cargo', 'price', 'speed', 'hover', 'pace', 'actions'];
+  for (const k of ['activities', 'effects', 'native', 'scales', 'type'])
+    if (Array.isArray(r[k]) ? (r[k] as unknown[]).length : r[k]) c.errors.push(`${where}: a vehicle's own record takes no "${k}": only "system" and "leftOut". What it does and what is mounted on it have records of their own`);
+  let out: Obj = {};
+  const put = (o: Obj) => (out = mergeOver(out, o));
+  /** Whether it is a number at least `least` that the text has. */
+  const number = (what: string, v: unknown, least = 1): v is number => {
+    const n = typeof v === 'number' ? v : NaN;
+    if (!Number.isFinite(n) || n < least) c.errors.push(`${where}: "${what}" is a plain number, not ${JSON.stringify(v)}`);
+    else if (Number.isInteger(n) && !c.hasNumber(n))
+      c.errors.push(`${where}: ${what} ${n} isn't in the record's text (one worked out from it is assumed: name ${n} in a leftOut with "assumed": true)`);
+    else return true;
+    return false;
+  };
+  for (const [k, v] of Object.entries(system ?? {})) {
+    if (v == null) continue;
+    if (VEHICLE_NUMBERS[k]) {
+      if (number(k, v, k === 'crew' || k === 'passengers' || k === 'dt' ? 0 : 1)) put(VEHICLE_NUMBERS[k](v));
+    } else if (k === 'kind') {
+      c.enumIs(`${where} kind`, v, VEHICLE_KINDS);
+      put({ details: { type: v } });
+    } else if (k === 'size') {
+      c.enumIs(`${where} size`, v, c.refs.enums.sizes);
+      put({ traits: { size: v } });
+    } else if (k === 'cargo') {
+      const { value, units } = isObj(v) ? v : { value: v, units: undefined };
+      if (!['tn', 'lb'].includes(String(units))) c.errors.push(`${where}: "cargo" is {"value": 20, "units": "tn"} (tons) or "lb" (pounds)`);
+      else if (number('cargo', value, 0)) put({ attributes: { capacity: { cargo: { value, units } } } });
+    } else if (k === 'price') {
+      if (number('price', v)) put({ attributes: { price: { value: v, denomination: 'gp' } } });
+    } else if (k === 'hover') {
+      put({ attributes: { movement: { hover: v === true } } });
+    } else if (k === 'speed' || k === 'pace') {
+      const ways = k === 'speed' ? ['walk', 'fly', 'swim', 'climb', 'burrow'] : ['land', 'water', 'air'];
+      if (!isObj(v)) c.errors.push(`${where}: "${k}" goes by how it moves: {"${ways[1]}": 40}`);
+      else
+        for (const [way, n] of Object.entries(v)) {
+          c.enumIs(`${where} ${k}`, way, ways);
+          if (number(`${k} ${way}`, n, 0)) put({ attributes: k === 'speed' ? { movement: { [way]: String(n) } } : { travel: { speeds: { [way]: String(n) } } } });
+        }
+    } else if (k === 'actions') {
+      if (!Array.isArray(v) || !v.length || v.length > 3 || !v.every((n) => n === null || number('actions', n, 0)))
+        c.errors.push(`${where}: "actions" is the crew it needs for one action a turn, for two and for three (three at most): [3, 20, 40]; null where the text gives no number`);
+      else put({ attributes: { actions: { stations: false, max: v.length, spent: 0, thresholds: Object.fromEntries([0, 1, 2].map((i) => [i, v[i] ?? null])) } } });
+    } else c.errors.push(`${where}: "system" of a vehicle's own record takes only ${takes.map((x) => `"${x}"`).join(', ')}, not "${k}"`);
+  }
+  const explained = explainedIn(leftOut);
+  const lacks: [string, string, RegExp][] = [
+    ['ac', 'Armor Class', /armou?r class|\bac\b/i],
+    ['hp', 'Hit Points', /hit points?|\bhp\b/i],
+    ['kind', 'Kind of vehicle', /\bkind\b|\bland\b|\bwater\b|\bair\b|\bspace\b/i],
+  ];
+  for (const [k, what, said] of lacks)
+    if (input.doc?.notes.includes(`${what}: its fields give none`) && system?.[k] == null && !explained(said))
+      c.errors.push(`${where}: its document has no ${what.toLowerCase()} of its own: give it ("system": {"${k}": …}), or a leftOut that says its text gives none and names its ${what.toLowerCase()}`);
+  return Object.keys(out).length ? out : undefined;
+}
+
 /** Says what the creatures' documents lack that no bonus of the summon makes up for. */
 function lacking(c: Checker, aw: string, placed: Iterable<OwnCreature>, bonuses: Obj, explained: (re: RegExp) => boolean) {
   for (const it of placed) {
@@ -1001,6 +1078,7 @@ export function checkReply(
       lacking(c, `${where}: no summon`, [...opts.creatures.values()].filter((x) => x.spell === mine), {}, explainedIn(leftOut));
     }
     if (input.creature) system = checkCreature(c, where, { ...input, creature: input.creature }, r, system, activitiesIn, leftOut);
+    if (input.key.prop === 'vehicle') system = checkVehicle(c, where, input, r, system, leftOut);
     if (verdict !== 'change') return finish();
 
     // Scales first: activities may use them.
@@ -1265,6 +1343,12 @@ export function checkReply(
         for (const s of Array.isArray(check.associated) ? check.associated : [])
           c.enumIs(`${aw} check`, s, [...e.skills, ...e.tools, ...e.toolTypes]);
       }
+      // A vehicle has no proficiency bonus and no one's spellcasting.
+      const onVehicle = doc?.actor?.type === 'vehicle';
+      if (onVehicle && [save?.dc, check?.dc].some((dc) => isObj(dc) && dc.calculation))
+        c.errors.push(`${aw}: a vehicle works out no DC by itself: write the text's number as "dc": {"calculation": "", "formula": "15"}. When the text gives none, leave the save out and say in leftOut what to roll`);
+      if (onVehicle && /@(?:prof|attributes\.prof|mod)\b/.test(JSON.stringify([rest.attack, rest.damage, rest.healing, rest.save])))
+        c.errors.push(`${aw}: "@prof" and "@mod" are nothing on a vehicle: write the text's own numbers`);
       for (const [i, dc] of [save ? (isObj(save.dc) ? save.dc : {}) : undefined, check?.dc].entries()) {
         if (!isObj(dc)) continue;
         c.enumIs(`${aw} dc`, dc.calculation, ['', 'spellcasting', ...ABL]);
@@ -1299,6 +1383,12 @@ export function checkReply(
       if (input.castsNothing && lastDc === 'spellcasting' && !leftOut.some((x) => /spellcasting/i.test(String(x.reason ?? ''))))
         c.errors.push(`${aw}: who has this casts no spells, so the DC "spellcasting" lacks an ability modifier. Write the ability it is worked out with in the text or in the class's other features ("calculation": "str"), else the one the attack or feature is used with, with "assumed": true in leftOut. If its user does have a spellcasting ability, say so there`);
       const atk = isObj(full.attack) ? full.attack : undefined;
+      if (atk && onVehicle) {
+        // With an ability its weapon would add the vehicle's modifier to the damage too.
+        atk.ability = 'none';
+        if (!atk.flat || !/\d/.test(String(atk.bonus ?? ''))) c.errors.push(`${aw}: a vehicle adds nothing to an attack by itself: "attack": {"flat": true, "bonus": "6"} with the whole bonus the text gives`);
+        else if (/^\s*\+?\d+\s*$/.test(String(atk.bonus)) && !c.hasNumber(Number(atk.bonus))) c.errors.push(`${aw}: a bonus of ${String(atk.bonus)} to hit isn't in the record's text`);
+      }
       if (atk) {
         c.enumIs(`${aw} attack ability`, atk.ability, ['', 'spellcasting', 'none', ...ABL]);
         const t = isObj(atk.type) ? atk.type : {};
@@ -1309,7 +1399,7 @@ export function checkReply(
         if (crit != null && !(Number.isInteger(crit) && Number(crit) > 1 && Number(crit) <= 20)) c.errors.push(`${aw} critical threshold: ${String(crit)}`);
         // Weapons add the proficiency bonus; a ring or a wand doesn't.
         const kind = isObj(system?.type) && system.type.value ? system.type.value : ourSubtype;
-        const adds = finalType === 'weapon' || isSpell || !DOC_TYPES.includes(finalType) || (finalType === 'equipment' && !NO_PROFICIENCY.has(String(kind)));
+        const adds = onVehicle || finalType === 'weapon' || isSpell || !DOC_TYPES.includes(finalType) || (finalType === 'equipment' && !NO_PROFICIENCY.has(String(kind)));
         // Taken off ("a penalty equal to your proficiency bonus") it isn't counted twice.
         if (adds && !atk.flat && /(?<!-\s*)@(?:attributes\.)?prof\b/.test(String(atk.bonus ?? ''))) {
           // Written as the whole bonus it can only be the one dnd5e adds itself.
@@ -1727,7 +1817,8 @@ export function checkReply(
       // An empty list of effects says the item has none; the schema wants one left out.
       const { effects: listed, ...rest } = result.side?.entry ?? {};
       const shown = Array.isArray(listed) && !listed.length ? rest : result.side?.entry;
-      if (result.side)
+      // A vehicle's own has no place in a file (families.ts `SIDE_ARRAY`), so the schema knows none.
+      if (result.side && result.side.array !== 'foundryVehicle')
         for (const m of opts
           .validate({ _meta: meta, [result.side.array]: [shown] })
           .filter((m) => !fileOwn.has(m))

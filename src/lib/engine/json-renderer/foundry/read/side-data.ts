@@ -19,7 +19,7 @@
  *     (`className`, `classSource`); a class feature its class and `level`;
  *     a subclass feature also its subclass (`subclassShortName`,
  *     `subclassSource`); a creature's trait or action its creature
- *     (`monsterName`, `monsterSource`); a species trait its species
+ *     or vehicle (`monsterName`, `monsterSource`); a species trait its species
  *     (`raceName`, `raceSource`); a background feature its background.
  *   - Base items look in `foundryBaseitem`, then `foundryItem` (the import
  *     tool reads every item's from `foundryItem`).
@@ -74,6 +74,11 @@ export const SIDE_KEYS: Readonly<Record<string, string[]>> = {
   baseitem: ['foundryBaseitem', 'foundryItem'],
   magicvariant: ['foundryMagicvariant'],
   monster: ['foundryMonster'],
+  // No file has a `foundryVehicle` (the brew schema has no place for one: a
+  // vehicle's own fields are on it). The manager's answers go by it. Its parts
+  // go by a creature's lists.
+  vehicle: ['foundryVehicle'],
+  vehicleUpgrade: ['foundryVehicleUpgrade'],
   trait: ['foundryMonsterTrait'],
   action: ['foundryMonsterAction'],
   bonus: ['foundryMonsterBonus'],

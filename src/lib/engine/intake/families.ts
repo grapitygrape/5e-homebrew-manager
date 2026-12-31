@@ -7,7 +7,9 @@
  *   features, one subclass with its features, a species with its traits and
  *   lineages, one creature with its traits and actions, one background with
  *   its feature. Spells, items, feats and optional features are families of
- *   one record each that the planner batches (`batchable`).
+ *   one record each that the planner batches (`batchable`). A vehicle is a
+ *   family as a creature is, its stations and weapons among its parts, and a
+ *   vehicle upgrade one of a single record.
  *
  *   Each **record** is named as the exporter matches side data to it
  *   (`IntakeRecordKey`, `recordKeyId`), carries the side-data array it would
@@ -29,6 +31,7 @@
  */
 import { isObj, type Obj } from '../../util.ts';
 import { subraceName } from '../json-renderer/race/resolve.ts';
+import { readVehicle, vehicleParts } from '../json-renderer/foundry/read/vehicle.ts';
 import {
   recordHash,
   recordKeyId,
@@ -41,6 +44,7 @@ export type IntakeKind =
   | 'spell'
   | 'item'
   | 'creature'
+  | 'vehicle'
   | 'feature'
   | 'species'
   | 'background'
@@ -107,6 +111,10 @@ export const SIDE_ARRAY: Readonly<Record<string, string>> = {
   reaction: 'foundryMonsterReaction',
   legendary: 'foundryMonsterLegendary',
   mythic: 'foundryMonsterMythic',
+  // Only in the overlay: the brew schema has no such array, and no file gets it.
+  // A vehicle's parts go by a creature's.
+  vehicle: 'foundryVehicle',
+  vehicleUpgrade: 'foundryVehicleUpgrade',
   class: 'foundryClass',
   subclass: 'foundrySubclass',
   classFeature: 'foundryClassFeature',
@@ -614,6 +622,43 @@ function creatureFamilies(brew: Obj, resolved?: ResolvedRecords): IntakeFamily[]
   return out;
 }
 
+/** A vehicle's fields that hold its parts, or text its own record shows as `entries`. */
+const VEHICLE_PARTS = new Set(['trait', 'action', 'bonus', 'reaction', 'legendary', 'control', 'movement', 'weapon', 'station', 'actionStation', 'other', 'entries', 'fluff']);
+
+/**
+ * One family per vehicle. Its parts are the records, as the exporter tells them
+ * apart: what is mounted on it with its own numbers beside its text. What the
+ * text says beside them is its own record's.
+ */
+function vehicleFamilies(brew: Obj, resolved?: ResolvedRecords): IntakeFamily[] {
+  const out: IntakeFamily[] = [];
+  for (const raw of list(brew, 'vehicle')) {
+    const veh = resolvedOf(resolved, 'vehicle', raw);
+    const name = str(raw.name);
+    const source = str(raw.source);
+    if (!name) continue;
+    const own: Obj = { ...Object.fromEntries(Object.entries(veh).filter(([k]) => !VEHICLE_PARTS.has(k))), entries: readVehicle(veh as never).text };
+    const records = [makeRecord({ prop: 'vehicle', name, source }, raw, own, { parent: true })];
+    for (const { prop, entry, mounted } of vehicleParts(veh as never)) {
+      if (!entry.name) continue;
+      const has = Object.entries(mounted ?? {}).filter(([k, v]) => v != null && !(k === 'count' && v === 1));
+      const text: Obj = { ...entry, ...(mounted ? { mounted: Object.fromEntries(has) } : {}) };
+      const r = makeRecord({ prop, name: entry.name, source, monsterName: name, monsterSource: source }, text, text);
+      if (raw._copy) r.hash = valueHash([r.hash, recordHash(raw)]);
+      records.push(r);
+    }
+    out.push({
+      id: `vehicle:${lower(name)}|${lower(source)}`,
+      kind: 'vehicle',
+      label: `${name} (vehicle)`,
+      records,
+      batchable: false,
+      meta: { monsterName: name, monsterSource: source },
+    });
+  }
+  return out;
+}
+
 /** A creature's statblock without its traits and actions (they're records). */
 function summaryOf(mon: Obj): Obj {
   const out: Obj = {};
@@ -640,6 +685,8 @@ export function brewFamilies(brew: Obj, resolved?: ResolvedRecords, shown: Obj =
     ...single(brew, ['spell'], 'spell', 'spell', resolved),
     ...single(brew, ['item', 'baseitem', 'magicvariant'], 'item', 'item', resolved),
     ...creatureFamilies(brew, resolved),
+    ...vehicleFamilies(brew, resolved),
+    ...single(brew, ['vehicleUpgrade'], 'vehicle', 'vehicle upgrade', resolved),
   ]);
 }
 

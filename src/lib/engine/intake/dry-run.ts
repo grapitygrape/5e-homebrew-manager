@@ -22,6 +22,7 @@ import {
   markerSideData,
   sideKey,
   creatureNumbers,
+  vehicleNumbers,
   readExport,
   withSideData,
   type ExportLike,
@@ -138,6 +139,8 @@ export function documentLines(doc: RecordDoc | undefined): string[] {
     ? ` uses ${String(s.uses.max)}${(Array.isArray(s.uses.recovery) ? s.uses.recovery.filter(isObj) : []).map((x) => ` per ${String(x.period)}`).join('')}`
     : '';
   const lines = [`${String(d.type)}${t}${u}`];
+  if (d.type === 'vehicle')
+    lines[0] += `: ${Object.entries(vehicleNumbers(d)).map(([k, v]) => `${k} ${typeof v === 'object' ? JSON.stringify(v) : String(v)}`).join(', ')}`;
   if (d.type === 'npc') {
     const n = creatureNumbers(d);
     lines[0] += `: Armor Class ${String(n.armorClass)}, ${String(n.hitPoints)} hit points`;
@@ -285,6 +288,7 @@ export function lostParts(before: RecordDoc, after: RecordDoc, r: CheckedRecord)
   delete asked.properties;
   // A creature's are named by themselves (reply.ts).
   if (r.key.prop === 'monster') asked.attributes = { ...(isObj(asked.attributes) ? asked.attributes : {}), hp: true, ac: true };
+  if (r.key.prop === 'vehicle') Object.assign(asked, { attributes: true, details: true, traits: true, crew: true, passengers: true });
   // The advancements are written from the record's fields, so a field the reply corrects changes them.
   if (r.native?.length) asked.advancement = true;
   // A feature granted again brings its own Expertise each time.

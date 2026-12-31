@@ -170,6 +170,7 @@ import {
 import { itemGrant } from './advancement.ts';
 import { itemToFoundry, retypeLoot } from './item.ts';
 import { readItem } from '../read/item.ts';
+import { vehicleAsCreature } from '../read/vehicle.ts';
 import { recordContext } from './rules.ts';
 import { compendiumUuid, stableId, UNLINKED_PACK } from './ids.ts';
 import {
@@ -2589,6 +2590,7 @@ export const ITEM_PROPS: ReadonlySet<string> = new Set([
   'item',
   'baseitem',
   'magicvariant',
+  'vehicleUpgrade',
 ]);
 
 /** The pack a record prop's documents are in. */
@@ -2598,6 +2600,8 @@ const PACK_OF: Readonly<Record<string, string>> = {
   baseitem: 'item',
   magicvariant: 'item',
   monster: 'monster',
+  vehicle: 'vehicle',
+  vehicleUpgrade: 'vehicleUpgrade',
   ...Object.fromEntries(CREATURE_FEATURE_PROPS.map((p) => [p, 'monster'])),
   class: 'class',
   subclass: 'class',
@@ -2962,7 +2966,16 @@ export function applySideDataToExport(
           guardMagic(data as unknown as Parameters<typeof guardMagic>[0]);
       }
       // A creature's traits and actions, found on its actor by name.
-      if (origin.prop === 'monster') creatureItems(doc, ctx, index, resolve);
+      if (origin.prop === 'monster')
+        creatureItems(doc, origin.record, ctx, index, resolve);
+      if (origin.prop === 'vehicle')
+        creatureItems(
+          doc,
+          vehicleAsCreature(origin.record),
+          ctx,
+          index,
+          resolve,
+        );
     }
 
   if (features.length) {
@@ -2992,7 +3005,11 @@ export function applySideDataToExport(
   const written = new Set(packs.map((p) => p.key));
   for (const e of index.unused()) {
     const prop = PROP_OF[e.key];
-    if (!written.has(PACK_OF[prop])) continue;
+    if (
+      !written.has(PACK_OF[prop]) &&
+      !(CREATURE_FEATURE_PROPS.includes(prop) && written.has('vehicle'))
+    )
+      continue;
     failed.push({
       key: e.key,
       name: String(e.entry.name ?? '?'),
@@ -3116,11 +3133,11 @@ function sideNote(
 /** Side data for each of a creature's traits and actions, on its items. */
 function creatureItems(
   doc: ExportedDocument,
+  rec: Entity,
   ctx: FoundryExportContext,
   index: SideDataIndex,
   resolve: SideDataOptions['resolve'],
 ): void {
-  const rec = doc.origin!.record;
   const items = (
     Array.isArray(doc.data.items) ? doc.data.items : []
   ) as (Raw & {
@@ -3269,7 +3286,7 @@ function unmatchedReason(
   if (CREATURE_FEATURE_PROPS.includes(prop)) {
     const monster = origins.find(
       (o) =>
-        o.prop === 'monster' &&
+        (o.prop === 'monster' || o.prop === 'vehicle') &&
         String(o.record.name).toLowerCase() ===
           String(e.entry.monsterName ?? '').toLowerCase(),
     );

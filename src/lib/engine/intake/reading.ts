@@ -292,6 +292,33 @@ export function creatureNumbers(doc: Obj): Obj {
   };
 }
 
+/** A vehicle's document in short: the fields its own record may set, as a reply gives them. */
+export function vehicleNumbers(doc: Obj): Obj {
+  const s = isObj(doc.system) ? doc.system : {};
+  const of = (v: unknown, k: string): unknown => (isObj(v) ? v[k] : undefined);
+  const at = isObj(s.attributes) ? s.attributes : {};
+  const cargo = of(at.capacity, 'cargo');
+  const acts = isObj(at.actions) ? at.actions : {};
+  const ways = (v: unknown) => Object.fromEntries(Object.entries(isObj(v) ? v : {}).filter(([k, x]) => ['walk', 'fly', 'swim', 'climb', 'burrow', 'land', 'water', 'air'].includes(k) && x != null && x !== '').map(([k, x]) => [k, Number(x)]));
+  const all: Obj = {
+    kind: of(s.details, 'type'),
+    size: of(s.traits, 'size'),
+    ac: of(at.ac, 'flat'),
+    hp: of(at.hp, 'max'),
+    dt: of(at.hp, 'dt'),
+    mt: of(at.hp, 'mt'),
+    crew: of(s.crew, 'max'),
+    passengers: of(s.passengers, 'max'),
+    cargo: of(cargo, 'value') == null ? undefined : { value: of(cargo, 'value'), units: of(cargo, 'units') },
+    price: of(at.price, 'value') ? `${String(of(at.price, 'value'))} ${String(of(at.price, 'denomination'))}` : undefined,
+    speed: ways(at.movement),
+    hover: of(at.movement, 'hover') === true ? true : undefined,
+    pace: ways(of(at.travel, 'speeds')),
+    actions: acts.stations === false && isObj(acts.thresholds) ? Object.values(acts.thresholds).slice(0, Number(acts.max) || 0) : undefined,
+  };
+  return Object.fromEntries(Object.entries(all).filter(([, v]) => v != null && !(isObj(v) && !Object.keys(v).length)));
+}
+
 /** The exporter's reading of a document, compact: activities with their
  * ids, effects, uses, advancement by item name. */
 export function readingOf(doc: RecordDoc, names: ReadonlyMap<string, string>): Obj {
@@ -299,6 +326,7 @@ export function readingOf(doc: RecordDoc, names: ReadonlyMap<string, string>): O
   const s = isObj(d.system) ? d.system : {};
   const out: Obj = { type: d.type };
   if (d.type === 'npc') return { ...out, ...creatureNumbers(d) };
+  if (d.type === 'vehicle') return { ...out, ...vehicleNumbers(d) };
   if (isObj(s.type)) {
     const t = pruneDefaults(s.type);
     if (!empty(t)) out.subtype = t;
@@ -306,7 +334,7 @@ export function readingOf(doc: RecordDoc, names: ReadonlyMap<string, string>): O
   // Its own damage, bonus and armor too: an activity that deals the weapon's
   // dice as another type needs to know them.
   if (typeof s.quantity === 'number' && s.quantity > 1) out.quantity = s.quantity;
-  for (const k of ['uses', 'damage', 'magicalBonus', 'armor', 'attunement', 'activation', 'range', 'target', 'duration', 'properties', 'identifier']) {
+  for (const k of ['uses', 'damage', 'magicalBonus', 'armor', 'attunement', 'activation', 'range', 'target', 'duration', 'properties', 'identifier', ...(doc.actor?.type === 'vehicle' ? ['hp', 'crew', 'cover', 'speed'] : [])]) {
     const v = pruneDefaults(s[k], k);
     if (!empty(v)) out[k] = v;
   }

@@ -655,6 +655,69 @@ const ITEM_BONUS: FoundryField = {
   from: 'bonusWeapon, inherits.bonusWeapon',
 };
 
+/** What an actor shrugs off. */
+const DAMAGE_TRAITS: FoundryField[] = [
+  ...[
+    ['di', 'immune', 'Damage immunities'],
+    ['dr', 'resist', 'Damage resistances'],
+    ['dv', 'vulnerable', 'Damage vulnerabilities'],
+  ].flatMap(([k, from, what]) => [
+    {
+      path: `system.traits.${k}.value`,
+      type: 'string[]',
+      description: `${what}: damage type keys.`,
+      from,
+    },
+    {
+      path: `system.traits.${k}.bypasses`,
+      type: 'string[]',
+      description:
+        'What gets past them: "mgc" (magical), "ada" (adamantine), "sil" (silvered).',
+      from: `${from}[].note`,
+    },
+    {
+      path: `system.traits.${k}.custom`,
+      type: 'string',
+      description: 'Anything that is not a plain type, as printed.',
+      from,
+    },
+  ]),
+  {
+    path: 'system.traits.ci.value',
+    type: 'string[]',
+    description: 'Condition immunities.',
+    from: 'conditionImmune',
+  },
+  {
+    path: 'system.traits.ci.custom',
+    type: 'string',
+    description: 'Conditional ones, as printed.',
+    from: 'conditionImmune',
+  },
+];
+
+/** The token a map gets when the actor is dropped on it. */
+const TOKEN_FIELDS: FoundryField[] = [
+  {
+    path: 'prototypeToken.name',
+    type: 'string',
+    description: 'The name.',
+    from: 'name',
+  },
+  {
+    path: 'prototypeToken.width',
+    type: 'number',
+    description: 'Squares wide, by size.',
+    from: 'size',
+  },
+  {
+    path: 'prototypeToken.height',
+    type: 'number',
+    description: 'Squares high, by size.',
+    from: 'size',
+  },
+];
+
 // --- The types ---------------------------------------------------------------
 
 export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
@@ -862,43 +925,7 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
           'dnd5e\'s size key ("lg"); the largest when it has a choice.',
         from: 'size',
       },
-      ...[
-        ['di', 'immune', 'Damage immunities'],
-        ['dr', 'resist', 'Damage resistances'],
-        ['dv', 'vulnerable', 'Damage vulnerabilities'],
-      ].flatMap(([k, from, what]) => [
-        {
-          path: `system.traits.${k}.value`,
-          type: 'string[]',
-          description: `${what}: damage type keys.`,
-          from,
-        },
-        {
-          path: `system.traits.${k}.bypasses`,
-          type: 'string[]',
-          description:
-            'What gets past them: "mgc" (magical), "ada" (adamantine), "sil" (silvered).',
-          from: `${from}[].note`,
-        },
-        {
-          path: `system.traits.${k}.custom`,
-          type: 'string',
-          description: 'Anything that is not a plain type, as printed.',
-          from,
-        },
-      ]),
-      {
-        path: 'system.traits.ci.value',
-        type: 'string[]',
-        description: 'Condition immunities.',
-        from: 'conditionImmune',
-      },
-      {
-        path: 'system.traits.ci.custom',
-        type: 'string',
-        description: 'Conditional ones, as printed.',
-        from: 'conditionImmune',
-      },
+      ...DAMAGE_TRAITS,
       {
         path: 'system.traits.languages.value',
         type: 'string[]',
@@ -942,24 +969,7 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
         type: 'number',
         description: '0.',
       },
-      {
-        path: 'prototypeToken.name',
-        type: 'string',
-        description: 'The name.',
-        from: 'name',
-      },
-      {
-        path: 'prototypeToken.width',
-        type: 'number',
-        description: 'Squares wide, by size.',
-        from: 'size',
-      },
-      {
-        path: 'prototypeToken.height',
-        type: 'number',
-        description: 'Squares high, by size.',
-        from: 'size',
-      },
+      ...TOKEN_FIELDS,
       {
         path: 'items',
         type: 'Item[]',
@@ -1022,6 +1032,279 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
         from: 'spellcasting[].spells.<level>.slots',
       },
       { path: 'effects', type: 'ActiveEffect[]', description: 'Empty.' },
+    ],
+  },
+  {
+    id: 'vehicle',
+    label: 'Vehicle',
+    group: 'Actors',
+    document: 'Actor',
+    foundryType: 'vehicle',
+    brewKeys: ['vehicle'],
+    summary:
+      'A vehicle as an actor: its hull, crew, cargo and speeds. What is mounted on it is a station with its own Armor Class and hit points, and its traits and other actions are features.',
+    maps: { 'system.abilities': '<ability>' },
+    fields: [
+      ITEM_COMMON[0],
+      { path: 'name', type: 'string', description: 'The name.', from: 'name' },
+      { path: 'type', type: 'string', description: '"vehicle".' },
+      FOLDER,
+      ...ITEM_COMMON.filter(
+        (f) =>
+          f.path.startsWith('system.source.') ||
+          f.path.startsWith('flags.') ||
+          f.path === 'system.identifier',
+      ),
+      {
+        path: 'system.abilities.<ability>.value',
+        type: 'number',
+        description: 'The score.',
+        from: 'str, dex, con, int, wis, cha',
+      },
+      {
+        path: 'system.abilities.<ability>.proficient',
+        type: 'number',
+        description: '0: a vehicle has no proficiency bonus.',
+      },
+      {
+        path: 'flags.dnd5e.showVehicleAbilities',
+        type: 'boolean',
+        description:
+          'true when it has ability scores: the sheet leaves them out otherwise.',
+      },
+      {
+        path: 'system.attributes.ac.calc',
+        type: 'string',
+        description:
+          '"natural": the printed number, which effects (a shield\'s +5) and cover add to.',
+      },
+      {
+        path: 'system.attributes.ac.flat',
+        type: 'number | null',
+        description: "The hull's Armor Class; null when the record gives none.",
+        from: 'hull.ac, ac',
+      },
+      {
+        path: 'system.attributes.hp.value',
+        type: 'number | null',
+        description: 'The same.',
+        from: 'hull.hp, hp',
+      },
+      {
+        path: 'system.attributes.hp.max',
+        type: 'number | null',
+        description: "The hull's hit points; null when the record gives none.",
+        from: 'hull.hp, hp',
+      },
+      {
+        path: 'system.attributes.hp.dt',
+        type: 'number | null',
+        description:
+          'The damage threshold: a hit that deals less does nothing.',
+        from: 'hull.dt, hp.dt',
+      },
+      {
+        path: 'system.attributes.hp.mt',
+        type: 'number | null',
+        description: 'The mishap threshold.',
+        from: 'hp.mt',
+      },
+      {
+        path: 'system.attributes.actions.stations',
+        type: 'boolean',
+        description:
+          'false when the crew decides how many actions it has a turn; true when each station acts by itself.',
+        from: 'actionThresholds',
+      },
+      {
+        path: 'system.attributes.actions.max',
+        type: 'number',
+        description: 'How many actions a turn, with a full crew (at most 3).',
+        from: 'actionThresholds',
+      },
+      {
+        path: 'system.attributes.actions.spent',
+        type: 'number',
+        description: '0.',
+      },
+      {
+        path: 'system.attributes.actions.thresholds.0',
+        type: 'number | null',
+        description: 'The crew it needs for one action.',
+        from: 'actionThresholds',
+      },
+      {
+        path: 'system.attributes.actions.thresholds.1',
+        type: 'number | null',
+        description: 'For two.',
+        from: 'actionThresholds',
+      },
+      {
+        path: 'system.attributes.actions.thresholds.2',
+        type: 'number | null',
+        description: 'For three.',
+        from: 'actionThresholds',
+      },
+      {
+        path: 'system.attributes.capacity.creature',
+        type: 'string',
+        description: 'Empty.',
+      },
+      {
+        path: 'system.attributes.capacity.cargo.value',
+        type: 'number | null',
+        description: 'How much cargo it holds.',
+        from: 'capCargo',
+      },
+      {
+        path: 'system.attributes.capacity.cargo.units',
+        type: '"tn" | "lb"',
+        description: 'Tons, or pounds.',
+        from: 'capCargo',
+      },
+      {
+        path: 'system.attributes.movement.units',
+        type: 'string',
+        description: '"ft".',
+      },
+      {
+        path: 'system.attributes.movement.hover',
+        type: 'boolean',
+        description: 'Whether it hovers.',
+        from: 'speed.canHover',
+      },
+      {
+        path: 'system.attributes.movement.swim',
+        type: 'string',
+        description:
+          'Its speed on water in feet. One field each for walk, fly, swim, climb and burrow, for the ways it moves.',
+        from: 'speed, movement[].speed',
+      },
+      {
+        path: 'system.attributes.travel.units',
+        type: 'string',
+        description: '"mph".',
+      },
+      {
+        path: 'system.attributes.travel.speeds.water',
+        type: 'string',
+        description:
+          'Miles an hour on a journey, one field each for land, water and air.',
+        from: 'pace',
+      },
+      {
+        path: 'system.attributes.price.value',
+        type: 'number',
+        description: 'What it costs.',
+        from: 'cost',
+      },
+      {
+        path: 'system.attributes.price.denomination',
+        type: '"gp" | "sp" | "cp"',
+        description: 'The coin.',
+        from: 'cost',
+      },
+      {
+        path: 'system.crew.max',
+        type: 'number | null',
+        description: 'The crew it takes.',
+        from: 'capCrew, capCreature',
+      },
+      {
+        path: 'system.crew.value',
+        type: 'array',
+        description: 'Empty: who is aboard is for the game.',
+      },
+      {
+        path: 'system.passengers.max',
+        type: 'number | null',
+        description: 'Passengers beside the crew.',
+        from: 'capPassenger',
+      },
+      {
+        path: 'system.passengers.value',
+        type: 'array',
+        description: 'Empty.',
+      },
+      {
+        path: 'system.details.type',
+        type: '"land" | "water" | "air" | "space"',
+        description:
+          'What kind of vehicle, from where it goes, else how it moves.',
+        from: 'terrain, vehicleType, movement[].speed, speed',
+      },
+      {
+        path: 'system.details.biography.value',
+        type: 'html',
+        description: 'The text that is none of its parts.',
+        from: 'action, other, entries',
+      },
+      {
+        path: 'system.details.biography.public',
+        type: 'string',
+        description: 'Empty.',
+      },
+      {
+        path: 'system.traits.size',
+        type: 'string',
+        description:
+          'dnd5e\'s size key ("grg"); from its length when it has no size.',
+        from: 'size, dimensions',
+      },
+      {
+        path: 'system.traits.dimensions',
+        type: 'string',
+        description: 'Its dimensions as printed.',
+        from: 'dimensions',
+      },
+      {
+        path: 'system.traits.keel.value',
+        type: 'number | null',
+        description: 'Its length.',
+        from: 'dimensions',
+      },
+      {
+        path: 'system.traits.keel.units',
+        type: 'string',
+        description: '"ft".',
+      },
+      {
+        path: 'system.traits.beam.value',
+        type: 'number | null',
+        description: 'Its width.',
+        from: 'dimensions',
+      },
+      {
+        path: 'system.traits.beam.units',
+        type: 'string',
+        description: '"ft".',
+      },
+      {
+        path: 'system.traits.weight.value',
+        type: 'number | null',
+        description: 'What it weighs.',
+        from: 'weight',
+      },
+      {
+        path: 'system.traits.weight.units',
+        type: 'string',
+        description: '"lb".',
+      },
+      ...DAMAGE_TRAITS,
+      ...TOKEN_FIELDS,
+      {
+        path: 'prototypeToken.disposition',
+        type: 'number',
+        description: '0: neutral.',
+      },
+      {
+        path: 'items',
+        type: 'Item[]',
+        description:
+          'What is mounted on it (see Vehicle station), and its traits and actions (Creature feature).',
+        opaque: true,
+      },
+      { path: 'effects', type: 'array', description: 'Empty.' },
     ],
   },
   {
@@ -2080,6 +2363,30 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
     ]),
   },
   {
+    id: 'vehicleUpgrade',
+    label: 'Vehicle upgrade',
+    group: 'Items',
+    document: 'Item',
+    foundryType: 'equipment',
+    brewKeys: ['vehicleUpgrade'],
+    summary:
+      'Something to fit a vehicle with, as an item to drop on one: vehicle equipment, or a siege weapon when it makes an attack.',
+    fields: itemFields([
+      ...ITEM_PHYSICAL,
+      ...ITEM_EQUIPPABLE,
+      {
+        path: 'system.type.value',
+        type: '"vehicle" | "siege"',
+        description: 'Equipment, or a weapon.',
+      },
+      {
+        path: 'system.type.baseItem',
+        type: 'string',
+        description: 'Empty.',
+      },
+    ]),
+  },
+  {
     id: 'loot',
     label: 'Loot',
     group: 'Items',
@@ -2831,14 +3138,177 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
     ],
   },
   {
+    id: 'vehicleStation',
+    label: 'Vehicle station',
+    group: 'Embedded',
+    document: 'Item',
+    foundryType: 'weapon',
+    brewKeys: ['vehicle'],
+    summary:
+      'What is mounted on a vehicle, on its actor: a siege weapon when it makes an attack, else a piece of vehicle equipment (a helm, the sails). Its attack and saves use the printed numbers.',
+    fields: [
+      ...ITEM_COMMON.filter(
+        (f) => !f.path.startsWith('flags.') && f.path !== 'img',
+      ),
+      {
+        path: 'system.type.value',
+        type: '"siege" | "vehicle"',
+        description: 'A weapon, or equipment.',
+      },
+      {
+        path: 'system.type.baseItem',
+        type: 'string',
+        description: 'Empty.',
+      },
+      {
+        path: 'system.quantity',
+        type: 'number',
+        description:
+          'How many of it there are; its name says so too ("Ballistas (4)").',
+        from: 'count',
+      },
+      {
+        path: 'system.armor.value',
+        type: 'number | null',
+        description: 'Its Armor Class.',
+        from: 'ac',
+      },
+      {
+        path: 'system.hp.value',
+        type: 'number | null',
+        description: 'The same.',
+        from: 'hp',
+      },
+      {
+        path: 'system.hp.max',
+        type: 'number | null',
+        description: 'Its hit points.',
+        from: 'hp',
+      },
+      {
+        path: 'system.hp.dt',
+        type: 'number | null',
+        description: 'Its damage threshold.',
+        from: 'dt',
+      },
+      {
+        path: 'system.hp.conditions',
+        type: 'string',
+        description: 'Empty.',
+      },
+      {
+        path: 'system.crew.max',
+        type: 'number | null',
+        description: 'Who it takes to work it.',
+        from: 'crew, name ("Requires 1 Crew")',
+      },
+      {
+        path: 'system.crew.value',
+        type: 'array',
+        description: 'Empty.',
+      },
+      {
+        path: 'system.cover',
+        type: '0.5 | 0.75 | 1 | null',
+        description: 'The cover it gives them.',
+        from: 'name ("Grants Half Cover")',
+      },
+      {
+        path: 'system.speed.value',
+        type: 'number',
+        description: 'A means of moving: how fast, at most.',
+        from: 'movement[].speed',
+      },
+      {
+        path: 'system.speed.conditions',
+        type: 'string',
+        description: 'All its speed line says.',
+        from: 'movement[].speed',
+      },
+      {
+        path: 'system.speed.units',
+        type: 'string',
+        description: '"ft".',
+      },
+      {
+        path: 'system.price.value',
+        type: 'number',
+        description: 'What it costs.',
+        from: 'costs',
+      },
+      {
+        path: 'system.price.denomination',
+        type: '"gp" | "sp" | "cp"',
+        description: 'The coin.',
+        from: 'costs',
+      },
+      {
+        path: 'system.damage.base',
+        type: 'DamagePart',
+        description: "A weapon's first damage roll (see Damage part).",
+        opaque: true,
+        from: 'entries ({@h})',
+      },
+      {
+        path: 'system.range.value',
+        type: 'number | null',
+        description: "A ranged attack's normal range.",
+        from: 'entries',
+      },
+      {
+        path: 'system.range.long',
+        type: 'number | null',
+        description: 'Its long range.',
+        from: 'entries',
+      },
+      {
+        path: 'system.range.reach',
+        type: 'number | null',
+        description: 'Reach, when it is more than 5 feet.',
+        from: 'entries',
+      },
+      {
+        path: 'system.range.units',
+        type: 'string',
+        description: '"ft".',
+      },
+      {
+        path: 'system.properties',
+        type: 'string[]',
+        description: 'Empty.',
+      },
+      {
+        path: 'system.uses.max',
+        type: 'string',
+        description: 'Empty, or its uses (as a creature feature).',
+      },
+      {
+        path: 'system.uses.spent',
+        type: 'number',
+        description: '0.',
+      },
+      {
+        path: 'system.uses.recovery',
+        type: 'array',
+        description: 'Empty, or how its uses come back.',
+      },
+      {
+        path: 'system.activities',
+        type: 'object',
+        description: 'Empty for one that only moves or steers the vehicle.',
+      },
+      ACTIVITIES,
+    ],
+  },
+  {
     id: 'monsterFeature',
     label: 'Creature feature',
     group: 'Embedded',
     document: 'Item',
     foundryType: 'feat',
-    brewKeys: ['monster'],
+    brewKeys: ['monster', 'vehicle'],
     summary:
-      "A creature's trait or action, on its actor: a trait does nothing by itself; an action forces a save or is a utility; a legendary action spends legendary actions.",
+      "A creature's (or vehicle's) trait or action, on its actor: a trait does nothing by itself; an action forces a save or is a utility; a legendary action spends legendary actions.",
     fields: [
       ...ITEM_COMMON.filter(
         (f) => !f.path.startsWith('flags.') && f.path !== 'img',
@@ -3756,14 +4226,17 @@ export function foundrySchemaExamples(): Map<string, unknown[]> {
         add('activeEffect', e);
       // An actor's items, and what they do.
       for (const i of (d.items as Raw[] | undefined) ?? []) {
+        const kind = ((i.system as Raw).type as Raw | undefined)?.value;
         add(
-          i.type === 'weapon'
-            ? 'naturalWeapon'
-            : i.type === 'spell'
-              ? 'spell'
-              : i.type === 'feat'
-                ? 'monsterFeature'
-                : 'gearItem',
+          kind === 'siege' || kind === 'vehicle'
+            ? 'vehicleStation'
+            : i.type === 'weapon'
+              ? 'naturalWeapon'
+              : i.type === 'spell'
+                ? 'spell'
+                : i.type === 'feat'
+                  ? 'monsterFeature'
+                  : 'gearItem',
           i,
         );
         const base = ((i.system as Raw).damage as Raw | undefined)?.base;

@@ -1261,7 +1261,7 @@ const NOTE_KINDS: [GapKind, RegExp][] = [
   ['scaling', /higher-level text changes something other than its dice/],
   [
     'damage-unread',
-    /rolls more damage than its first damage sentence|^no damage roll$|its damage on a hit isn't read/,
+    /rolls more damage than its first damage sentence|^no damage roll$|its (?:damage on a|bonus to) hit isn't read/,
   ],
   [
     'hp-formula',
@@ -1356,7 +1356,10 @@ export function documentGaps(
   const noted = out
     .filter((g) => g.kind === 'damage-unread')
     .map((g) => g.text);
-  if (Array.isArray(d.items) && (d.type === 'npc' || d.type === 'character'))
+  if (
+    Array.isArray(d.items) &&
+    ['npc', 'character', 'vehicle'].includes(String(d.type))
+  )
     for (const item of d.items as Raw[]) {
       const prefix = `${String(item.name)}: `;
       out.push(

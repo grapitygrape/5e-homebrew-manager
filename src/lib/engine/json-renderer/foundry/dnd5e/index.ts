@@ -36,6 +36,7 @@ import { CLASS_KEYS, classesToFoundry } from './class.ts';
 import { expandedListCount, spellListsToFoundry } from './feature-spells.ts';
 import { spellToFoundry } from './spell.ts';
 import { creatureToFoundry } from './creature.ts';
+import { vehicleToFoundry, vehicleUpgradeToFoundry } from './vehicle.ts';
 import { itemExported, itemToFoundry } from './item.ts';
 import { featToFoundry } from './feat.ts';
 import { backgroundToFoundry } from './background.ts';
@@ -178,6 +179,19 @@ export const FOUNDRY_TYPES: FoundryTypeWriter[] = [
     write: creatureToFoundry,
   },
   {
+    key: 'vehicle',
+    label: 'Vehicles',
+    documentName: 'Actor',
+    write: vehicleToFoundry,
+  },
+  {
+    // What a vehicle can be fitted with, to drop on its sheet.
+    key: 'vehicleUpgrade',
+    label: 'Vehicle Upgrades',
+    documentName: 'Item',
+    write: vehicleUpgradeToFoundry,
+  },
+  {
     key: 'item',
     label: 'Items',
     documentName: 'Item',
@@ -305,6 +319,7 @@ const CONTENT_KEYS = [
   'optionalfeature',
   'object',
   'vehicle',
+  'vehicleUpgrade',
   'trap',
   'hazard',
   'deity',

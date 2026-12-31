@@ -247,7 +247,10 @@ const PERIOD: Record<string, string> = {
 };
 
 /** Copper pieces in the largest coin that prices it whole: 1500 → 15 gp. */
-function price(cp: number | null): { value: number; denomination: string } {
+export function price(cp: number | null): {
+  value: number;
+  denomination: string;
+} {
   if (cp == null) return { value: 0, denomination: 'gp' };
   if (cp % 100 === 0) return { value: cp / 100, denomination: 'gp' };
   if (cp % 10 === 0) return { value: cp / 10, denomination: 'sp' };

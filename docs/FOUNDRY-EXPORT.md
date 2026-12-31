@@ -658,8 +658,37 @@ Boon, which dnd5e models as ItemChoice advancements), `additionalSpells`
 scale values (a feature that grants a proficiency, an expertise or a scaling
 die), starting equipment and wealth, and art.
 
-Creatures are next. Spellcasting creatures embed spells, which is why spells
-came first.
+## Vehicles
+
+A vehicle is a `vehicle` actor, whichever of the site's six layouts it has:
+
+| From the site record | dnd5e |
+| --- | --- |
+| `hull`, or `ac` and `hp` | Armor Class, hit points, damage and mishap threshold |
+| `capCrew`, `capPassenger`, `capCargo`, `cost` | crew, passengers, cargo and price |
+| `speed`, `movement`, `pace` | speed in a fight, and miles an hour on a journey |
+| `actionThresholds` | the actions its crew gives it a turn; its actions spend them |
+| `control`, `movement`, `weapon`, `station`, `actionStation` | stations with their own Armor Class, hit points, crew and cover: a siege weapon when it attacks, else vehicle equipment |
+| `trait`, `action`, `bonus`, `reaction` | features |
+| sections of the text headed Traits, Actions or Weapons | the same as those fields |
+| any other text | the biography |
+
+Choices made, and why:
+
+- **Printed numbers.** dnd5e gives a vehicle no proficiency bonus, so attacks
+  and DCs are written whole and add nothing of the ship's own.
+- **Armor Class is "natural"**, not "flat": dnd5e lets no bonus or cover change
+  a flat one, so a shield that adds 5 would do nothing.
+- **No number is read from the text.** Many books have a ship's Armor Class and
+  hit points only there. The translation is asked for each vehicle's own record
+  and fills them in; without it the export notes say what is missing.
+- **Its own answer never goes into the file.** The brew schema has no array for
+  a vehicle's Foundry data, so `foundryVehicle` is only in the app's own store.
+  A creator's own fields (`foundrySystem` on the vehicle) are read as ever.
+
+An upgrade is an item (vehicle equipment, or a siege weapon) in a compendium of
+its own, to drop on a vehicle's sheet. The vehicle's lore isn't sent, as a
+creature's isn't.
 
 ## Where it's built
 
