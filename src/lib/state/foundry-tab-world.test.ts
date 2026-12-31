@@ -142,9 +142,9 @@ const spark = (text: string, more: Obj = {}): Obj => ({
   ...more,
 });
 /** The exporter makes a save of this by itself. */
-const burning = (start: string) =>
+const burning = (start: string, dice = '2d6') =>
   spark(
-    `${start} The target makes a Dexterity saving throw, taking {@damage 2d6} fire damage on a failed save.`,
+    `${start} The target makes a Dexterity saving throw, taking {@damage ${dice}} fire damage on a failed save.`,
     { savingThrow: ['dexterity'], damageInflict: ['fire'] },
   );
 const candle = (text: string, more: Obj = {}): Obj => ({
@@ -1357,22 +1357,162 @@ describe('an edit made in Foundry', () => {
     });
   });
 
-  it('and Undo leaves it saved, which it knows of the update that saved it', async () => {
-    write(SPARK, spark('Hot wax drips on a creature.'));
-    const tab = await edited();
-    write(SPARK, spark('Cold wax drips on a creature.'));
-    await tab.read(2);
-    await tab.updating.compareOnce();
-    tick(tab, 'Range');
-    await update(tab);
-    await tab.updating.readUndo();
-    expect(tab.updating.undoLeavesEdits).toBe(true);
-    await tab.undo();
-    expect(disk.edits).toHaveLength(1);
-    expect(tab.updating.result).toMatchObject({ did: 'undo', saved: 1 });
-    // An update that saved none.
-    await update(tab);
-    await tab.updating.readUndo();
-    expect(tab.updating.undoLeavesEdits).toBe(false);
+  describe('and Undo', () => {
+    /** Changed in the file too, so the update writes something. */
+    const reword = async (tab: Tab, start: string, dice: string) => {
+      write(SPARK, burning(start, dice));
+      await tab.read(++reads);
+      await tab.updating.compareOnce();
+    };
+    let reads: number;
+    beforeEach(() => void (reads = 1));
+    const undo = async (tab: Tab, sure = false) => {
+      await tab.updating.readUndo();
+      await tab.updating.undo({ evenIfChanged: sure });
+      await settle();
+      await tab.updating.readUndo();
+      await tab.updating.compareOnce();
+    };
+    /** Sent, its range set to `feet` in Foundry and its damage in the file, then both kept by an update. */
+    const saved = async (feet = '60') => {
+      write(SPARK, burning('Wax drips.', '2d6'));
+      await send();
+      reach(feet);
+      const tab = await opened();
+      await reword(tab, 'Wax drips.', '3d6');
+      tick(tab, 'Range');
+      await update(tab);
+      expect(tab.updating.result).toMatchObject({ error: '', saved: 1 });
+      return tab;
+    };
+    const BOTH = [
+      ['Damage', 'file', 'file'],
+      ['Range', 'foundry', 'foundry'],
+    ];
+    const lists = (tab: Tab) =>
+      listed(tab)
+        .filter(([what]) => what !== 'Description')
+        .sort();
+
+    it('takes it back with the rest, so it is listed as edited in Foundry again', async () => {
+      const tab = await saved();
+      await tab.updating.readUndo();
+      expect(tab.updating.takesBack).toEqual({ saved: 1, back: 0 });
+      await undo(tab);
+      expect(disk.edits).toEqual([]);
+      expect(range()).toBe('60');
+      expect(tab.updating.result).toMatchObject({
+        did: 'undo',
+        error: '',
+        saved: 1,
+      });
+      expect(lists(tab)).toEqual(BOTH);
+      expect(tab.savedEdits).toEqual([]);
+    });
+
+    it('has the one it took the place of back as it was', async () => {
+      const tab = await saved();
+      const before = structuredClone(disk.edits);
+      const { hash } = line();
+      reach('90');
+      await reword(tab, 'Wax drips.', '4d6');
+      tick(tab, 'Range');
+      await update(tab);
+      // The file's own, not that of the edit that was on it.
+      expect(disk.edits).toMatchObject([
+        { value: '90 feet away', file: '30 feet away' },
+      ]);
+      await undo(tab);
+      expect(disk.edits).toEqual(before);
+      expect(tab.updating.result).toMatchObject({ saved: 1, back: 1 });
+      expect(line().hash).toBe(hash);
+      expect(lists(tab)).toEqual(BOTH);
+    });
+
+    it('leaves one that was removed or saved again since', async () => {
+      const tab = await saved();
+      await tab.removeEdit(disk.edits[0].id);
+      await undo(tab);
+      expect(tab.updating.result).toMatchObject({ saved: 0, back: 0 });
+      expect(disk.edits).toEqual([]);
+
+      const again = await saved();
+      const later = { ...disk.edits[0], at: new Date().toISOString() };
+      disk.edits = [later];
+      await again.page!.load();
+      await undo(again);
+      expect(disk.edits).toEqual([later]);
+    });
+
+    it('that is refused, or is of what a send took out, touches none', async () => {
+      const tab = await saved();
+      const { edits } = disk;
+      reach('75');
+      await undo(tab);
+      expect(tab.updating.asksUndo).toBe(true);
+      expect(disk.edits).toEqual(edits);
+      reach('60');
+
+      w.hooks.deleted = () => void (w.state.closed = true);
+      await send('Foundry went away.');
+      Object.assign(w.hooks, { deleted: () => undefined });
+      w.state.closed = false;
+      expect(w.named(SPARK.name)).toEqual([]);
+      const back = await opened();
+      await back.updating.readUndo();
+      expect(back.updating.undoesSend).toBe(true);
+      expect(back.updating.takesBack).toEqual({ saved: 0, back: 0 });
+      await undo(back);
+      expect(w.named(SPARK.name)).toHaveLength(1);
+      expect(disk.edits).toEqual(edits);
+      // The update's own is still there after it.
+      expect(back.updating.undoesSend).toBe(false);
+      await undo(back, true);
+      expect(back.updating.result).toMatchObject({ error: '', saved: 1 });
+      expect(disk.edits).toEqual([]);
+    });
+
+    it("can be tried again when they can't be taken back, or it can't be dropped after that", async () => {
+      const tab = await saved();
+      disk.noEditSaves = true;
+      await undo(tab);
+      expect(tab.updating.result!.error).toMatch(
+        /edits saved in the app.*couldn't be taken back.*The disk is full/,
+      );
+      expect([range(), disk.edits.length]).toEqual(['60', 1]);
+      expect(tab.updating.undoable).not.toBe('');
+      disk.noEditSaves = false;
+
+      const noUndo = { configurable: true, enumerable: true };
+      Object.defineProperty(disk, 'noUndo', {
+        ...noUndo,
+        get: () => !disk.edits.length,
+      });
+      await undo(tab);
+      Object.defineProperty(disk, 'noUndo', {
+        ...noUndo,
+        value: false,
+        writable: true,
+      });
+      expect(tab.updating.result).toMatchObject({
+        error: 'The disk is full.',
+        saved: 1,
+      });
+      await undo(tab);
+      expect(tab.updating.result!.error).toBe('');
+      expect(tab.updating.undoable).toBe('');
+      expect(disk.edits).toEqual([]);
+      expect(lists(tab)).toEqual(BOTH);
+    });
+
+    it('of an update by an older app, which kept only their ids, takes those out', async () => {
+      const tab = await saved();
+      const [at] = Object.keys(disk.undo);
+      const { edits: _, ...older } = disk.undo[at]!;
+      disk.undo[at] = { ...older, saved: disk.edits.map((e) => e.id) };
+      await undo(tab);
+      expect(disk.edits).toEqual([]);
+      expect(lists(tab)).toEqual(BOTH);
+    });
   });
 });

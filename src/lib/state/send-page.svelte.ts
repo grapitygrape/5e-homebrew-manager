@@ -32,7 +32,7 @@
  *   The edits saved in the app (engine/foundry/saved-edits.ts) are read with the
  *   run's files, and are in every version, count and document shown here, as
  *   they're in what is sent. The second read doesn't see them: it judges the
- *   translation. `changeEdits` saves or removes some.
+ *   translation. `changeEdits` saves or removes some, or takes back what an update did.
  *
  * REUSE NOTES
  *   - Thin: the steps are lib/intake-run.ts and lib/agent-answer.ts; this keeps
@@ -551,7 +551,7 @@ export class SendPage {
     return its.map((edit) => ({ edit, aside: aside.includes(edit) }));
   }
 
-  /** Save some (lib/foundry-compare.ts's `editsFrom`), or take some out by id. Throws only when that didn't happen: not being able to read them after it is `loadError`. */
+  /** Save some (lib/foundry-compare.ts's `editsFrom`), take some out by id, or take back what an update did. Throws only when that didn't happen: not being able to read them after it is `loadError`. */
   async changeEdits(change: EditChanges): Promise<void> {
     await this.#io.changeEdits(this.file, change);
     await this.load();

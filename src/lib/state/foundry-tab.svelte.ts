@@ -61,8 +61,8 @@
  *   their turn with View's.
  *
  * EDITS SAVED FROM FOUNDRY
- *   Update saves them (`keep`), Prepare lists and removes them (`savedEdits`,
- *   `removeEdit`). So Prepare can be opened for an entry that has some, also
+ *   Update saves them (`keep`), and both Update and Prepare list and remove them
+ *   (`savedEdits`, `removeEdit`). So Prepare can be opened for an entry that has some, also
  *   when there's nothing to prepare. While their file can't be read nothing of
  *   the book can be prepared, sent or updated, and `nothing` says so.
  *

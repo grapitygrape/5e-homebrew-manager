@@ -789,7 +789,7 @@ describe('an edit saved in the app', () => {
     expect(editFrom(gone, gone.differences.find((d) => d.what === 'Removed in Foundry')!)).toEqual({ no: "A removed document can't be saved in the app." });
   });
 
-  it('is left alone by Undo', async () => {
+  it('is left alone by Undo of an update that did not save it', async () => {
     await send(FURY);
     gmRange('60');
     const edit = await save('Range');
@@ -1899,7 +1899,7 @@ describe('undo', () => {
 
   it('puts back the documents, the log line and the copies', async () => {
     const before = await bigUpdate();
-    expect(await undoOf(target(FURY))).toEqual({ at: line()!.at, saved: [] });
+    expect(await undoOf(target(FURY))).toEqual({ at: line()!.at, edits: null });
     expect(await undoUpdate(target(FURY), {}, w.io)).toBe('done');
     expect({ docs: contents(), ...kept() }).toEqual(before);
     expect(await undoOf(target(FURY))).toBeNull();
@@ -2884,7 +2884,7 @@ describe('what is there to undo', () => {
     w.refuse.add('Snuff');
     await update();
     reopen();
-    expect(await undoOf(target(FURY))).toEqual({ at, saved: [] });
+    expect(await undoOf(target(FURY))).toEqual({ at, edits: null });
     expect(await undoUpdate(target(FURY), {}, w.io)).toBe('done');
     expect({ docs: contents(), ...kept() }).toEqual(before);
   });

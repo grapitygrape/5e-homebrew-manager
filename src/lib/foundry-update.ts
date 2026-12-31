@@ -32,6 +32,7 @@ import type {
   Versions,
 } from '#lib/engine/foundry/doc-merge.ts';
 import type { EntryUndo, UndoUpdate } from '#lib/engine/foundry/entry-undo.ts';
+import type { EditsDone } from '#lib/engine/foundry/saved-edits.ts';
 import { BRIDGE_FEATURES } from '#lib/engine/foundry/types.ts';
 import { isAsShown, look, type EntryComparison } from '#lib/foundry-compare.ts';
 import {
@@ -49,13 +50,13 @@ import { errorText } from '#lib/util.ts';
  * there goes as it's picked at first. When the file or Foundry has changed since
  * `c` was made, nothing is written and the new list comes back. A difference
  * that's gone is no reason for that: there's nothing left to write for it.
- * `saved`: the ids of the edits saved in the app with it, for its Undo to say.
+ * `edits`: what was done to those saved in the app just before it, for its Undo.
  */
 export async function updateEntry(
   c: EntryComparison,
   picks: Readonly<Record<string, Pick>>,
   io: ExportIo = apiIo,
-  { saved = [] }: { saved?: string[] } = {},
+  { edits }: { edits?: EditsDone } = {},
 ): Promise<{ outcome: ExportOutcome } | { changed: EntryComparison }> {
   const open = c.differences.filter((d) => !(picks[d.id] ?? d.pick));
   if (open.length)
@@ -94,7 +95,7 @@ export async function updateEntry(
     lost: Object.fromEntries(
       Object.entries(now.lost).filter(([, one]) => !one.row),
     ),
-    ...(saved.length && { saved }),
+    ...(edits && { edits }),
     ...(last && { was: last }),
   };
   await saveEntryUndo(file, { world: world.key, row, undo });

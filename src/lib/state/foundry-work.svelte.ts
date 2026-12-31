@@ -103,8 +103,10 @@ export interface Written extends Went {
   error: string;
   /** How many of the file's versions an update was to write. */
   picked?: number;
-  /** How many edits the app has from an update, also when it stopped after that; or how many of those an undo left there. */
+  /** How many edits the app has from an update, also when it stopped after that; or how many of those an undo took out again, also when that stopped after it. */
   saved?: number;
+  /** How many earlier edits an undo has as they were before the update. */
+  back?: number;
   /** How many saved edits it took out of the app, as Foundry has the file's own value again. */
   taken?: number;
   /** How many it left there for part of their values, as Foundry has the file's own for the rest. */

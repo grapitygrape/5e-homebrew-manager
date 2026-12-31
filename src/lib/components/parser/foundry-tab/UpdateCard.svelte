@@ -2,9 +2,11 @@
   UpdateCard - the Foundry tab's Update: what differs between the file and the
   chosen world for the entry, a side to pick of each difference
   (DifferenceTable), what was added in Foundry, Update, and Undo of the last one.
-  Foundry's side can be ticked to be saved in the app too. Above the list it says
-  what the last update or undo came to, and what an update or a send lost: who
-  took it out, and what puts it back.
+  Foundry's side can be ticked to go with every send, which saves it in the app.
+  Under the list are the entry's edits that are saved there, with Remove, also
+  when nothing differs: they're why the file reads as Foundry does. Above it, it
+  says what the last update or undo came to, and what an update or a send lost:
+  who took it out, and what puts it back.
   What is compared, picked and written is lib/state/entry-update.svelte.ts.
   With no world open it says what the last one came to, whichever it was.
   Where focus goes after a press: press.ts.
@@ -15,6 +17,11 @@
   import SendProblems from '#lib/components/foundry-send/SendProblems.svelte';
   import SendProgress from '#lib/components/foundry-send/SendProgress.svelte';
   import type { Difference } from '#lib/engine/foundry/doc-merge.ts';
+  import {
+    editText,
+    whyAside,
+    type SavedEdit,
+  } from '#lib/engine/foundry/saved-edits.ts';
   import { shortDay } from '#lib/engine/foundry/send-log.ts';
   import {
     sectionOf,
@@ -88,7 +95,18 @@
   });
   const added = $derived(comparison?.added ?? []);
   const savings = $derived(comparison ? updating.savings : {});
-  const canSave = $derived(Object.values(savings).some((s) => !s.no));
+  /** What a tick does, for those that can be ticked. */
+  const ticks = $derived(
+    Map.groupBy(
+      Object.values(savings).filter((s) => !s.no),
+      (s) => s.label,
+    ),
+  );
+  /** The entry's edits in the app, under the list. */
+  const saved = $derived(comparison ? tab.savedEdits : []);
+  const inUse = $derived(saved.filter((s) => !s.aside).length);
+  /** What Remove just took out, and of which entry. */
+  let removed = $state({ row: '', text: '' });
   /** What a press on Update does. */
   const does = $derived.by(() => {
     const { toWrite, toSave, unpicked } = updating;
@@ -100,6 +118,20 @@
       all.join(', ') || (unpicked ? 'update' : 'keep what Foundry has');
     return text[0].toUpperCase() + text.slice(1);
   });
+  const takesBack = $derived(updating.takesBack);
+  /** What an undo did to the edits in the app; '' for nothing. */
+  const tookBackText = ({
+    saved: out = 0,
+    back = 0,
+  }: Partial<typeof takesBack>) =>
+    [
+      out &&
+        `${formatNumber(out)} ${plural(out, 'edit')} it saved in the app ${plural(out, 'was', 'were')} taken back too.`,
+      back &&
+        `${formatNumber(back)} earlier ${plural(back, 'edit is as it was', 'edits are as they were')}.`,
+    ]
+      .filter(Boolean)
+      .join(' ');
   const savedText = (n: number) =>
     `${formatNumber(n)} ${plural(n, 'edit is', 'edits are')} saved in the app`;
   /** What became of earlier edits; '' for nothing. */
@@ -222,12 +254,25 @@
   });
 
   let root = $state<HTMLElement>();
-  const press = (fn: () => unknown, focus?: string) =>
-    pressIn(() => root, fn, focus);
+  const press = (fn: () => unknown, focus?: string) => {
+    removed = { row: '', text: '' };
+    return pressIn(() => root, fn, focus);
+  };
+  const remove = (edit: SavedEdit) =>
+    void press(async () => {
+      const { id, name } = row!;
+      await tab.removeEdit(edit.id);
+      if (!page!.edits.some((e) => e.id === edit.id))
+        removed = { row: id, text: editText(edit, name) };
+    }, '.update-removed');
 </script>
 
-{#snippet staySaved()}
-  The edits it saved in the app stay there. Prepare can remove them.
+{#snippet alsoTakesBack()}
+  {#if takesBack.saved}
+    The edits it saved in the app are taken back too.
+  {:else if takesBack.back}
+    The edits it changed in the app are put back too.
+  {/if}
 {/snippet}
 
 {#snippet undoControl()}
@@ -242,7 +287,7 @@
           it puts back what was there before the update, over any edits made
           since. Something the update added is removed, even if it was edited in
           Foundry since, unless another entry goes with it.
-          {#if updating.undoLeavesEdits}{@render staySaved()}{/if}
+          {@render alsoTakesBack()}
         {/if}
       </p>
       <div class="update-actions">
@@ -283,7 +328,7 @@
       <span class="update-muted">
         {updating.undoesSend ? 'Sent' : 'Made'}
         {shortDay(undoable)}, {timeOf(undoable)}.
-        {#if updating.undoLeavesEdits}{@render staySaved()}{/if}
+        {@render alsoTakesBack()}
       </span>
     </div>
   {/if}
@@ -350,12 +395,15 @@
             </p>
           {/if}
           {#if lessText(result)}<p>{lessText(result)}</p>{/if}
+          {#if result.did === 'undo' && tookBackText(result)}
+            <p>{tookBackText(result)}</p>
+          {/if}
         {:else if result.did === 'undo'}
           <p>
             {result.bySend
               ? 'What a send took out of Foundry is back.'
               : 'The last update was undone.'}
-            {#if result.saved}{@render staySaved()}{/if}
+            {tookBackText(result)}
           </p>
           {#if result.kept?.length}
             <StatusText as="p" variant="warning">
@@ -556,6 +604,13 @@
             Foundry has the latest version{has('foundry') || added.length
               ? ', with the edits made there'
               : ''}{has('left') ? ', without what was left out' : ''}.
+            {#if inUse}
+              {formatNumber(inUse)} saved {plural(
+                inUse,
+                'edit stands',
+                'edits stand',
+              )} in for what this file says.
+            {/if}
           </StatusText>
         {/if}
         {#each sections as { id, label, differences } (id)}
@@ -617,11 +672,26 @@
             {/each}
           </section>
         {/if}
-        {#if canSave}
-          <p class="update-muted">
-            “Save in the app too” puts Foundry's version in every later send, to
-            other worlds as well.
+        {#each ticks as [label, [{ does: what }]] (label)}
+          <p class="update-muted">“{label}”: {what}</p>
+        {/each}
+        {#if removed.text && removed.row === row.id}
+          <p class="update-removed" role="status" tabindex="-1" data-outcome>
+            Removed from the app: {removed.text}. Nothing changed in Foundry yet.
           </p>
+        {/if}
+        {#if saved.length}
+          <section class="update-section">
+            <h3>Saved in the app</h3>
+            {#each saved as { edit, aside } (edit.id)}
+              <DifferenceTable
+                difference={edit}
+                aside={aside ? whyAside(edit, page.edits) : ''}
+                held={tab.blocked}
+                onremove={() => remove(edit)}
+              />
+            {/each}
+          </section>
         {/if}
       {/if}
 

@@ -205,6 +205,14 @@ was sent with, and names what it left. The undo is dropped only then, or once
 everything is back. What it can't judge, as the book or an undo file couldn't be
 read, comes with what that was (`unread`).
 
+The edits the update saved in the app go last, before the undo is dropped:
+`editsDone` notes what saving them did to the list, and `undoneEdits` takes that
+back, so what they took the place of is there again. An edit that was saved
+again, cut or removed since stays as it is, told by its content and time. When
+that can't be saved, the undo stays and can be tried again. An undo file from an
+older app has only their ids (`saved`): those go, and nothing comes back. An Undo
+of what a send took out touches none.
+
 ### Lost documents
 
 The bridge replaces a document by deleting it first, so one can be lost: the
@@ -273,15 +281,18 @@ a send, an update, a module export, the Foundry version Build New Source saves,
 and what the Send to Foundry page shows. The second read doesn't see them, as it
 judges the translation.
 
-**Saving.** Update has "Save in the app too" on each difference picked as
-Foundry's and on each part added there, off with the reason when it can't be
-saved. The ticked ones are saved before the update is written, all or none, and
-only when Foundry and the file are still as listed. An update always follows,
-also when there's nothing else in it, or this world would read as changed since
+**Saving.** Update has a checkbox, "Use this in every send to Foundry", on each
+difference picked as Foundry's and on each part added there, off with the reason
+when it can't be saved. Its words come with each one (`Saving`). The ticked ones
+are saved before the update is written, all or none, and only when Foundry and
+the file are still as listed. An update always follows, also when there's nothing else in it, or this world would read as changed since
 it was sent. When it stops after that, the edits stay saved, and the card says
 so. It counts what the app has afterwards (`savedOf`): several can become one
-edit, and one with the file's own value only takes an earlier one out. Prepare
-lists an entry's edits, with Remove, and with why one isn't used.
+edit, and one with the file's own value only takes an earlier one out. Update
+lists an entry's edits under what differs, and Prepare under the part each is
+of, with Remove, and with why one isn't used. Update shows what the file itself
+has beside each (`file`), worked out from the build without edits; one saved
+before the app kept that shows only its own value.
 
 - Not kept: long text, a removed document, a part or value that points into this
   world (its compendiums, its documents, files in its folder), and what a
@@ -312,8 +323,9 @@ lists an entry's edits, with Remove, and with why one isn't used.
   sent". So does this one, until its next comparison notes it.
 - When the file can't be read, nothing is sent, updated, compared, exported or
   saved, and it's never written over.
-- Undo of an update leaves them alone, as they're the book's and it's about one
-  world. The card says that they stay.
+- Undo of an update takes back those it saved ("Undo" above), so they're listed
+  as edited in Foundry again. They're the book's, so another world that got one
+  since reads "Changed since sent".
 - Taken out with Remove, one that a world's noted version has is listed there as
   the file's change with the file's version picked, so the next update puts that
   back. One that was never noted there is listed as edited in Foundry again.

@@ -6,7 +6,8 @@
  * FLOW
  *   Read what Foundry has now → changed since, or sent again since: nothing is
  *   done unless told to → put back its documents, and those an earlier update
- *   lost → the copies → the log line → drop the undo.
+ *   lost → the copies → the log line → take back the edits it saved in the app →
+ *   drop the undo.
  *
  * WHAT HOLDS
  *   - One that stops halfway can be tried again: what is back already isn't
@@ -28,12 +29,17 @@
  *     tells beforehand (`lost[].undo` in lib/foundry-compare.ts).
  *   - When another address's records were merged in meanwhile, it says so and can
  *     be tried again: those may hold the only copy of a document.
- *   - Compendia and folders the update made stay. So do the edits saved from
- *     Foundry in the app: they're of the book, not of what one world has.
+ *   - The edits it saved in the app go, and those it took the place of are back,
+ *     so what was edited in Foundry is listed as that again. One that was changed
+ *     since stays as it is now (`undoneEdits` in engine/foundry/saved-edits.ts).
+ *     They're the book's, so other worlds read as changed. An Undo of what a send
+ *     took out touches none.
+ *   - Compendia and folders the update made stay.
  *
  * One at a time, as an update is.
  */
 import {
+  changeSavedEdits,
   getEntryUndo,
   getFoundryCatalogPacks,
   getLostDocs,
@@ -44,6 +50,7 @@ import {
   saveSentCopies,
 } from '#lib/api/index.ts';
 import {
+  editsUndoOf,
   isEdited,
   isLost,
   isNewer,
@@ -57,6 +64,7 @@ import {
 } from '#lib/engine/foundry/entry-undo.ts';
 import { heldIn, SENDS } from '#lib/engine/foundry/held-docs.ts';
 import type { RefusedDocument } from '#lib/engine/foundry/types.ts';
+import type { EditsUndo } from '#lib/engine/foundry/saved-edits.ts';
 import type { SentLine, WorldLog } from '#lib/engine/foundry/send-log.ts';
 import {
   idsSince,
@@ -149,9 +157,10 @@ function othersIn(
 
 /** What an entry's Undo would undo. */
 export interface UndoStep {
-  /** When that was, and the ids of the edits saved in the app with it. */
+  /** When that was. */
   at: string;
-  saved: string[];
+  /** What it takes back of the edits saved in the app; null for nothing. */
+  edits: EditsUndo | null;
   /** It's of what a send took out since the last update, which goes back first. */
   bySend?: true;
 }
@@ -166,7 +175,11 @@ export async function undoOf(
   const log = (await getSendLog(file, world)).worlds[world.key];
   const { step, bySend } = await lastStep(t, log, io);
   if (!step) return null;
-  return { at: step.at, saved: step.saved ?? [], ...(bySend && { bySend }) };
+  return {
+    at: step.at,
+    edits: editsUndoOf(step),
+    ...(bySend && { bySend }),
+  };
 }
 
 /**
@@ -223,7 +236,8 @@ interface Todo {
 
 /**
  * Put back what the last update replaced or lost: Foundry's documents, the
- * copies and the log line. When one of the documents isn't as the update left
+ * copies, the log line and the edits saved in the app (`takeBack` does that, for
+ * a caller that shows them). When one of the documents isn't as the update left
  * it, or it or the entry was sent again since, nothing is done, unless
  * `evenIfChanged`. `kept`: the names of documents that are as they were then:
  * made by the update, but sent again since, or another entry's too; or lost by a
@@ -233,7 +247,10 @@ interface Todo {
  */
 export async function undoUpdate(
   t: EntryTarget,
-  opts: { evenIfChanged?: boolean } = {},
+  opts: {
+    evenIfChanged?: boolean;
+    takeBack?: (undo: EditsUndo) => Promise<void>;
+  } = {},
   io: ExportIo = apiIo,
 ): Promise<'done' | 'changed' | { kept: string[]; unread?: string[] }> {
   const { file, clientId, world, row } = t;
@@ -512,6 +529,16 @@ export async function undoUpdate(
         },
       },
     });
+  // After Foundry, and before the undo goes: stopped at any point, trying again ends up the same.
+  const edits = editsUndoOf(undo);
+  if (edits) {
+    const { takeBack = (u) => changeSavedEdits(file, { undo: u }) } = opts;
+    await takeBack(edits).catch((e) => {
+      throw new Error(
+        `Foundry is as it was before, but the edits saved in the app with the update couldn't be taken back. Undo can be tried again. ${errorText(e)}`,
+      );
+    });
+  }
   // One a send lost later was there after the update before, whose undo has its own version of it.
   const back = Object.keys(undo.lost).filter(
     (key) => !leave.has(key) && undo.lost[key].at <= (undo.was?.at ?? ''),

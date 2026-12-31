@@ -57,15 +57,21 @@
  *   Update and Undo go through the tab's `act`, so on the saved file, and hold
  *   the book as a send does (`page.writing`). What they came to is in `Writes`.
  *   Undo first puts back what a send took out since the last update
- *   (`undoesSend`), and the next press undoes the update.
+ *   (`undoesSend`), and the next press undoes the update. That also takes back
+ *   the edits the update saved in the app (`takesBack`), so Foundry's are listed
+ *   as edited there again.
  *   When the list had changed underneath, nothing was written, and the new one
  *   takes its place (`moved`).
  */
 import type { Added, Difference, Pick } from '#lib/engine/foundry/doc-merge.ts';
 import {
   changedEdits,
+  editsDone,
   isAdding,
   savedOf,
+  undoneEdits,
+  type EditsDone,
+  type EditsUndo,
   type SavedEdit,
 } from '#lib/engine/foundry/saved-edits.ts';
 import {
@@ -115,8 +121,20 @@ export function sectionOf(d: Difference): Section {
   return isLeft ? 'left' : d.under;
 }
 
-/** What "Save in the app too" says of one that's listed. */
+/**
+ * The checkbox that saves one of Foundry's values in the app, and what that does.
+ * Each listed one brings its own (`Saving`), so another kind can have other words.
+ */
+const EVERY_SEND = {
+  label: 'Use this in every send to Foundry',
+  does: "It's kept in the app and goes to other worlds as well. The file itself doesn't change.",
+};
+
+/** What the checkbox says of one that's listed. */
 export interface Saving {
+  label: string;
+  /** What ticking it does. */
+  does: string;
   /** Ticked: it goes with the next press on Update. */
   on: boolean;
   /** Why it can't be saved; '' when it can. */
@@ -810,6 +828,7 @@ export class EntryUpdate {
           [
             id,
             {
+              ...EVERY_SEND,
               on: on.includes(id),
               no:
                 offer.no ||
@@ -998,7 +1017,7 @@ export class EntryUpdate {
     if (!shown || !this.canUpdate) return;
     await this.#write('update', 'Updating', async (row, world) => {
       const page = this.#tab.page!;
-      let saved: string[] = [];
+      let edits: EditsDone | undefined;
       let did = NONE;
       const target = targetOf(row, world);
       const again = (changed: EntryComparison) => () => {
@@ -1025,12 +1044,12 @@ export class EntryUpdate {
         const after = page.loadError
           ? changedEdits(before, { add })
           : page.edits;
+        edits = editsDone(add, before, after);
         const got = savedOf(add, before, after);
-        ({ saved } = got);
-        did = { ...got, saved: saved.length };
+        did = { ...got, saved: got.saved.length };
       }
       try {
-        const done = await updateEntry(shown, picks, undefined, { saved });
+        const done = await updateEntry(shown, picks, undefined, { edits });
         if ('changed' in done) return again(done.changed);
         return { outcome: done.outcome, picked: toWrite, ...did };
       } catch (e) {
@@ -1145,15 +1164,12 @@ export class EntryUpdate {
     return !!this.#undos[this.#target]?.step?.bySend;
   }
 
-  /** How many of the edits saved in the app with that update are still there. */
-  get #savedWithIt(): number {
-    const { saved = [] } = this.#undos[this.#target]?.step ?? {};
-    return this.#tab.page!.edits.filter((e) => saved.includes(e.id)).length;
-  }
-
-  /** That update saved edits in the app, and an undo leaves them there. */
-  get undoLeavesEdits(): boolean {
-    return this.#savedWithIt > 0;
+  /** What Undo takes back in the app: how many of the edits that update saved go, and how many earlier ones are back as they were. */
+  get takesBack(): { saved: number; back: number } {
+    const { edits } = this.#undos[this.#target]?.step ?? {};
+    if (!edits) return { saved: 0, back: 0 };
+    const { out, back } = undoneEdits(this.#tab.page!.edits, edits);
+    return { saved: out, back };
   }
 
   /** Foundry isn't as the update left it: the creator is asked first. */
@@ -1177,15 +1193,24 @@ export class EntryUpdate {
       ? 'Putting back what a send took out'
       : 'Undoing the last update';
     await this.#write('undo', step, async (row, world) => {
-      const saved = this.#savedWithIt;
+      const page = this.#tab.page!;
+      let took = { saved: 0, back: 0 };
+      const takeBack = async (undo: EditsUndo) => {
+        const { out, back } = undoneEdits(page.edits, undo);
+        await page.changeEdits({ undo });
+        took = { saved: out, back };
+      };
       let got: Awaited<ReturnType<typeof undoUpdate>>;
       try {
-        got = await undoUpdate(this.#entry(row, world), { evenIfChanged });
+        got = await undoUpdate(this.#entry(row, world), {
+          evenIfChanged,
+          takeBack,
+        });
       } catch (e) {
-        return { error: errorText(e), bySend };
+        return { error: errorText(e), bySend, ...took };
       }
       if (got === 'changed') return () => void (this.#asked = asking);
-      return { undid: undoable, bySend, saved, ...(got !== 'done' && got) };
+      return { undid: undoable, bySend, ...took, ...(got !== 'done' && got) };
     });
   }
 }

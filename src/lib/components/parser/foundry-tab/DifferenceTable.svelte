@@ -2,10 +2,13 @@
   DifferenceTable - one difference between Foundry and the file, to pick a side
   of: a row for each with a radio and what it has there. Of a long text only the
   part that differs is shown, until "Show all". A part someone added in Foundry
-  has one row and nothing to pick. With `saving` it has "Save in the app too"
-  under it, and what goes with that or why it's off.
-  Used by UpdateCard. Changes nothing itself: `onpick` and `onsave` say what was
-  pressed.
+  has one row and nothing to pick. With `saving` it has a checkbox under it that
+  saves Foundry's version in the app, and what goes with that or why it's off.
+  An edit that's saved there already has what goes to Foundry and what the file
+  itself has, with Remove. One that isn't used (`aside`) says why, and not what
+  the file has, which can be another value since.
+  Used by UpdateCard. Changes nothing itself: `onpick`, `onsave` and `onremove`
+  say what was pressed.
 -->
 <script lang="ts">
   import { differingPart } from '#lib/engine/foundry/differing-part.ts';
@@ -14,8 +17,10 @@
     Difference,
     Pick,
   } from '#lib/engine/foundry/doc-merge.ts';
+  import type { SavedEdit } from '#lib/engine/foundry/saved-edits.ts';
   import type { Saving } from '#lib/state/entry-update.svelte.ts';
   import Button from '#lib/ui/Button.svelte';
+  import StatusText from '#lib/ui/StatusText.svelte';
   import { plural } from '#lib/util.ts';
 
   let {
@@ -25,18 +30,23 @@
     onpick = () => {},
     saving,
     held = false,
-    onsave,
+    onsave = () => {},
+    aside = '',
+    onremove = () => {},
   }: {
-    difference: Difference | Added;
+    difference: Difference | Added | SavedEdit;
     /** The side that's picked, if any. */
     pick?: Pick;
     disabled?: boolean;
     onpick?: (side: Pick) => void;
-    /** What "Save in the app too" says; none: it isn't there. */
+    /** What the checkbox says; none: it isn't there. */
     saving?: Saving;
-    /** That can't change now. */
+    /** That, or Remove, can't be pressed now. */
     held?: boolean;
-    onsave: (on: boolean) => void;
+    onsave?: (on: boolean) => void;
+    /** Why a saved edit isn't used; '' when it is. */
+    aside?: string;
+    onremove?: () => void;
   } = $props();
 
   const uid = $props.id();
@@ -46,15 +56,30 @@
   ] as const;
 
   let showAll = $state(false);
+  /** With a side to pick. */
+  const sides = $derived('pick' in d ? d : null);
+  const isSaved = $derived('changes' in d);
+  /** With nothing to pick. */
+  const rows = $derived.by((): { label: string; value: string | null }[] => {
+    if ('pick' in d) return [];
+    if (!('changes' in d)) return [{ label: 'Foundry', value: d.foundry }];
+    const { value, file } = d;
+    return [
+      { label: 'Saved', value },
+      ...(file !== undefined && !aside
+        ? [{ label: 'This file', value: file }]
+        : []),
+    ];
+  });
   const part = $derived(
-    'file' in d && d.prose && d.foundry && d.file
-      ? differingPart(d.foundry, d.file)
+    sides?.prose && sides.foundry && sides.file
+      ? differingPart(sides.foundry, sides.file)
       : null,
   );
   const shown = $derived<Record<Pick, string | null>>(
     part && !showAll
       ? { foundry: part.a, file: part.b }
-      : { foundry: d.foundry, file: 'file' in d ? d.file : null },
+      : { foundry: sides?.foundry ?? null, file: sides?.file ?? null },
   );
   const note = $derived(
     !saving
@@ -80,13 +105,15 @@
       </span>
     </caption>
     <tbody>
-      {#if !('file' in d)}
+      {#each rows as { label, value } (label)}
         <tr class="difference-only">
-          <th scope="row">Foundry</th>
-          <td>{d.foundry}</td>
+          <th scope="row">{label}</th>
+          <td class={[value === null && 'difference-not-there']}>
+            {value ?? 'Not there'}
+          </td>
         </tr>
-      {/if}
-      {#each 'file' in d ? SIDES : [] as { side, label } (side)}
+      {/each}
+      {#each sides ? SIDES : [] as { side, label } (side)}
         <tr>
           <td class="difference-radio">
             <input
@@ -141,10 +168,27 @@
           data-action="save-edit"
           onchange={(e) => onsave(e.currentTarget.checked)}
         />
-        Save in the app too
+        {saving.label}
       </label>
       {#if note}<p id="{uid}-note">{note}</p>{/if}
     </div>
+  {/if}
+  {#if aside}
+    <div class="difference-save">
+      <StatusText as="p" variant="warning">{aside}</StatusText>
+    </div>
+  {/if}
+  {#if isSaved}
+    <Button
+      variant="text"
+      size="small"
+      data-action="remove-edit"
+      aria-describedby="{uid}-caption"
+      disabled={held}
+      onclick={onremove}
+    >
+      Remove
+    </Button>
   {/if}
 </div>
 
