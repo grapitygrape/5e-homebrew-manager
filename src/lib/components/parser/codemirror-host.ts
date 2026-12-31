@@ -7,7 +7,12 @@
  * drives it and hears back through the callbacks it's built with.
  */
 import { EditorView, keymap } from '@codemirror/view';
-import { EditorState, Text, type ChangeSpec } from '@codemirror/state';
+import {
+  EditorState,
+  Text,
+  type ChangeSet,
+  type ChangeSpec,
+} from '@codemirror/state';
 import type { CompletionSource } from '@codemirror/autocomplete';
 import { basicSetup } from 'codemirror';
 import { json } from '@codemirror/lang-json';
@@ -43,7 +48,7 @@ export interface EditorHostEvents {
   /** Alt+E. Returns whether there was an issue to go to. */
   onNextIssue: () => boolean;
   /** The text changed, by typing or by a change made here. */
-  onDocChanged: (doc: Text) => void;
+  onDocChanged: (doc: Text, changes: ChangeSet) => void;
   /** The cursor moved without the text changing. */
   onSelectionChanged: () => void;
 }
@@ -86,7 +91,7 @@ export class EditorHost {
           EditorView.lineWrapping,
           parserTheme,
           EditorView.updateListener.of((u) => {
-            if (u.docChanged) events.onDocChanged(u.state.doc);
+            if (u.docChanged) events.onDocChanged(u.state.doc, u.changes);
             else if (u.selectionSet) events.onSelectionChanged();
           }),
         ],

@@ -107,6 +107,8 @@ const typed = {
   text: '',
   /** Why it can't be written; '' when it can. */
   no: '',
+  /** It's written, but the editor can't tell. */
+  unsure: false,
   /** The editor only shows it. */
   readOnly: false,
   /** Runs once it's known whether it can. */
@@ -130,6 +132,7 @@ const fields: FieldsEditor = {
     const got = plan(...of)!;
     if ('no' in got) return got;
     type(got.text);
+    if (typed.unsure) return { no: 'The server went away.', unsure: true };
     return { before: got.before, after: got.after };
   },
 };
@@ -235,6 +238,7 @@ beforeEach(() => {
   Object.assign(typed, {
     text: '',
     no: '',
+    unsure: false,
     readOnly: false,
     asked: () => undefined,
   });
@@ -2301,6 +2305,22 @@ describe("a value of Foundry's that the file has a field for", () => {
     expect(typed.text).toBe(hot);
     expect(tab.updating.undoable).toBe(undoable);
     expect(tab.updating.toFile).toBe(1);
+  });
+
+  it("can be undone when it isn't known whether the file was written", async () => {
+    const tab = await edited();
+    tick(tab, 'Range');
+    typed.unsure = true;
+    await press(tab);
+    typed.unsure = false;
+    expect(tab.updating.result!.error).toMatch(
+      /^Nothing was changed in Foundry, and the app can't tell/,
+    );
+    expect(typed.text).toBe(layout(60));
+    await undo(tab);
+    expect(tab.updating.result!.error).toBe('');
+    expect(typed.text).toBe(layout(120));
+    expect(listed(tab)).toEqual([RANGE]);
   });
 
   it('stays in the file when Foundry goes away after that, and the card says so and can undo it', async () => {

@@ -40,6 +40,21 @@ vi.mock('#lib/prompt-client.ts', async (orig) => ({
   }),
 }));
 
+/** Stands in for a save of the open file; called with the real one. */
+const saving = vi.hoisted(() => ({
+  as: null as ((write: () => Promise<unknown>) => Promise<unknown>) | null,
+}));
+vi.mock('#lib/api/index.ts', async (orig) => {
+  const real = await orig<typeof import('#lib/api/index.ts')>();
+  return {
+    ...real,
+    saveHomebrewFile: (file: string, text: string) => {
+      const write = () => real.saveHomebrewFile(file, text);
+      return saving.as ? saving.as(write) : write();
+    },
+  };
+});
+
 vi.mock('#lib/schema-validator-client.ts', () => ({
   loadSchemaValidator: () => new Promise(() => {}),
 }));
@@ -52,7 +67,9 @@ vi.mock('#lib/components/parser/codemirror-host.ts', async () => {
     doc = Text.empty;
     constructor(
       _parent: unknown,
-      private events: { onDocChanged?: (d: typeof Text.empty) => void },
+      private events: {
+        onDocChanged?: (d: typeof Text.empty, c: unknown) => void;
+      },
     ) {
       // Anything not defined here is a view call with no text effect.
       const host = new Proxy(this, {
@@ -69,8 +86,9 @@ vi.mock('#lib/components/parser/codemirror-host.ts', async () => {
       return this.doc.toString();
     }
     change(changes: never) {
-      this.doc = ChangeSet.of(changes, this.doc.length).apply(this.doc);
-      this.events.onDocChanged?.(this.doc);
+      const made = ChangeSet.of(changes, this.doc.length);
+      this.doc = made.apply(this.doc);
+      this.events.onDocChanged?.(this.doc, made);
     }
     replaceAll(insert: string | typeof Text.empty) {
       this.change({ from: 0, to: this.doc.length, insert } as never);
@@ -506,6 +524,83 @@ describe('A value from Foundry written into the file', () => {
     save.mockRestore();
     expect(await editorText()).toBe(text);
     expect(ctl.dirty).toBe(false);
+  });
+
+  describe('and the save fails', () => {
+    afterEach(() => {
+      saving.as = null;
+    });
+    const heavy = text.replace('"weight": 1', '"weight": 2');
+    /** Type at the end of a text that's in the editor. */
+    const type = async (after: string, insert: string) => {
+      const from = (await editorText()).indexOf(after) + after.length;
+      const editor = (await typedEditor()) as unknown as {
+        change(c: object): void;
+      };
+      editor.change({ from, insert });
+    };
+
+    it('counts as saved when it was written and only the answer was lost', async () => {
+      const ctl = await openBrew();
+      const { diskVersion } = ctl;
+      saving.as = async (write) => {
+        await write();
+        throw new Error('The server went away.');
+      };
+      expect(await ctl.changeFields(BREW, PEN, weight)).toMatchObject({
+        after: { weight: 2 },
+      });
+      expect(await onDisk()).toBe(heavy);
+      expect(await editorText()).toBe(heavy);
+      expect(ctl.dirty).toBe(false);
+      expect(ctl.note).toMatchObject({ ok: true });
+      expect(ctl.diskVersion).toBeGreaterThan(diskVersion);
+    });
+
+    it('takes the change back from beside a line that is only half typed', async () => {
+      const ctl = await openBrew();
+      saving.as = async () => {
+        await type('"entries": ["Ink."', ', "Blu');
+        throw new Error('The disk is full.');
+      };
+      const got = await ctl.changeFields(BREW, PEN, weight);
+      expect(got).toEqual({
+        no: `${BREW} couldn't be saved. The disk is full.`,
+      });
+      expect(await editorText()).toBe(
+        text.replace('["Ink."', '["Ink.", "Blu'),
+      );
+      expect(await onDisk()).toBe(text);
+      expect(ctl.dirty).toBe(true);
+    });
+
+    it('leaves what was typed in the change itself, and says so', async () => {
+      const ctl = await openBrew();
+      saving.as = async () => {
+        await type('"weight": 2', '5');
+        throw new Error('The disk is full.');
+      };
+      expect(await ctl.changeFields(BREW, PEN, weight)).toEqual({
+        no: expect.stringContaining('The editor still has the change'),
+      });
+      expect(await editorText()).toContain('"weight": 25,');
+    });
+
+    it.each([
+      ['has it, in another text', () => writeFile(file(), `${heavy}\n`)],
+      ["can't be read", () => rm(file())],
+    ])("says it isn't sure when the file %s", async (_what, then) => {
+      const ctl = await openBrew();
+      saving.as = async () => {
+        await then();
+        throw new Error('The server went away.');
+      };
+      expect(await ctl.changeFields(BREW, PEN, weight)).toMatchObject({
+        no: expect.stringContaining('The server went away.'),
+        unsure: true,
+      });
+      expect(await editorText()).toBe(text);
+    });
   });
 });
 

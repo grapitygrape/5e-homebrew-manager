@@ -77,7 +77,6 @@ import { checkDisk, textChange, toLf } from './disk-sync.ts';
 import { iconChange, type IconTarget } from '#lib/engine/foundry/icon-edit.ts';
 import {
   planFields,
-  turned,
   type FieldSet,
   type FieldsPlan,
   type RecordRef,
@@ -300,6 +299,8 @@ export class ParserController implements BuilderFile {
   #diskText: string | null = null;
   /** A disk version the user chose to keep their edits over. */
   #kept: string | null = null;
+  /** What was typed after `changeFields` changed the text, while that is saved. */
+  #typed: ChangeSet | null = null;
   #checkingDisk = false;
   #applyingDisk = false;
   /** Conversions merged since the last save, written to `_drafts` on Save. */
@@ -347,7 +348,8 @@ export class ParserController implements BuilderFile {
         return this.canSave;
       },
       onNextIssue: this.gotoNextIssue,
-      onDocChanged: (doc) => {
+      onDocChanged: (doc, changes) => {
+        this.#typed = this.#typed?.compose(changes) ?? null;
         if (!this.#applyingDisk)
           this.dirty = !!this.#savedDoc && !doc.eq(this.#savedDoc);
         if (this.dirty && this.repoFolder && !this.#repoWarned) {
@@ -1012,22 +1014,7 @@ export class ParserController implements BuilderFile {
     try {
       if (this.isNew) warnings.push(...(await this.#create(doc.toString())));
       else await saveHomebrewFile(this.fileParam, doc.toString());
-      this.#savedDoc = doc;
-      this.diskVersion++;
-      this.#diskText = null;
-      this.#kept = null;
-      this.diskChanged = false;
-      // Typing during the save leaves those edits unsaved.
-      this.dirty = !!this.#editor && !this.#editor.doc.eq(doc);
-      warnings.push(...(await this.#keepDrafts(before, doc.toString())));
-      this.note = {
-        ok: true,
-        text: `Saved ${this.fileName}.`,
-        warnings: warnings.length ? warnings : undefined,
-      };
-      // Checks that read other files (links) now see this one as saved.
-      if (this.#debounce) clearTimeout(this.#debounce);
-      void this.runParse();
+      await this.#landed(doc, before, warnings);
       return true;
     } catch (e) {
       this.note = { ok: false, text: (e as Error).message };
@@ -1036,6 +1023,30 @@ export class ParserController implements BuilderFile {
       this.saving = false;
     }
   };
+
+  /** The file has `doc` now. `before`: its text before that. */
+  async #landed(
+    doc: Text,
+    before: string | null,
+    warnings: string[] = [],
+  ): Promise<void> {
+    this.#savedDoc = doc;
+    this.diskVersion++;
+    this.#diskText = null;
+    this.#kept = null;
+    this.diskChanged = false;
+    // Typing during the save leaves those edits unsaved.
+    this.dirty = !!this.#editor && !this.#editor.doc.eq(doc);
+    warnings.push(...(await this.#keepDrafts(before, doc.toString())));
+    this.note = {
+      ok: true,
+      text: `Saved ${this.fileName}.`,
+      warnings: warnings.length ? warnings : undefined,
+    };
+    // Checks that read other files (links) now see this one as saved.
+    if (this.#debounce) clearTimeout(this.#debounce);
+    void this.runParse();
+  }
 
   /** Save unsaved edits for something that reads the file from disk. Returns why it couldn't, or ''. */
   saveFirst = async (): Promise<string> => {
@@ -1098,28 +1109,72 @@ export class ParserController implements BuilderFile {
   /**
    * Set fields of one record in the file and save it: Foundry's values, from
    * "Update in Foundry". One undo step in the editor. `no`: why not, and then
-   * neither the file nor the editor changed.
+   * neither the file nor the editor changed. A save can fail after it wrote, so
+   * the file is read again then. `unsure`: that didn't tell what it has now.
    */
   changeFields = async (
     file: string,
     record: RecordRef,
     sets: readonly FieldSet[],
-  ): Promise<Pick<FieldsPlan, 'before' | 'after'> | { no: string }> => {
+  ): ReturnType<FieldsEditor['change']> => {
     const plan = await this.#planFields(file, record, sets);
     if ('no' in plan) return plan;
     const editor = this.#editor!;
     const name = this.fileName;
-    const text = editor.text();
-    this.#applyEdits(plan);
-    if (await this.save()) return { before: plan.before, after: plan.after };
-    const why = this.note && !this.note.ok ? this.note.text : '';
-    // Left in the editor, the next save would write what nobody was told of.
-    const typed = editor.text() !== plan.text;
-    const back = typed && planFields(editor.text(), record, turned(sets));
-    if (back) this.#applyEdits(back);
-    else if (!typed) editor.change(textChange(plan.text, text)!);
-    return { no: `${name} couldn't be saved. ${why}`.trim() };
+    const was = editor.doc;
+    const made = this.#applyEdits(plan);
+    const doc = editor.doc;
+    const done = { before: plan.before, after: plan.after };
+    this.#typed = ChangeSet.empty(doc.length);
+    try {
+      if (await this.save()) return done;
+      const why = this.note && !this.note.ok ? this.note.text : '';
+      // No other save meanwhile.
+      this.saving = true;
+      let disk: string | null = null;
+      try {
+        disk = toLf(await readHomebrewText(file));
+        if (disk === plan.text) {
+          await this.#landed(doc, was.toString());
+          return done;
+        }
+      } catch {
+        // Then it isn't known.
+      } finally {
+        this.saving = false;
+      }
+      const isBack = this.#takeBack(made, made.invert(was));
+      const isSame = disk !== null && !!planFields(disk, record, sets);
+      return {
+        no: [
+          `${name} couldn't be saved.`,
+          why,
+          !isBack &&
+            'The editor still has the change, as you typed there meanwhile.',
+        ]
+          .filter(Boolean)
+          .join(' '),
+        ...(!isSame && { unsure: true as const }),
+      };
+    } finally {
+      this.#typed = null;
+    }
   };
+
+  /**
+   * Take a change back that couldn't be saved: left in the editor, the next save
+   * would write what nobody was told of. It goes by what was typed since, which
+   * needn't be whole yet. Typed in the change itself, all of it stays.
+   */
+  #takeBack(made: ChangeSet, back: ChangeSet): boolean {
+    const typed = this.#typed!;
+    let isTouched = false;
+    made.iterChangedRanges((_from, _to, from, to) => {
+      isTouched ||= !!typed.touchesRange(from, to);
+    });
+    if (!isTouched) this.#editor?.change(back.map(typed));
+    return !isTouched;
+  }
 
   /** For the Foundry tab. */
   readonly fields: FieldsEditor = {
@@ -1131,13 +1186,14 @@ export class ParserController implements BuilderFile {
     change: this.changeFields,
   };
 
-  /** All of them as one change, so one Ctrl+Z. */
-  #applyEdits({ edits }: FieldsPlan): void {
+  /** All of them as one change, so one Ctrl+Z. Gives that change. */
+  #applyEdits({ edits }: FieldsPlan): ChangeSet {
     const editor = this.#editor!;
     let all = ChangeSet.empty(editor.doc.length);
     for (const edit of edits)
       all = all.compose(ChangeSet.of(edit, all.newLength));
     editor.change(all);
+    return all;
   }
 
   /** Create the new source's file, then log the runs held for it. Returns warnings. */

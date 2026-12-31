@@ -316,7 +316,10 @@ into the file (`inFile`), and its checkbox then says "Change it in this file too
   before anything else. `ParserController.changeFields` does that: it reads the
   file on disk again, sets the fields in the editor's text as one change
   (`engine/foundry/json-edit.ts`), and saves as the page does. When it can't,
-  nothing is changed anywhere.
+  nothing is changed anywhere. After a save that failed it reads the disk: the
+  text can be there all the same. If not, the change goes from the editor too.
+  When the disk doesn't tell, the Undo stays and the card says so.
+- Nothing is offered for a file the editor can only show.
 - What was prepared for the entry moves along with its text (`keepPrepared`), and
   a saved edit of the same value goes.
 - When Foundry fails after that, the file keeps the value and the card says so.

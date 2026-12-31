@@ -269,16 +269,22 @@ type OfFields = [
   sets: readonly FieldSet[],
 ];
 
+/** `no`: why the file couldn't be changed. Nothing did then, unless `unsure`: it isn't known what the file has now. */
+interface NotChanged {
+  no: string;
+  unsure?: true;
+}
+
 /** The editor, for what changes a record's fields in the file (`ParserController.fields`). */
 export interface FieldsEditor {
   /** It can save the file: one it only shows can't be. */
   canSave: () => boolean;
   /** Why they can't be changed now; '' when they can. Changes nothing. */
   whyNot: (...of: OfFields) => Promise<string>;
-  /** Change and save them. `no`: why that couldn't be, and then nothing changed. */
+  /** Change and save them. */
   change: (
     ...of: OfFields
-  ) => Promise<{ before: Obj; after: Obj } | { no: string }>;
+  ) => Promise<{ before: Obj; after: Obj } | NotChanged>;
 }
 
 export class FoundryTab {
@@ -1548,7 +1554,7 @@ export class FoundryTab {
 
   /**
    * Set fields of an entry's record in the file and save it, for `act`'s `fn`.
-   * `no`: why that couldn't be, and nothing changed. `problem`: what went wrong
+   * `no`: why that couldn't be (`NotChanged`). `problem`: what went wrong
    * after it was written; '' for nothing. One that has these values already is
    * left, but what was prepared for it still moves along, as that may be what
    * went wrong the last time.
@@ -1556,7 +1562,7 @@ export class FoundryTab {
   async changeFile(
     record: RecordRef,
     sets: readonly FieldSet[],
-  ): Promise<{ no: string } | { problem: string }> {
+  ): Promise<NotChanged | { problem: string }> {
     const page = this.page!;
     const now = this.#hasNow(record, sets);
     let problem = '';

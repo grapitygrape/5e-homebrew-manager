@@ -50,7 +50,8 @@
  *   them it isn't used.
  *   The file is the one true version of the book, so it goes first. An edit in the
  *   app for the same value goes then: the file would say something else than it was
- *   saved for. When the file can't be written, nothing is changed anywhere.
+ *   saved for. When the file can't be written, nothing is changed anywhere. When
+ *   it isn't known whether it was, the Undo stays, and the card says so.
  *   Update keeps the ticked ones first, then writes, also when nothing is picked
  *   from the file: only an update tells this world that it has them. Before that
  *   it compares once more, as what is saved goes to every world: when anything
@@ -1214,8 +1215,8 @@ export class EntryUpdate {
 
   /**
    * Keep the ticked ones of a comparison, the file's first, and what undoes that.
-   * `tell`: what was done so far. `error`: why it stopped; when the file couldn't
-   * be written, nothing changed.
+   * `tell`: what was done so far. `error`: why it stopped; when the file wasn't
+   * written, nothing changed.
    */
   async #keepTicked(
     c: EntryComparison,
@@ -1259,6 +1260,11 @@ export class EntryUpdate {
         file.values.flatMap((v) => v.sets),
       );
       if ('no' in got) {
+        // It may have the values, and then Undo is what puts them back.
+        if (got.unsure)
+          return {
+            error: `Nothing was changed in Foundry, and the app can't tell whether this file was changed. ${got.no} Look at the file first. Undo puts it back as it was.`,
+          };
         // Left, it would undo nothing.
         await undo.drop().catch(() => undefined);
         return {
@@ -1474,10 +1480,14 @@ export class EntryUpdate {
           const got = sets.length
             ? await this.#tab.changeFile(file.record, sets)
             : { problem: '' };
-          if ('no' in got)
+          if ('no' in got) {
+            if (got.unsure) told = { fileStay: does.stay };
             throw new Error(
-              `All but the file is as it was before, and the file couldn't be changed. ${got.no} Undo can be tried again.`,
+              got.unsure
+                ? `All but the file is as it was before, and the app can't tell whether that was changed back. ${got.no} Undo can be tried again.`
+                : `All but the file is as it was before, and the file couldn't be changed. ${got.no} Undo can be tried again.`,
             );
+          }
           told = { fileStay: does.stay, inFile: does.back };
           if (got.problem)
             throw new Error(
