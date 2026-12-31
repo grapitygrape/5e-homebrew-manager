@@ -1397,7 +1397,7 @@ describe('an edit made in Foundry', () => {
     it('takes it back with the rest, so it is listed as edited in Foundry again', async () => {
       const tab = await saved();
       await tab.updating.readUndo();
-      expect(tab.updating.takesBack).toEqual({ saved: 1, back: 0 });
+      expect(tab.updating.takesBack).toMatchObject({ saved: 1, back: 0 });
       await undo(tab);
       expect(disk.edits).toEqual([]);
       expect(range()).toBe('60');
@@ -1461,7 +1461,7 @@ describe('an edit made in Foundry', () => {
       const back = await opened();
       await back.updating.readUndo();
       expect(back.updating.undoesSend).toBe(true);
-      expect(back.updating.takesBack).toEqual({ saved: 0, back: 0 });
+      expect(back.updating.takesBack).toMatchObject({ saved: 0, back: 0 });
       await undo(back);
       expect(w.named(SPARK.name)).toHaveLength(1);
       expect(disk.edits).toEqual(edits);
@@ -1471,6 +1471,59 @@ describe('an edit made in Foundry', () => {
       expect(back.updating.result).toMatchObject({ error: '', saved: 1 });
       expect(disk.edits).toEqual([]);
     });
+
+    it('that goes on after a later send leaves it, as that send has it', async () => {
+      const tab = await saved();
+      const { edits } = disk;
+      await send();
+      await tab.page!.load();
+      await undo(tab);
+      expect(tab.updating.asksUndo).toBe(true);
+      expect(tab.updating.takesBack).toEqual({ saved: 0, back: 0, stay: 1 });
+      await undo(tab, true);
+      expect(tab.updating.result).toMatchObject({
+        did: 'undo',
+        error: '',
+        saved: 0,
+        stay: 1,
+      });
+      expect(disk.edits).toEqual(edits);
+      expect(tab.savedEdits).toMatchObject([{ aside: false }]);
+      // The range isn't the file's to write over.
+      const after = await opened();
+      expect(listed(after).filter(([what]) => what === 'Range')).toEqual([]);
+      expect(range()).toBe('60');
+    });
+
+    it.each([
+      { what: 'its own', sent: false },
+      { what: 'none after a later send', sent: true },
+    ])(
+      'of the update before one that stopped halfway then takes back $what',
+      async ({ sent }) => {
+        const tab = await saved();
+        const [first] = structuredClone(disk.edits);
+        reach('90');
+        await reword(tab, 'Wax drips.', '4d6');
+        tick(tab, 'Range');
+        w.hooks.written = () => void (w.state.closed = true);
+        await tab.update();
+        w.hooks.written = () => undefined;
+        w.state.closed = false;
+        const [second] = structuredClone(disk.edits);
+        expect(second.value).toBe('90 feet away');
+        if (sent) await send();
+        const later = await opened();
+        await undo(later, true);
+        expect(later.updating.result!.error).toBe('');
+        expect(disk.edits).toEqual([sent ? second : first]);
+        expect(later.updating.undoable).not.toBe('');
+        await undo(later, true);
+        expect(later.updating.result!.error).toBe('');
+        expect(disk.edits).toEqual(sent ? [second] : []);
+        expect(later.updating.undoable).toBe('');
+      },
+    );
 
     it("can be tried again when they can't be taken back, or it can't be dropped after that", async () => {
       const tab = await saved();

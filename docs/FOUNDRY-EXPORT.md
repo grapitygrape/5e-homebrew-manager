@@ -211,7 +211,8 @@ back, so what they took the place of is there again. An edit that was saved
 again, cut or removed since stays as it is, told by its content and time. When
 that can't be saved, the undo stays and can be tried again. An undo file from an
 older app has only their ids (`saved`): those go, and nothing comes back. An Undo
-of what a send took out touches none.
+of what a send took out touches none. Nor does one that goes on after a later
+send of the entry: that send's copies stay, and have the edits.
 
 ### Lost documents
 

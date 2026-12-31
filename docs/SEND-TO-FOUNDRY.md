@@ -99,7 +99,7 @@ Update lists each thing that differs, such as an activity's damage or a range, w
 
 Parts you added in Foundry are listed under **Added in Foundry**. The button says what it will do, such as "Update 2 changes"; it waits until everything has a pick. It writes only what was listed. If the file or Foundry changed since, you get the new list instead.
 
-**Undo last update** puts back what was there before, one step for each entry in each world. Edits that update saved in the app (below) are taken back too, so they're listed under **Edited in Foundry** again. If the entry was sent or edited in Foundry since, it asks first.
+**Undo last update** puts back what was there before, one step for each entry in each world. Edits that update saved in the app (below) are taken back too, so they're listed under **Edited in Foundry** again. If the entry was sent or edited in Foundry since, it asks first; edits that a later send took along stay saved.
 
 **Use this in every send to Foundry** keeps Foundry's version of a value in the app. Every later send has it, in other worlds too, and your homebrew file isn't changed. Update lists the entry's saved edits under **Saved in the app**, each with what your file says and **Remove**. Once the file says something else there, the saved edit isn't used: **Update** and **Prepare** say so, and so does the result of a send or an update. It can't be ticked for description text, something removed, something only this world has, most values of a compendium item a creature carries, or a part the app can't match to the file.
 

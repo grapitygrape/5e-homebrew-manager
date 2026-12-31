@@ -1698,6 +1698,27 @@ describe('Undo', () => {
     );
   });
 
+  it('says before and after that they stay when the entry was sent with them since', async () => {
+    const STAY =
+      'The edits it saved in the app stay, as it was sent with them since.';
+    const edits = { at: AT, saved: { range: '' }, was: [], order: [] };
+    lib.undoOf.mockResolvedValue({ at: AT, edits, sentSince: true });
+    extra = { edits: [savedEdit()] };
+    const tab = await tabOf('update');
+    await tab.updating.readUndo();
+    lib.undoUpdate.mockResolvedValue('changed');
+    await tab.undo();
+    expect(card(tab)).toMatch(/Undo anyway/);
+    expect(card(tab)).toContain(STAY);
+    expect(card(tab)).not.toContain('taken back');
+    lib.undoUpdate.mockResolvedValue('done');
+    lib.undoOf.mockResolvedValue(null);
+    await tab.updating.undo({ evenIfChanged: true });
+    await tab.updating.readUndo();
+    expect(card(tab)).toContain(`was undone. ${STAY}`);
+    expect(card(tab)).not.toContain('taken back');
+  });
+
   it('drops the question when its card is left', async () => {
     const tab = await undoable();
     lib.undoUpdate.mockResolvedValue('changed');

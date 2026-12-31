@@ -59,7 +59,7 @@
  *   Undo first puts back what a send took out since the last update
  *   (`undoesSend`), and the next press undoes the update. That also takes back
  *   the edits the update saved in the app (`takesBack`), so Foundry's are listed
- *   as edited there again.
+ *   as edited there again. After a later send of the entry they stay.
  *   When the list had changed underneath, nothing was written, and the new one
  *   takes its place (`moved`).
  */
@@ -1164,12 +1164,14 @@ export class EntryUpdate {
     return !!this.#undos[this.#target]?.step?.bySend;
   }
 
-  /** What Undo takes back in the app: how many of the edits that update saved go, and how many earlier ones are back as they were. */
-  get takesBack(): { saved: number; back: number } {
-    const { edits } = this.#undos[this.#target]?.step ?? {};
-    if (!edits) return { saved: 0, back: 0 };
+  /** What Undo takes back in the app: how many of the edits that update saved go, and how many earlier ones are back as they were. Or how many stay, as the entry was sent with them since. */
+  get takesBack(): { saved: number; back: number; stay: number } {
+    const { edits, sentSince } = this.#undos[this.#target]?.step ?? {};
+    if (!edits) return { saved: 0, back: 0, stay: 0 };
     const { out, back } = undoneEdits(this.#tab.page!.edits, edits);
-    return { saved: out, back };
+    return sentSince
+      ? { saved: 0, back: 0, stay: out }
+      : { saved: out, back, stay: 0 };
   }
 
   /** Foundry isn't as the update left it: the creator is asked first. */
@@ -1187,6 +1189,7 @@ export class EntryUpdate {
     evenIfChanged = false,
   }: { evenIfChanged?: boolean } = {}): Promise<void> {
     const { undoable, undoesSend: bySend } = this;
+    const { edits } = this.#undos[this.#target]?.step ?? {};
     const { asking } = this.#tab;
     if (!undoable) return;
     const step = bySend
@@ -1194,7 +1197,7 @@ export class EntryUpdate {
       : 'Undoing the last update';
     await this.#write('undo', step, async (row, world) => {
       const page = this.#tab.page!;
-      let took = { saved: 0, back: 0 };
+      let took: { saved: number; back: number } | undefined;
       const takeBack = async (undo: EditsUndo) => {
         const { out, back } = undoneEdits(page.edits, undo);
         await page.changeEdits({ undo });
@@ -1210,7 +1213,15 @@ export class EntryUpdate {
         return { error: errorText(e), bySend, ...took };
       }
       if (got === 'changed') return () => void (this.#asked = asking);
-      return { undid: undoable, bySend, ...took, ...(got !== 'done' && got) };
+      // Told by what it did, as another window can have sent the entry.
+      const stay = !took && edits ? undoneEdits(page.edits, edits).out : 0;
+      return {
+        undid: undoable,
+        bySend,
+        ...took,
+        stay,
+        ...(got !== 'done' && got),
+      };
     });
   }
 }

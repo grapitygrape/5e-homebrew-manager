@@ -119,16 +119,20 @@
     return text[0].toUpperCase() + text.slice(1);
   });
   const takesBack = $derived(updating.takesBack);
+  const STAY =
+    'The edits it saved in the app stay, as it was sent with them since.';
   /** What an undo did to the edits in the app; '' for nothing. */
   const tookBackText = ({
     saved: out = 0,
     back = 0,
+    stay = 0,
   }: Partial<typeof takesBack>) =>
     [
       out &&
         `${formatNumber(out)} ${plural(out, 'edit')} it saved in the app ${plural(out, 'was', 'were')} taken back too.`,
       back &&
         `${formatNumber(back)} earlier ${plural(back, 'edit is as it was', 'edits are as they were')}.`,
+      stay && STAY,
     ]
       .filter(Boolean)
       .join(' ');
@@ -272,6 +276,8 @@
     The edits it saved in the app are taken back too.
   {:else if takesBack.back}
     The edits it changed in the app are put back too.
+  {:else if takesBack.stay}
+    {STAY}
   {/if}
 {/snippet}
 

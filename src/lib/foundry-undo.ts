@@ -33,7 +33,9 @@
  *     so what was edited in Foundry is listed as that again. One that was changed
  *     since stays as it is now (`undoneEdits` in engine/foundry/saved-edits.ts).
  *     They're the book's, so other worlds read as changed. An Undo of what a send
- *     took out touches none.
+ *     took out touches none. Nor does one that goes on after a later send of the
+ *     entry: that send's copies stay, and have them, so without them the file's
+ *     own value would read as a change to send.
  *   - Compendia and folders the update made stay.
  *
  * One at a time, as an update is.
@@ -161,6 +163,8 @@ export interface UndoStep {
   at: string;
   /** What it takes back of the edits saved in the app; null for nothing. */
   edits: EditsUndo | null;
+  /** The entry was sent again since, so it leaves those as they are. */
+  sentSince?: true;
   /** It's of what a send took out since the last update, which goes back first. */
   bySend?: true;
 }
@@ -178,6 +182,7 @@ export async function undoOf(
   return {
     at: step.at,
     edits: editsUndoOf(step),
+    ...(isNewer(step, log?.rows[t.row]) && { sentSince: true as const }),
     ...(bySend && { bySend }),
   };
 }
@@ -530,7 +535,8 @@ export async function undoUpdate(
       },
     });
   // After Foundry, and before the undo goes: stopped at any point, trying again ends up the same.
-  const edits = editsUndoOf(undo);
+  // A later send has them in its copies, which stay.
+  const edits = isNewer(undo, lineNow) ? null : editsUndoOf(undo);
   if (edits) {
     const { takeBack = (u) => changeSavedEdits(file, { undo: u }) } = opts;
     await takeBack(edits).catch((e) => {
