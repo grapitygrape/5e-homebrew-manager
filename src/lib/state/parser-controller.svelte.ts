@@ -82,6 +82,7 @@ import {
   type FieldsPlan,
   type RecordRef,
 } from '#lib/engine/foundry/json-edit.ts';
+import type { FieldsEditor } from './foundry-tab.svelte.ts';
 import { mergeReply, recheckNote, type ParserNote } from './parser-llm.ts';
 import { AgentRuns, type BuilderFile } from './parser-agent-runs.svelte.ts';
 import { FixIssues } from './parser-fix.svelte.ts';
@@ -1048,18 +1049,16 @@ export class ParserController implements BuilderFile {
   };
 
   /**
-   * Set fields of one record in the file and save it: Foundry's values, from
-   * "Update in Foundry". It writes only over the text it knows: with nothing
-   * typed since (`saveFirst` goes before it), and with the file on disk as it
-   * was opened, which is read again right here, as the poll may not have seen
-   * it change yet. One undo step in the editor. `no`: why not, and then neither
-   * the file nor the editor changed.
+   * The change that sets fields of one record in the file, as the editor and the
+   * disk have it now. It's only for text this knows: with nothing typed since
+   * (`saveFirst` goes before it), and with the file on disk as it was opened,
+   * which is read again right here, as the poll may not have seen it change yet.
    */
-  changeFields = async (
+  #planFields = async (
     file: string,
     record: RecordRef,
     sets: readonly FieldSet[],
-  ): Promise<Pick<FieldsPlan, 'before' | 'after'> | { no: string }> => {
+  ): Promise<FieldsPlan | { no: string }> => {
     const editor = this.#editor;
     const saved = this.#savedDoc;
     const name = this.fileName;
@@ -1089,10 +1088,28 @@ export class ParserController implements BuilderFile {
     // Typing or a save can have started while it was read.
     no = whyNot();
     if (no) return { no };
+    return (
+      planFields(editor.text(), record, sets) ?? {
+        no: `${record.name} isn't in ${name} as it was when this was compared.`,
+      }
+    );
+  };
+
+  /**
+   * Set fields of one record in the file and save it: Foundry's values, from
+   * "Update in Foundry". One undo step in the editor. `no`: why not, and then
+   * neither the file nor the editor changed.
+   */
+  changeFields = async (
+    file: string,
+    record: RecordRef,
+    sets: readonly FieldSet[],
+  ): Promise<Pick<FieldsPlan, 'before' | 'after'> | { no: string }> => {
+    const plan = await this.#planFields(file, record, sets);
+    if ('no' in plan) return plan;
+    const editor = this.#editor!;
+    const name = this.fileName;
     const text = editor.text();
-    const plan = planFields(text, record, sets);
-    if (!plan)
-      return { no: `${record.name} isn't in ${name} as it was when this was compared.` };
     this.#applyEdits(plan);
     if (await this.save()) return { before: plan.before, after: plan.after };
     const why = this.note && !this.note.ok ? this.note.text : '';
@@ -1102,6 +1119,15 @@ export class ParserController implements BuilderFile {
     if (back) this.#applyEdits(back);
     else if (!typed) editor.change(textChange(plan.text, text)!);
     return { no: `${name} couldn't be saved. ${why}`.trim() };
+  };
+
+  /** For the Foundry tab. */
+  readonly fields: FieldsEditor = {
+    whyNot: async (...of) => {
+      const plan = await this.#planFields(...of);
+      return 'no' in plan ? plan.no : '';
+    },
+    change: this.changeFields,
   };
 
   /** All of them as one change, so one Ctrl+Z. */

@@ -65,8 +65,9 @@
  *   the book as a send does (`page.writing`). What they came to is in `Writes`.
  *   Undo first puts back what a send took out since the last update
  *   (`undoesSend`), and the next press undoes the update. That also takes back
- *   the edits the update saved in the app (`takesBack`) and what it wrote into
- *   the file (`putsBack`), so Foundry's are listed as edited there again. Both stay
+ *   the edits the update saved in the app (`takesBack`) and, last, what it wrote
+ *   into the file (`putsBack`), so Foundry's are listed as edited there again.
+ *   Stopped before that, the file still has the values that were kept. Both stay
  *   for a document that went again since, and so does a value that was changed in
  *   the file since.
  *   When the list had changed underneath, nothing was written, and the new one
@@ -78,6 +79,7 @@ import {
   hasFields,
   placeOfRecord,
   turned,
+  type FieldSet,
 } from '#lib/engine/foundry/json-edit.ts';
 import {
   changedEdits,
@@ -112,7 +114,12 @@ import {
   withFileOffers,
   type FileOffer,
 } from '#lib/foundry-file.ts';
-import { undoOf, undoUpdate, type UndoStep } from '#lib/foundry-undo.ts';
+import {
+  undoOf,
+  undoUpdate,
+  type FilePutter,
+  type UndoStep,
+} from '#lib/foundry-undo.ts';
 import {
   appUndo,
   noteVersion,
@@ -308,6 +315,15 @@ export const sentText = (values: readonly FileValue[]): string =>
     .map(
       (v) =>
         `${v.what} ${isMany(v) ? 'stay' : 'stays'} ${v.foundry ?? 'as it is'} in this file, as this entry was sent or updated since.`,
+    )
+    .join(' ');
+
+/** Those an undo that stopped hasn't put back in the file yet, in the card's words. */
+export const leftText = (values: readonly FileValue[]): string =>
+  values
+    .map(
+      (v) =>
+        `${v.what} ${isMany(v) ? 'are' : 'is'} still ${v.foundry ?? 'left out'} in this file.`,
     )
     .join(' ');
 
@@ -1420,55 +1436,69 @@ export class EntryUpdate {
       const takeBack = async (undo: EditsUndo) => {
         took = takenBack(await page.changeEdits({ undo }), undo);
       };
-      let inFile: FileValue[] = [];
-      let fileStay: FileValue[] = [];
-      let fileSent: FileValue[] = [];
-      const putBack = async (file: FileDone, stays: boolean) => {
-        const { back, sent, stay } = putBackIn(page.brew, file, stays);
-        if (stays) {
-          fileSent = sent;
-          fileStay = stay;
-          return;
-        }
-        if (!this.#tab.canChangeFile)
-          throw new Error(
-            'This update also changed the homebrew file. Open that in the Homebrew Builder and undo it there.',
-          );
-        // Back already, as it's tried again: what was prepared may still have to move along.
+      let told: globalThis.Pick<Written, 'inFile' | 'fileStay' | 'fileSent' | 'fileLeft'> =
+        {};
+      /** The fields that go back. When they are already, as it's tried again, what was prepared may still have to move along. */
+      const setsOf = (
+        { values }: FileDone,
+        { back, stay }: PutBack,
+      ): FieldSet[] => {
         const its = back.length
           ? back
-          : file.values.filter((v) => !stay.includes(v));
-        if (its.length) {
-          const got = await this.#tab.changeFile(
-            file.record,
-            turned(its.flatMap((v) => v.sets)),
-          );
+          : values.filter((v) => !stay.includes(v));
+        return turned(its.flatMap((v) => v.sets));
+      };
+      const inFile: FilePutter = {
+        check: async (file, stays) => {
+          const does = putBackIn(page.brew, file, stays);
+          if (!stays) {
+            if (!this.#tab.canChangeFile)
+              throw new Error(
+                'This update also changed the homebrew file. Open that in the Homebrew Builder and undo it there.',
+              );
+            const sets = setsOf(file, does);
+            const no =
+              sets.length && (await this.#tab.whyNotChange(file.record, sets));
+            if (no)
+              throw new Error(
+                `The file couldn't be changed, so nothing was undone. ${no}`,
+              );
+          }
+          told = {
+            fileSent: does.sent,
+            fileStay: does.stay,
+            fileLeft: does.back,
+          };
+        },
+        putBack: async (file) => {
+          const does = putBackIn(page.brew, file);
+          const sets = setsOf(file, does);
+          const got = sets.length
+            ? await this.#tab.changeFile(file.record, sets)
+            : { problem: '' };
           if ('no' in got)
             throw new Error(
-              `The file couldn't be changed, so nothing was undone. ${got.no}`,
+              `All but the file is as it was before, and the file couldn't be changed. ${got.no} Undo can be tried again.`,
             );
-          inFile = back;
+          told = { fileStay: does.stay, inFile: does.back };
           if (got.problem)
             throw new Error(
-              `Nothing was changed in Foundry yet, and Undo can be tried again. ${got.problem}`,
+              `All of it is as it was before, but Undo has to be tried again. ${got.problem}`,
             );
-        }
-        fileStay = stay;
+        },
       };
       let got: Awaited<ReturnType<typeof undoUpdate>>;
       try {
         got = await undoUpdate(this.#entry(row, world), {
           evenIfChanged,
           takeBack,
-          putBack,
+          inFile,
         });
       } catch (e) {
         return {
           error: errorText(e),
           bySend,
-          inFile,
-          fileStay,
-          fileSent,
+          ...told,
           ...took,
         };
       }
@@ -1476,9 +1506,7 @@ export class EntryUpdate {
       return {
         undid: undoable,
         bySend,
-        inFile,
-        fileStay,
-        fileSent,
+        ...told,
         ...took,
         ...(got !== 'done' && got),
       };

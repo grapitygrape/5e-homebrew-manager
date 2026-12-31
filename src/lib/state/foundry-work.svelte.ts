@@ -116,6 +116,8 @@ export interface Written extends Went {
   fileStay?: FileValue[];
   /** What it left there, as the entry's document was sent or updated since. */
   fileSent?: FileValue[];
+  /** What an undo that stopped was still to put back there. */
+  fileLeft?: FileValue[];
   /** How many saved edits it took out of the app, as Foundry has the file's own value. */
   taken?: number;
   /** How many it left there for part of their values, as Foundry has the file's own for the rest. */

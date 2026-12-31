@@ -29,7 +29,7 @@ import {
 import type { SavedEdit } from '../engine/foundry/saved-edits.ts';
 import { planFields } from '../engine/foundry/json-edit.ts';
 import { movedHashes, type MovedRecord } from '../engine/intake/index.ts';
-import type { ChangeFile } from './foundry-tab.svelte.ts';
+import type { FieldsEditor } from './foundry-tab.svelte.ts';
 import type { Obj } from '../util.ts';
 import {
   catalog,
@@ -107,14 +107,28 @@ const typed = {
   text: '',
   /** Why it can't be written; '' when it can. */
   no: '',
+  /** Runs once it's known whether it can. */
+  asked: (): void => undefined,
 };
-/** As the editor does it (`ParserController.changeFields`), on `typed`. */
-const changeFile: ChangeFile = async (_file, record, sets) => {
-  if (typed.no) return { no: typed.no };
-  const plan = planFields(typed.text, record, sets);
-  if (!plan) return { no: "It isn't as it was." };
-  type(plan.text);
-  return { before: plan.before, after: plan.after };
+/** As the editor does it (`ParserController.fields`), on `typed`. */
+const plan: (
+  ...of: Parameters<FieldsEditor['change']>
+) => ReturnType<typeof planFields> | { no: string } = (_file, record, sets) =>
+  typed.no
+    ? { no: typed.no }
+    : (planFields(typed.text, record, sets) ?? { no: "It isn't as it was." });
+const fields: FieldsEditor = {
+  whyNot: async (...of) => {
+    const got = plan(...of)!;
+    typed.asked();
+    return 'no' in got ? got.no : '';
+  },
+  change: async (...of) => {
+    const got = plan(...of)!;
+    if ('no' in got) return got;
+    type(got.text);
+    return { before: got.before, after: got.after };
+  },
 };
 /** Save this text as the file. */
 function type(text: string): void {
@@ -215,7 +229,7 @@ beforeEach(() => {
     calls: [],
     isFull: false,
   });
-  Object.assign(typed, { text: '', no: '' });
+  Object.assign(typed, { text: '', no: '', asked: () => undefined });
 });
 
 /** The one entry the file has. */
@@ -321,7 +335,7 @@ async function resting() {
   const tab = new FoundryTab({
     page,
     saveFirst: async () => '',
-    ...(typed.text && { changeFile }),
+    ...(typed.text && { fields }),
   });
   await tab.read(1);
   await page.checkWorld(GREYHOLLOW);
@@ -2405,6 +2419,116 @@ describe("a value of Foundry's that the file has a field for", () => {
     expect(JSON.stringify(doc())).not.toContain('Hot wax');
   });
 
+  describe('and an Undo that stops partway', () => {
+    /** The file and Foundry have 60 by an update, which also wrote the description, unless `alone`. */
+    const updated = async (alone = false) => {
+      const tab = await edited();
+      if (!alone) {
+        type(layout(120).replace('Wax drips', 'Hot wax drips'));
+        await tab.read(2);
+        await tab.updating.compareOnce();
+      }
+      tick(tab, 'Range');
+      await press(tab);
+      expect(tab.updating.result!.error).toBe('');
+      expect(typed.text).toContain('"amount": 60');
+      return tab;
+    };
+    /** The file is as the creator chose it, so the next Update leaves Foundry's. */
+    const keepsRange = async () => {
+      expect(typed.text).toContain('"amount": 60');
+      type(typed.text.replace('"school": "V"', '"school": "A"'));
+      const later = await opened();
+      expect(listed(later).map(([what]) => what)).not.toContain('Range');
+      await press(later);
+      expect(later.updating.result!.error).toBe('');
+      expect((doc().system as Obj).school).toBe('abj');
+      expect(reachNow()).toBe('60');
+    };
+    const STILL = 'Range is still 60 feet away in this file.';
+    const GOES = 'Range goes back to 120 feet away in this file.';
+
+    it('asks before it touches the file when Foundry changed just then', async () => {
+      const tab = await updated();
+      // Between the two looks at Foundry.
+      typed.asked = () => change((s) => void (s.level = 3));
+      await undo(tab);
+      expect(tab.updating.asksUndo).toBe(true);
+      expect(cardText(tab)).toMatch(new RegExp(`Foundry changed.*${GOES}`));
+      tab.updating.dropQuestion();
+      await keepsRange();
+    });
+
+    it('says what it did to the file when told to go on after that', async () => {
+      const tab = await updated();
+      typed.asked = () => change((s) => void (s.level = 3));
+      await undo(tab);
+      typed.asked = () => undefined;
+      await undo(tab, true);
+      expect(tab.updating.result!.error).toBe('');
+      expect(cardText(tab)).toContain(
+        'Range is 120 feet away in this file again.',
+      );
+      expect(typed.text).toContain('"amount": 120');
+      expect(listed(tab)).toContainEqual(RANGE);
+    });
+
+    it.each([
+      {
+        what: 'Foundry goes away',
+        alone: false,
+        stop: () =>
+          void (w.hooks.before = (action) => {
+            if (action === 'write') throw new Error('Foundry went away.');
+          }),
+        go: () => void (w.hooks.before = () => undefined),
+      },
+      {
+        what: "the copies can't be saved",
+        alone: true,
+        stop: () => void (disk.noCopies = true),
+        go: () => void (disk.noCopies = false),
+      },
+    ])(
+      'leaves the file when $what, says so, and can be tried again',
+      async ({ alone, stop, go }) => {
+        const tab = await updated(alone);
+        const file = typed.text;
+        stop();
+        await undo(tab);
+        go();
+        expect(tab.updating.result!.error).not.toBe('');
+        expect(cardText(tab)).toContain(STILL);
+        expect(typed.text).toBe(file);
+        expect(listed(tab).map(([what]) => what)).not.toContain('Range');
+
+        await undo(tab);
+        expect(tab.updating.result!.error).toBe('');
+        expect(typed.text).toContain('"amount": 120');
+        expect(listed(tab)).toContainEqual(RANGE);
+        expect(tab.updating.undoable).toBe('');
+      },
+    );
+
+    it.each([
+      { what: 'Foundry goes away', isAway: true },
+      { what: "the file can't be written after all", isAway: false },
+    ])('the next Update keeps the value when $what', async ({ isAway }) => {
+      const tab = await updated();
+      if (isAway)
+        w.hooks.before = (action) => {
+          if (action === 'write') throw new Error('Foundry went away.');
+        };
+      else typed.asked = () => void (typed.no = 'It changed on disk.');
+      await undo(tab);
+      w.hooks.before = () => undefined;
+      typed.no = '';
+      expect(tab.updating.result!.error).not.toBe('');
+      expect(cardText(tab)).toContain(STILL);
+      await keepsRange();
+    });
+  });
+
   it("stops before Foundry when what was prepared can't move along, and Undo makes that right", async () => {
     key = SPARK;
     type(layout(120));
@@ -2419,7 +2543,7 @@ describe("a value of Foundry's that the file has a field for", () => {
     expect(typed.text).toBe(layout(60));
     // The file goes back, and with it what was prepared still counts.
     await undo(tab);
-    expect(tab.updating.result!.error).toMatch(/Undo can be tried again/);
+    expect(tab.updating.result!.error).toMatch(/Undo has to be tried again/);
     expect(typed.text).toBe(layout(120));
     intake.isFull = false;
     await undo(tab);

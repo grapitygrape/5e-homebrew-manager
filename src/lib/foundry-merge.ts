@@ -20,7 +20,11 @@
  *   - Only the world's own compendia are written, those that were compared. One
  *     is made when a new document or link needs it.
  */
-import type { Difference, Unused, Versions } from '#lib/engine/foundry/doc-merge.ts';
+import type {
+  Difference,
+  Unused,
+  Versions,
+} from '#lib/engine/foundry/doc-merge.ts';
 import {
   compareDocs,
   mergeDoc,
@@ -353,10 +357,7 @@ export function mergeInto(
         skip(id);
         continue;
       }
-      const its = settle(
-        differencesOf.get(key) ?? [],
-        unusedOf.get(key) ?? [],
-      );
+      const its = settle(differencesOf.get(key) ?? [], unusedOf.get(key) ?? []);
       const doc = files[key];
       if (!doc) {
         const goes = !!foundry && its.take.length > 0;

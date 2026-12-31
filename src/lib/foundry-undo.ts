@@ -5,9 +5,9 @@
  *
  * FLOW
  *   Read what Foundry has now → changed since, or sent again since: nothing is
- *   done unless told to → put the homebrew file's values back → its documents, and
- *   those an earlier update lost → the copies → the log line → take back the edits
- *   it saved in the app → drop the undo.
+ *   done unless told to → see that the homebrew file can be put back → its
+ *   documents, and those an earlier update lost → the copies → the log line → take
+ *   back the edits it saved in the app → put the file's values back → drop the undo.
  *
  * WHAT HOLDS
  *   - One that stops halfway can be tried again: what is back already isn't
@@ -37,11 +37,14 @@
  *   - They stay in a document that went again since, by whichever entry and
  *     logged or not, or that's left alone (`keepsEdits`): a copy that has them
  *     counts there. Others of the same update still go.
- *   - What it wrote into the homebrew file goes back first, by the caller
- *     (`putBack`), as only the open editor can change the file: when it can't,
- *     as the file changed on disk, nothing is undone anywhere. It stays when the
- *     entry's document went again since, by the same rule as the saved edits
- *     (`keepsEdits`), and where it was changed in the file since.
+ *   - What it wrote into the homebrew file goes back last, by the caller
+ *     (`FilePutter`), as only the open editor can change the file. Whether it can
+ *     is asked before anything is written: when not, as the file changed on disk,
+ *     nothing is undone anywhere. Stopped after that, the file still has the
+ *     value that was kept from Foundry. Back too soon, its own value would read as
+ *     a change to send, and the next update would write it over Foundry's.
+ *   - It stays when the entry's document went again since, by the same rule as the
+ *     saved edits (`keepsEdits`), and where it was changed in the file since.
  *   - Compendia and folders the update made stay.
  *
  * One at a time, as an update is.
@@ -510,13 +513,23 @@ async function planOf(
   };
 }
 
+/** Puts what an update wrote into the homebrew file back, for a caller that has it open. */
+export interface FilePutter {
+  /**
+   * Before anything is undone: throws when it couldn't be put back now. `stays`:
+   * it isn't to go back, which is only to be told.
+   */
+  check: (file: FileDone, stays: boolean) => Promise<void>;
+  /** After all the rest is undone. */
+  putBack: (file: FileDone) => Promise<void>;
+}
+
 /**
  * Put back what the last update replaced or lost: Foundry's documents, the
  * copies, the log line, the edits saved in the app (`takeBack` does that, for
- * a caller that shows them) and the homebrew file (`putBack`, by a caller that has
- * it open). When one of the documents isn't as the update left
- * it, or it or the entry was sent again since, nothing is done, unless
- * `evenIfChanged`. `kept`: the names of documents that are as they were then:
+ * a caller that shows them) and the homebrew file (`inFile`). When one of the
+ * documents isn't as the update left it, or it or the entry was sent again since,
+ * nothing is done, unless `evenIfChanged`. `kept`: the names of documents that are as they were then:
  * made by the update, but sent again since, or another entry's too; or lost by a
  * later update of another entry, whose Undo puts them back. When that isn't sure,
  * as its undo file or the book can't be read, this one can be tried again, and
@@ -527,8 +540,7 @@ export async function undoUpdate(
   opts: {
     evenIfChanged?: boolean;
     takeBack?: (undo: EditsUndo) => Promise<void>;
-    /** `stays`: the values stay as they are, which is only to be told. */
-    putBack?: (file: FileDone, stays: boolean) => Promise<void>;
+    inFile?: FilePutter;
   } = {},
   io: ExportIo = apiIo,
 ): Promise<'done' | 'changed' | { kept: string[]; unread?: string[] }> {
@@ -563,14 +575,13 @@ export async function undoUpdate(
       `This compendium is missing in Foundry, so nothing can be put back in it: ${gone.join(', ')}.`,
     );
 
-  // Tried again, it's back already.
+  const fileStays = !undo.file || plan.staying.includes(undo.file.doc);
   if (undo.file) {
-    const stays = plan.staying.includes(undo.file.doc);
-    if (!opts.putBack && !stays)
+    if (!opts.inFile && !fileStays)
       throw new Error(
         'This update also changed the homebrew file. Undo it in the Homebrew Builder.',
       );
-    await opts.putBack?.(undo.file, stays);
+    await opts.inFile?.check(undo.file, fileStays);
   }
 
   // Before anything is deleted: stopped there, what's missing isn't someone's edit.
@@ -698,6 +709,7 @@ export async function undoUpdate(
       );
     });
   }
+  if (undo.file && !fileStays) await opts.inFile!.putBack(undo.file);
   // One a send lost later was there after the update before, whose undo has its own version of it.
   const back = Object.keys(undo.lost).filter(
     (key) => !leave.has(key) && undo.lost[key].at <= (undo.was?.at ?? ''),

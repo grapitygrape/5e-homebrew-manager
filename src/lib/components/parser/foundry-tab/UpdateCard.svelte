@@ -26,6 +26,7 @@
   import { shortDay } from '#lib/engine/foundry/send-log.ts';
   import {
     fileText,
+    leftText,
     sectionOf,
     sentText,
     type Section,
@@ -150,13 +151,15 @@
     inFile = [],
     fileStay = [],
     fileSent = [],
+    fileLeft = [],
   }: Partial<typeof takesBack> &
     Pick<
       NonNullable<typeof result>,
-      'inFile' | 'fileStay' | 'fileSent'
+      'inFile' | 'fileStay' | 'fileSent' | 'fileLeft'
     >) =>
     [
       fileText(inFile, 'file'),
+      result?.error ? leftText(fileLeft) : '',
       sentText(fileSent),
       fileStayText(fileStay),
       out &&

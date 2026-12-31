@@ -94,7 +94,7 @@
       const made = new FoundryTab({
         page: file ? sendPageFor(file) : null,
         saveFirst: ctl.saveFirst,
-        changeFile: ctl.changeFields,
+        fields: ctl.fields,
       });
       if (toOpen) made.openAt(toOpen);
       toOpen = '';

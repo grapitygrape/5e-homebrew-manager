@@ -26,7 +26,7 @@
  *   the world alone.
  *
  * WRITING TO THE FILE
- *   Only the editor writes it (`deps.changeFile`), so Ctrl+Z and what's typed
+ *   Only the editor writes it (`deps.fields`), so Ctrl+Z and what's typed
  *   meanwhile are safe. `changeFile` is that for Foundry's values, from inside
  *   `act`: written and saved, what was prepared moved along with the text, and
  *   the file read again, so all here is of the new text. Without it nothing is
@@ -261,19 +261,29 @@ const UNREAD = 'Open to read the saved file';
 /** The cards that can be the next step, the first to do first. */
 const STEPS: readonly FoundryCard[] = ['prepare', 'send', 'update'];
 
-/** Set fields of a record in the open file and save it. `no`: why that couldn't be, and then nothing changed. */
-export type ChangeFile = (
+/** Fields of a record to set in the open file. */
+type OfFields = [
   /** Another can have been opened meanwhile. */
   file: string,
   record: RecordRef,
   sets: readonly FieldSet[],
-) => Promise<{ before: Obj; after: Obj } | { no: string }>;
+];
+
+/** The editor, for what changes a record's fields in the file (`ParserController.fields`). */
+export interface FieldsEditor {
+  /** Why they can't be changed now; '' when they can. Changes nothing. */
+  whyNot: (...of: OfFields) => Promise<string>;
+  /** Change and save them. `no`: why that couldn't be, and then nothing changed. */
+  change: (
+    ...of: OfFields
+  ) => Promise<{ before: Obj; after: Obj } | { no: string }>;
+}
 
 export class FoundryTab {
   /** Send to Foundry for this file; null for one that isn't in the homebrew folder. */
   readonly page: SendPage | null;
   readonly #saveFirst: () => Promise<string>;
-  readonly #changeFile: ChangeFile | null;
+  readonly #fields: FieldsEditor | null;
 
   #problem = $state('');
   /** Where the cursor was when `#problem` was said. */
@@ -322,12 +332,12 @@ export class FoundryTab {
   constructor(deps: {
     page: SendPage | null;
     saveFirst: () => Promise<string>;
-    changeFile?: ChangeFile;
+    fields?: FieldsEditor;
   }) {
     this.page = deps.page;
     this.#writes = deps.page ? writesOf(deps.page) : null;
     this.#saveFirst = deps.saveFirst;
-    this.#changeFile = deps.changeFile ?? null;
+    this.#fields = deps.fields ?? null;
   }
 
   // ---- which entry ----
@@ -1513,7 +1523,23 @@ export class FoundryTab {
 
   /** Values from Foundry can go into the file. */
   get canChangeFile(): boolean {
-    return !!this.#changeFile;
+    return !!this.#fields;
+  }
+
+  /** Whether an entry's record has these values already. */
+  #hasNow(record: RecordRef, sets: readonly FieldSet[]): Obj | null {
+    const { brew } = this.page!;
+    const now = brew && placeOfRecord(brew, record)?.record;
+    return now && hasFields(now, sets, 'now') ? now : null;
+  }
+
+  /** Why `changeFile` couldn't do that now; '' when it can. */
+  async whyNotChange(
+    record: RecordRef,
+    sets: readonly FieldSet[],
+  ): Promise<string> {
+    if (this.#hasNow(record, sets)) return '';
+    return this.#fields!.whyNot(this.page!.file, record, sets);
   }
 
   /**
@@ -1528,14 +1554,13 @@ export class FoundryTab {
     sets: readonly FieldSet[],
   ): Promise<{ no: string } | { problem: string }> {
     const page = this.page!;
-    const now = page.brew && placeOfRecord(page.brew, record)?.record;
+    const now = this.#hasNow(record, sets);
     let problem = '';
     this.#saving = true;
     try {
-      const got =
-        now && hasFields(now, sets, 'now')
-          ? { before: withFields(now, turned(sets)), after: now }
-          : await this.#changeFile!(page.file, record, sets);
+      const got = now
+        ? { before: withFields(now, turned(sets)), after: now }
+        : await this.#fields!.change(page.file, record, sets);
       if ('no' in got) return got;
       try {
         await page.keepPrepared(record, got.before, got.after);

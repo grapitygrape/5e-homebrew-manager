@@ -172,6 +172,9 @@ went to a module.
   difference starts with the file's version picked where only the file changed,
   and Foundry's where the GM edited (also for something the file no longer has).
   Without a copy each one has to be picked.
+- A field dnd5e reads another in place of isn't listed: a spell's button goes by
+  the spell's own casting time, range, duration and targets until its override is
+  set. It isn't settled either (`unused`), so it's listed once it counts.
 - `updateEntry` compares again. When anything differs from the list it was
   given, it writes nothing and returns the new one. Else it writes Foundry's own
   documents with only the picked differences changed, so their folder, ownership
@@ -212,13 +215,7 @@ was sent with, and names what it left. The undo is dropped only then, or once
 everything is back. What it can't judge, as the book or an undo file couldn't be
 read, comes with what that was (`unread`).
 
-What the update wrote into the homebrew file (`file`) goes back first, through the
-open editor (`putBack`). When that can't be, nothing is undone anywhere. It stays
-when the entry's document was sent or updated since, by the same rule as the saved
-edits (`keepsEdits` below), or where the file was changed since. The card says
-which, before and after.
-
-The edits the update saved in the app go last, before the undo is dropped:
+The edits the update saved in the app go after those, before the undo is dropped:
 `editsDone` notes what saving them did to the list, and `undoneEdits` takes that
 back, so what they took the place of is there again. An edit that was saved
 again, cut or removed since stays as it is, told by its content and time. When
@@ -232,6 +229,14 @@ since, by this entry or another that has it, also when that couldn't be logged,
 and one the Undo leaves alone. A version that was only noted since doesn't count,
 though the copies get its time. The rest of the same update's still go. The card
 says how many do which, before and after.
+
+What the update wrote into the homebrew file (`file`) goes back last, through the
+open editor (`FilePutter`). Whether that can be is asked first, before anything is
+written: when not, nothing is undone anywhere. An Undo that stops after that leaves
+the file with the value the creator kept, and the card says so. Were it back
+already, the file's own value would read as a change to send, and the next update
+would write it over the GM's. It stays by the same rule as the edits, or where the
+file was changed since. The card says which, before and after.
 
 ### Lost documents
 
