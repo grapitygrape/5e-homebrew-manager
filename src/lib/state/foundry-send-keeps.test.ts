@@ -1755,6 +1755,8 @@ describe('what a Replace takes with it, on the card and by the count of the page
       card?: number | null;
       /** What the page names as only the app's. */
       held?: string[];
+      /** What the page names as kept by an Undo of Chandler, until its next update. */
+      kept?: string[];
       said: RegExp;
       /** The card points to Update, whose Undo can put it back before the Replace. */
       first?: boolean;
@@ -1789,12 +1791,13 @@ describe('what a Replace takes with it, on the card and by the count of the page
             expect(w.named('Wick')).toEqual([]);
           },
           counted: 1,
+          kept: ['Wick'],
           said: kept,
         },
       ],
       [
         'a send, and an update since took it along: that Undo works',
-        { set: takenAlong, counted: 0, said: kept },
+        { set: takenAlong, counted: 0, kept: ['Glow', 'Wick'], said: kept },
       ],
       [
         'an update whose answer was lost, then an edit, then a send: the Undo is older than the loss',
@@ -1876,7 +1879,14 @@ describe('what a Replace takes with it, on the card and by the count of the page
       const how = emptied ? { clear: true } : { existing: 'replace' as const };
       const out = await send('all', { ...how, asked: lost.stamps });
       expect([out.asks, out.failed]).toEqual([undefined, []]);
-      return { counted: lost.edits, held: lost.held?.sort() };
+      expect(lost.kept?.map((k) => k.entry) ?? ['Chandler']).toEqual([
+        'Chandler',
+      ]);
+      return {
+        counted: lost.edits,
+        held: lost.held?.sort(),
+        kept: lost.kept?.[0].docs.sort(),
+      };
     };
 
     describe.each(STATES)('%s', (_, state) => {
@@ -1910,7 +1920,11 @@ describe('what a Replace takes with it, on the card and by the count of the page
         ['Empty first', true],
       ])('%s', async (__, emptied) => {
         await set();
-        expect(await page(emptied)).toEqual({ counted, held });
+        expect(await page(emptied)).toEqual({
+          counted,
+          held,
+          kept: state.kept,
+        });
         expect((await undoAll()).length).toBeLessThanOrEqual(counted);
       });
     });

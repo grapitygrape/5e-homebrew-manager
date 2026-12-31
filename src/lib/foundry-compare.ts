@@ -214,6 +214,8 @@ export interface LookedRows {
   lost: Record<string, LostDoc & { row?: string; bySend?: true }>;
   /** Of those lost, with edits: what writing the file's version counts as lost (see WHAT A REPLACE LOSES). */
   drops: ReadonlyMap<string, Drops>;
+  /** Of those lost, with edits that an Undo can bring back as things stand: the entry whose Undo, by row id. */
+  keptBy: ReadonlyMap<string, string>;
   /** What an Undo can do for a lost one as things stand, on the card of the entry `row`: `lost[]` of its comparison has the same. */
   undoFor: (
     key: string,
@@ -1158,6 +1160,7 @@ export async function lookRows(
     unsure,
     lost,
     drops,
+    keptBy,
     undoFor,
     strangers,
     docs,

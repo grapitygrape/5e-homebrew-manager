@@ -196,6 +196,8 @@ export interface LostEdits {
   held?: string[];
   /** The Manual Steps journal is one of `held`. It's no entry's, so it has no Undo: a send that merges puts it back. */
   heldNotes?: true;
+  /** What an update lost, with edits, that an entry's Undo can bring back as things stand (`keptBy` in lib/foundry-compare.ts): not lost, until that entry's next update. By entry. */
+  kept?: { entry: string; docs: string[] }[];
   /** What Foundry has of each, which a yes to losing them is for (`TickedSend.asked`). */
   stamps: Record<string, string>;
 }
@@ -303,6 +305,13 @@ export async function editsLost(
     ...namesOf(now.drops.keys()),
     ...(isHeld ? [journal!.name] : []),
   ];
+  const keepers = new Map<string, string[]>();
+  for (const [key, id] of now.keptBy)
+    keepers.set(id, [...(keepers.get(id) ?? []), key]);
+  const kept = [...keepers].map(([id, keys]) => ({
+    entry: now.rows.get(id)?.name ?? '',
+    docs: namesOf(keys),
+  }));
   return {
     edits:
       edited.length +
@@ -321,6 +330,7 @@ export async function editsLost(
     ...(others.length && { others }),
     ...(held.length && { held }),
     ...(isHeld && { heldNotes: true }),
+    ...(kept.length && { kept }),
     stamps: {
       ...stampsOf(now, Object.keys(now.docs)),
       ...(journal && { [journal.key]: journal.stamp }),

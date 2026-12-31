@@ -402,7 +402,7 @@
             Couldn't look for edits made in Foundry: {lookProblem} Any there are will
             be lost.
           </p>
-        {:else if lost?.edits || lost?.untold.length || lost?.held?.length}
+        {:else if lost?.edits || lost?.untold.length || lost?.held?.length || lost?.kept?.length}
           <p class="export-warning" role="status">
             {#if lost.edits}
               {formatNumber(lost.edits)}
@@ -430,6 +430,12 @@
                 A send that replaces nothing puts the notes back first.
               {/if}
             {/if}
+            {#each lost.kept ?? [] as { entry, docs } (entry)}
+              Undo last update for {entry} can put back {listNames(
+                docs.map((name) => ({ name })),
+              )} as Foundry had {plural(docs.length, 'it', 'them')}, until the
+              next update of {entry}.
+            {/each}
           </p>
         {/if}
       </fieldset>

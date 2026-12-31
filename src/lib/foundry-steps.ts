@@ -149,6 +149,7 @@ export async function lookSteps(
       unsure: new Map(),
       lost: {},
       drops: new Map(),
+      keptBy: new Map(),
       undoFor: async () => ({}),
       strangers: new Set(),
       docs: { [key]: doc },
