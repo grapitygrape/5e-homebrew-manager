@@ -20,7 +20,7 @@
  *   - Only the world's own compendia are written, those that were compared. One
  *     is made when a new document or link needs it.
  */
-import type { Difference, Versions } from '#lib/engine/foundry/doc-merge.ts';
+import type { Difference, Unused, Versions } from '#lib/engine/foundry/doc-merge.ts';
 import {
   compareDocs,
   mergeDoc,
@@ -96,8 +96,10 @@ export const NOT_ASKED =
 export const NOT_HELD =
   "What Foundry has couldn't be kept in the app first, so this wasn't written.";
 
-function byDoc(differences: Iterable<Difference>): Map<string, Difference[]> {
-  const docs = new Map<string, Difference[]>();
+function byDoc<T extends { doc: string }>(
+  differences: Iterable<T>,
+): Map<string, T[]> {
+  const docs = new Map<string, T[]>();
   for (const d of differences) {
     const its = docs.get(d.doc);
     if (its) its.push(d);
@@ -139,6 +141,7 @@ export function mergeInto(
           take: listedOf.get(key)!.filter(isPicked),
           keep: [],
           later: [],
+          unused: [],
         }).write
       : now.files[key];
     for (const [, type] of JSON.stringify(written).matchAll(
@@ -159,8 +162,8 @@ export function mergeInto(
       text,
     );
 
-  function settle(differences: Difference[]): Settled {
-    const by: Settled = { take: [], keep: [], later: [] };
+  function settle(differences: Difference[], unused: Unused[]): Settled {
+    const by: Settled = { take: [], keep: [], later: [], unused };
     for (const d of differences) {
       const was = now.differences.get(d.id);
       if (was && !isPicked(was)) {
@@ -219,6 +222,7 @@ export function mergeInto(
       JSON.stringify(formed.get(key)) === JSON.stringify(versionsOf(key).file);
     const files: Record<string, Obj | null> = {};
     const differences: Difference[] = [];
+    const unused: Unused[] = [];
     for (const i of new Set(keys.map((key) => owned.get(key)!))) {
       await giveWay();
       const g = now.groups[i];
@@ -230,10 +234,12 @@ export function mergeInto(
           );
       const isIts = (key: string) => owned.get(key) === i;
       differences.push(...got.differences.filter((d) => isIts(d.doc)));
+      unused.push(...got.unused.filter((u) => isIts(u.doc)));
       for (const [key, one] of Object.entries(got.files))
         if (isIts(key)) files[key] = one;
     }
     const differencesOf = byDoc(differences);
+    const unusedOf = byDoc(unused);
 
     const stored = new Map<string, MergedPack['stored']>();
     const has = new Map<string, Obj | null>();
@@ -347,7 +353,10 @@ export function mergeInto(
         skip(id);
         continue;
       }
-      const its = settle(differencesOf.get(key) ?? []);
+      const its = settle(
+        differencesOf.get(key) ?? [],
+        unusedOf.get(key) ?? [],
+      );
       const doc = files[key];
       if (!doc) {
         const goes = !!foundry && its.take.length > 0;

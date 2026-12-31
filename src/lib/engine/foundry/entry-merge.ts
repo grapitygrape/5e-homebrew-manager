@@ -13,18 +13,22 @@
  *   `sent` is the file's version, with Foundry's ids. `stored` is what Foundry
  *   has, with the file's value for each difference left as Foundry's, so that
  *   reads as an edit the next time. A difference that couldn't be settled
- *   (`later`) keeps what was kept before, so it's listed the same again.
+ *   (`later`) keeps what was kept before, so it's listed the same again. So
+ *   does a field that wasn't listed because dnd5e uses neither side's
+ *   (`unused`): nobody was asked, and it's listed once it counts.
  *
  * Pure.
  */
 import { isObj, type Obj } from '../../util.ts';
 import {
   compareDoc,
+  partAt,
   partIds,
   samePlaces,
   takeUnits,
   type Added,
   type Difference,
+  type Unused,
   type Versions,
 } from './doc-merge.ts';
 import { isGear, partKey, partsIn, STEP_KINDS } from './doc-parts.ts';
@@ -107,6 +111,8 @@ export function compareDocs(docs: Readonly<Record<string, EntryDoc>>): {
   differences: Difference[];
   /** What only Foundry has, put there by someone. */
   added: Added[];
+  /** What's changed and not listed, for `Settled`. */
+  unused: Unused[];
   files: Record<string, Obj | null>;
 } {
   let moved: Moved = new Map();
@@ -119,7 +125,7 @@ export function compareDocs(docs: Readonly<Record<string, EntryDoc>>): {
         ...(plain && { plain: followParts(plain, moved) }),
       };
       const got = isAsSent(versions)
-        ? { differences: [], added: [], file: versions.file }
+        ? { differences: [], added: [], unused: [], file: versions.file }
         : compareDoc(key, d.name, versions);
       return { key, was: file, ...got };
     });
@@ -135,6 +141,7 @@ export function compareDocs(docs: Readonly<Record<string, EntryDoc>>): {
       return {
         differences: compared.flatMap((c) => c.differences),
         added: compared.flatMap((c) => c.added),
+        unused: compared.flatMap((c) => c.unused),
         files: Object.fromEntries(
           compared.map(({ key, file }) => [
             key,
@@ -154,19 +161,26 @@ export interface Settled {
   keep: Difference[];
   /** Foundry's stays, and it's asked again. */
   later: Difference[];
+  /** `compareDocs`' ones of the document. */
+  unused: Unused[];
 }
 
 /** What an update makes of a document both sides have; `file`: `compareDocs`' one. */
 export function mergeDoc(
   { sent, stored, foundry }: Versions & { foundry: Obj },
   file: Obj,
-  { take, keep, later }: Settled,
+  { take, keep, later, unused }: Settled,
 ): { write: Obj; sent: Obj; stored: (now: Obj) => Obj } {
+  const was = stored ?? sent;
+  // Of a part nothing was kept of before, Foundry's reads as an edit, as with `keep`.
+  const isKnown = ({ part }: Unused): boolean =>
+    !!sent && !!was && !!partAt(sent, part) && !!partAt(was, part);
+  const open = [...later, ...unused.filter(isKnown)];
+  const edits = [...keep, ...unused.filter((u) => !isKnown(u))];
   return {
     write: takeUnits(foundry, file, take),
-    sent: takeUnits(file, sent ?? foundry, later),
-    stored: (now) =>
-      takeUnits(takeUnits(now, file, keep), stored ?? sent ?? now, later),
+    sent: takeUnits(file, sent ?? foundry, open),
+    stored: (now) => takeUnits(takeUnits(now, file, edits), was ?? now, open),
   };
 }
 

@@ -26,7 +26,9 @@
  *   range, duration and targets until it says it has its own, and a creature's
  *   flat Armor Class counts for nothing once its override is set. The exporter
  *   writes both, and an edit in Foundry changes one. Only a field the spell has
- *   too: whether the button asks to place its area is the button's own.
+ *   too: whether the button asks to place its area is the button's own. A field
+ *   left out isn't settled, as it counts once an override is set or cleared:
+ *   `unused` has it, for `mergeDoc` to keep open.
  *
  * `compareDoc` sees one document. When a part's id changed, a link to it from
  * another document is a difference in that other one, listed like any other.
@@ -118,6 +120,14 @@ export interface Added {
   heading: string;
   /** What it is, in words. */
   foundry: string;
+}
+
+/** Fields that were changed, and aren't listed as dnd5e uses neither side's. */
+export interface Unused {
+  /** `docKey`. */
+  doc: string;
+  part: PartPath;
+  paths: string[];
 }
 
 // --- Parts and paths -----------------------------------------------------------
@@ -302,7 +312,12 @@ export function compareDoc(
   doc: string,
   name: string,
   v: Versions,
-): { differences: Difference[]; added: Added[]; file: Obj | null } {
+): {
+  differences: Difference[];
+  added: Added[];
+  unused: Unused[];
+  file: Obj | null;
+} {
   const { foundry } = v;
   const sent = v.sent ?? undefined;
   const stored = sent && (v.stored ?? sent);
@@ -329,6 +344,7 @@ export function compareDoc(
   const ids = partIds([sent, stored, file, foundry]);
   const found: { difference: Difference; full: string }[] = [];
   const added: Added[] = [];
+  const unused: Unused[] = [];
   const idOf = (part: PartPath, key: string): string =>
     [doc, ...part.map(partKey), key].join('|');
 
@@ -366,6 +382,7 @@ export function compareDoc(
       string,
       { label: string; paths: string[]; byFile: boolean; byFoundry: boolean }
     >();
+    const left: string[] = [];
     const all = [theirs, ours].flatMap((d) =>
       pathsIn(d, holdsParts(kind), ids),
     );
@@ -374,12 +391,15 @@ export function compareDoc(
         valueAt(d, path),
       );
       if (same(f, w, ids)) continue;
-      if (isUnused(path, [ours, theirs], kind, docType, isRider)) continue;
       const byFile = !same(f, s, ids);
       // One on gear that wasn't sent is a GM's own, though it was stored.
       const byFoundry = !at.went || !same(w, k, ids);
       // Neither: it's only how Foundry stores it.
       if (known && !byFile && !byFoundry) continue;
+      if (isUnused(path, [ours, theirs], kind, docType, isRider)) {
+        left.push(path);
+        continue;
+      }
       const { key, label } = unitOf(docType, kind, path, ours.type);
       const unit = byKey.get(key) ?? {
         label,
@@ -392,6 +412,7 @@ export function compareDoc(
       unit.byFoundry ||= byFoundry;
       byKey.set(key, unit);
     }
+    if (left.length) unused.push({ doc, part, paths: left });
     for (const [key, { label, paths, byFile, byFoundry }] of byKey) {
       const under = byFile && byFoundry ? 'both' : byFile ? 'file' : 'foundry';
       add(part, key, names, {
@@ -537,7 +558,7 @@ export function compareDoc(
   const differences = found.map(({ difference: d, full }) =>
     times.get(reads(d)) === 1 ? d : { ...d, heading: full },
   );
-  return { differences, added, file };
+  return { differences, added, unused, file };
 }
 
 // --- Taking what's picked ------------------------------------------------------

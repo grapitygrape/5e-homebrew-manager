@@ -637,6 +637,28 @@ describe('an edit saved in the app', () => {
     expect(range(button('Flare', other.named('Hot Wax')[0]))).toBe('60');
   });
 
+  // Until an override is set, a spell's button goes by the spell, and its own time isn't listed.
+  it("has all of a spell button's own casting time, also what an update before it didn't list", async () => {
+    await send('Spark');
+    (list(brew, 'spell')[0].time as Obj[])[0].unit = 'bonus';
+    const c = await compare('Spark');
+    expect(said(c.differences)).toEqual([['Spark', 'Activation', 'file', 'file']]);
+    await update('Spark', undefined, c);
+    expect(said((await compare('Spark')).differences)).toEqual([]);
+    const own = (d = doc('Spark')) => buttons(d)[0].activation as Obj;
+    expect([(system(doc('Spark')).activation as Obj).type, own().type]).toEqual(['bonus', 'action']);
+
+    w.edit('Spark', (d) => void (own(d).override = true));
+    const [d, ...others] = (await compare('Spark')).differences;
+    expect(others).toEqual([]);
+    expect(d).toMatchObject({ what: 'Activation', under: 'both', pick: 'foundry' });
+    expect(d.paths.sort()).toEqual(['activation.override', 'activation.type']);
+    await save('Activation', 'Spark');
+    await listsNothing('Spark');
+    await send('Spark');
+    expect(own()).toMatchObject({ type: 'action', override: true });
+  });
+
   it("stops when the file's value moves, and is listed under both", async () => {
     await send(FURY);
     gmRange('60');
