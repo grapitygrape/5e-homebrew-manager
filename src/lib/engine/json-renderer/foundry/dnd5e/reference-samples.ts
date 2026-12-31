@@ -799,6 +799,43 @@ export const SAMPLE_OPTIONAL_FEATURES = [
   },
 ];
 
+/** A gift with a use, and one of a creator's own type that lists a feature
+ * to gain. */
+export const SAMPLE_CHAROPTIONS = [
+  {
+    name: 'Tide-Touched',
+    source: SOURCE,
+    page: 12,
+    optionType: ['SG'],
+    entries: [
+      'The sea has marked you.',
+      {
+        type: 'entries',
+        name: 'Undertow',
+        entries: [
+          "As an action, you can call the undertow around you. Once you use this feature, you can't use it again until you finish a long rest.",
+        ],
+      },
+    ],
+  },
+  {
+    name: 'Drowned One',
+    source: SOURCE,
+    page: 12,
+    optionType: ['Transformation'],
+    prerequisite: [{ level: 3 }],
+    entries: [
+      'At Stage 1 you gain this boon:',
+      {
+        type: 'statblock',
+        tag: 'optfeature',
+        name: SAMPLE_OPTIONAL_FEATURES[0].name,
+        source: SOURCE,
+      },
+    ],
+  },
+];
+
 /** A charm that casts a spell three times in all, a gift of a type dnd5e has
  * no word for, and a cult's boon. */
 export const SAMPLE_REWARDS = [
@@ -1188,6 +1225,7 @@ export const SAMPLE_BREW = {
   race: SAMPLE_RACES,
   subrace: SAMPLE_SUBRACES,
   optionalfeature: SAMPLE_OPTIONAL_FEATURES,
+  charoption: SAMPLE_CHAROPTIONS,
   reward: SAMPLE_REWARDS,
   boon: SAMPLE_CULT_BOONS,
   table: SAMPLE_TABLES,

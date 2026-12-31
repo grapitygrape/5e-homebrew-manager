@@ -2706,6 +2706,53 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
     ]),
   },
   {
+    id: 'charoption',
+    label: 'Character creation option',
+    group: 'Items',
+    document: 'Item',
+    foundryType: 'feat',
+    brewKeys: ['charoption'],
+    summary:
+      'A character creation option (a supernatural or dark gift, a character secret, a transformation, a story path) as a feature to drop on a character, written like a feat. Its text leads with the type; the features it lists are links.',
+    fields: itemFields([
+      {
+        path: 'system.type.value',
+        type: '"supernaturalGift" | "background" | ""',
+        description:
+          'A gift\'s ("SG", "DG") and a background\'s replacement feature\'s ("RF:B") kind; empty for any other type.',
+        from: 'optionType',
+      },
+      { path: 'system.type.subtype', type: 'string', description: 'Empty.' },
+      {
+        path: 'system.prerequisites.level',
+        type: 'number | null',
+        description:
+          'The character level it needs, when every alternative needs the same one.',
+        from: 'prerequisite[].level',
+      },
+      {
+        path: 'system.prerequisites.repeatable',
+        type: 'boolean',
+        description: 'false.',
+      },
+      {
+        path: 'system.requirements',
+        type: 'string',
+        description:
+          'Every other prerequisite, in the site\'s words ("Human or Half-Elf").',
+        from: 'prerequisite',
+      },
+      { path: 'system.properties', type: 'string[]', description: 'Empty.' },
+      ...FEATURE_USE,
+      {
+        path: 'system.advancement',
+        type: 'object',
+        description: 'Empty when it teaches no spells.',
+      },
+      ADVANCEMENT,
+    ]),
+  },
+  {
     id: 'reward',
     label: 'Reward',
     group: 'Items',

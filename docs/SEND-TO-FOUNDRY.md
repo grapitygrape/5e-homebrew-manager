@@ -11,6 +11,8 @@ Send to Foundry and Build New Source aren't released yet. To release them:
 - Send to Foundry: tables a book shows by name come through. They sit in the text where the book has them, and tables without dice are also in a Tables journal.
 - Export to Foundry: each book's compendia sit in a folder named for it, with short names ("Spells") in a fixed order, a colour per book and shaded spell levels; a parent folder and the colours are in Settings. A deck's cards always go with it, and site card art shows. Bridge 1.16.0.
 - Export to Foundry: an item with a picture in its homebrew gets it as its icon, copied into Foundry's `assets/item-imports`. Bridge 1.17.0.
+- Send to Foundry: character creation options (supernatural gifts, transformations, story paths) go to Foundry as features.
+- Export to Foundry: where a feat, feature or item shows another record in its text, the description links it. It was left out before.
 - Send to Foundry: a creature's or vehicle's lore is in its biography, with its pictures and their artists at the end.
 - Export to Foundry: you can name the book's compendium folder, and it never shares a folder with another module's of the same name. Bridge 1.19.0.
 - Export to Foundry leaves alone a compendium you duplicated, moved to another folder or made yourself, so sending a book again only updates its own.
@@ -33,8 +35,9 @@ Homebrew text says what a feature does; Foundry needs it as attacks, saves, uses
    - Open a kind to see its entries. **Prepared** says how far each one's translation is, and the column beside it how it stands in your world: not sent, sent and when, changed since it was sent, removed or missing in Foundry, or there in a version unknown to the app. **Send again to link** means an entry went before one it links to: send it again and the link works.
    - **Not sent** and **Changed since sent** list only those entries. With a search or one of these on, a kind's box ticks just what is shown.
    - A class goes with its features, a species with its traits, and a vehicle with its weapons and stations.
-   - Below the list, **Can't go to Foundry yet** names the entries of kinds we can't write, such as cults and character creation options.
+   - Below the list, **Can't go to Foundry yet** names the entries of kinds we can't write, such as cults and deities.
    - A trap, a hazard or an object (a siege weapon, a barrel) is an actor to put on the map. Its one feature holds the text, and its buttons roll the saves, attacks and checks. An object's actions are features of their own.
+   - A character creation option (a supernatural gift, a transformation, a story path) is a feature to drop on a character's sheet. The boons and flaws it lists are links: add each one when the character gains it.
    - A reward (a blessing, a charm, a boon, a curse) is a feature to drop on a character's sheet. When an item gives one, the AI gets the reward's text with it, so a cursed item can carry its curse.
    - Validate all content in Foundry before using, conversion can miss things ~1-5% of the time.
 3. **Look over.** You only see the entries that need you, with the book's text beside what Foundry will get:

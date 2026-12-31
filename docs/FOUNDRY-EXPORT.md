@@ -734,6 +734,27 @@ epic one, and many books have boons for lower levels. The translation says which
 are epic. A used-up charm stays on the sheet with no uses left: nothing in dnd5e
 removes a feature by itself.
 
+## Character creation options
+
+One is a `feat` item, to drop on a character:
+
+| From the site record | dnd5e |
+| --- | --- |
+| `optionType`: SG, DG | Supernatural Gift |
+| `optionType`: RF:B | Background feature; the text says it replaces the background's own |
+| any other `optionType`, a creator's own too | a feature without a kind |
+| `prerequisite` | the level it needs, and the rest in words |
+
+The text leads with the type, and each type has a folder. The features an option
+lists or shows, such as a transformation's boons and flaws, are links: the player
+adds one when the character gains it.
+
+## Records shown in the text
+
+Where a record's text shows another one in place (`statblock`), a description
+says "See Name.", with a link when that record is in Foundry. Tables print where
+they stand, and journals embed creatures, items, backgrounds and spells.
+
 ## Traps, hazards and objects
 
 Each is an `npc` actor, as in dnd5e's own compendia, with "Trap", "Hazard" or

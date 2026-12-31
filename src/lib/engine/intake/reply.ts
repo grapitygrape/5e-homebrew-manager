@@ -1873,7 +1873,7 @@ export function checkReply(
       const { effects: listed, ...rest } = result.side?.entry ?? {};
       const shown = Array.isArray(listed) && !listed.length ? rest : result.side?.entry;
       // Some have no place in a file (families.ts `SIDE_ARRAY`), so the schema knows none.
-      if (result.side && !['foundryVehicle', 'foundryBoon', 'foundryTrap', 'foundryHazard', 'foundryObject'].includes(result.side.array))
+      if (result.side && !['foundryVehicle', 'foundryBoon', 'foundryCharoption', 'foundryTrap', 'foundryHazard', 'foundryObject'].includes(result.side.array))
         for (const m of opts
           .validate({ _meta: meta, [result.side.array]: [shown] })
           .filter((m) => !fileOwn.has(m))

@@ -37,6 +37,7 @@
 import { featCategoryToFull } from '../../core/prerequisite.ts';
 import { toTitleCase } from '../../core/case.ts';
 import { optFeatureTypeToFull } from '../../optionalfeature/format.ts';
+import { charoptionTypeNames } from './charoption.ts';
 import { stableId } from './ids.ts';
 import type { ExportedDocument, ExportedPack, PackFolder } from './types.ts';
 
@@ -246,6 +247,10 @@ const LAYOUTS: Record<string, (c: LayoutContext) => Layout> = {
   object: () => (doc) => [
     record(doc).objectType === 'SW' ? 'Siege Weapons' : 'Objects',
   ],
+  charoption: () => (doc) => {
+    const [name] = charoptionTypeNames(record(doc) as never);
+    return name ? [name] : undefined;
+  },
   reward: () => rewardLayout,
   boon: () => rewardLayout,
 };

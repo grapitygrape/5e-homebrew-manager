@@ -187,6 +187,7 @@ const KIND: Readonly<Record<SendGroup, string>> = {
   species: 'Species',
   background: 'Background',
   feat: 'Feat',
+  charoption: 'Character option',
   reward: 'Reward',
   table: 'Table',
   rule: 'Rule',

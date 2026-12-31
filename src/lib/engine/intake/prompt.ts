@@ -108,7 +108,7 @@ const itemKeyBlock = (refs: IntakeReference): string =>
   ['ITEM KEYS', ...ITEM_KEY_NOTES.filter(([k]) => refs.itemKeys.includes(k)).map(([, note]) => `  ${note}.`)].join('\n');
 
 /** The kinds whose buttons may spend another feature's uses. */
-const POOL_KINDS: ReadonlySet<string> = new Set(['feature', 'feat', 'reward', 'species', 'background']);
+const POOL_KINDS: ReadonlySet<string> = new Set(['feature', 'feat', 'reward', 'charoption', 'species', 'background']);
 const poolBlock = (refs: IntakeReference): string => {
   // The name only where the identifier doesn't say it: "monks-focus (Ki)".
   const listed = (rules: '2014' | '2024') =>

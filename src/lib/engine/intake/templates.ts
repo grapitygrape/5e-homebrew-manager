@@ -127,7 +127,7 @@ EFFECT  { foundryId: "short id (letters and digits, up to 16)", name: "...", sta
 
 /** Changing another item, for the kinds that do: the other kinds' prompts leave
  * the enchant type out. The change keys follow it (`itemKeyBlock` in prompt.ts). */
-export const ENCHANT_KINDS: ReadonlySet<string> = new Set(['item', 'spell', 'feature', 'feat', 'reward']);
+export const ENCHANT_KINDS: ReadonlySet<string> = new Set(['item', 'spell', 'feature', 'feat', 'reward', 'charoption']);
 export const ENCHANT = `ENCHANTING (changing an item: the user drops the item they choose on the chat card)
 enchant  effects: [ { foundryId: "<an ENCHANTMENT's>", riders: { effect: [ { foundryId: "<an EFFECT's>" } ] } } ]   // riders: only for what the item's bearer has meanwhile
          restrictions: { type: "weapon" | "equipment" (armor, a shield, clothes) | "consumable" (ammunition) | "tool" | "loot" | "container", categories: [ENUM item subtype], properties: [ENUM property, any of them], allowMagical: true }   // leave allowMagical out only when the text says nonmagical. One type each: a weapon or ammunition takes two activities with the same enchantment
@@ -326,6 +326,17 @@ Look for:
 - spells it lets the character cast, when the record has no "additionalSpells" of its own: that native field, under "innate", { "limited": { "3": ["conjure animals|phb"] } } for three casts in all, none coming back; "3e" when each spell of a list has its three. A spell cast in its own way ("with a save DC of 20", "only on yourself") is a cast activity instead;
 - what the GM and the players only talk about (a title's rank, a building and its costs, a story to play out): "keep".
 {{NATIVE}}`,
+  charoption: `KIND: character options
+Each record is something a player and the GM settle on for a character outside its class and feats: a supernatural or dark gift, a secret, a transformation, a story path or thread, a profession, a feature that replaces a background's. It becomes one feature on that character's sheet that holds all its text, also when the text gives several traits by name. The converter reads its prerequisites and regular phrasing ("as a Bonus Action", "once per Long Rest").
+Look for, in every trait it names:
+- what it does when used: an activity (attack, save, check, damage, healing, utility) named for the trait, with its activation. The feature has one count of uses: a single limited trait has it as the system "uses", and every button of that trait spends it. Where two traits are limited apart, each button has "uses" of its own, and the converter's system "uses" are cleared: { "max": "", "recovery": [] };
+- what it gives all the time: an effect with "transfer": true, one for each trait. A score that "increases by 2, to a maximum of 22" is "add" "2" on "system.abilities.con.value" and "upgrade" "22" on "system.abilities.con.max";
+- what it costs: a flaw, a weakness, disadvantage it always has, as much as its gift;
+- what is true only at times or from a stage on ("while in sunlight", "at Stage 2"): an effect with "disabled": true, named for when to turn it on;
+- a score, a skill or a resistance the player picks: an effect for each, "disabled": true, and a leftOut saying how many to turn on;
+- spells it lets the character cast, also a cantrip it teaches: a cast activity each, with the ability the text names and no slot. The record has no field for spells;
+- features and feats it hands out that have a record of their own (named by a tag, or shown in place by a "statblock"): each is a document of its own that the text links to, for the player to add when they gain it. Nothing for them here, not their attacks either;
+- background, goals, a table of quirks, how a story goes, what a rank costs: nothing. A record that is only that is "keep".`,
   trap: `KIND: traps, hazards and objects
 Each record is something the GM puts on the map: a trap, a hazard (mold, weather, bad ground), or an object (a siege weapon, a barrel, a door). It becomes an actor with one feature that holds all its text, and nobody has read that text yet: your answer goes on the feature. The GM clicks its buttons, and the characters save or are hit. No "type".
 A record with the key prop "action" is one action of an object, an item of its own on the same actor. The converter has read its statblock phrasing ({@hit}, {@dc}, {@damage}), so check its reading first and add only what it misses.
@@ -376,5 +387,6 @@ export const EXAMPLE_KIND: Readonly<Record<string, string>> = {
   background: 'feature',
   feat: 'feature',
   reward: 'feature',
+  charoption: 'feature',
   trap: 'creature',
 };

@@ -2624,6 +2624,7 @@ const PACK_OF: Readonly<Record<string, string>> = {
   subclassFeature: 'class',
   feat: 'feat',
   optionalfeature: 'optionalfeature',
+  charoption: 'charoption',
   reward: 'reward',
   boon: 'boon',
   race: 'race',
@@ -2669,6 +2670,7 @@ const GRANTING_PROPS: ReadonlySet<string> = new Set([
   'subclassFeature',
   'optionalfeature',
   'feat',
+  'charoption',
   'reward',
   'boon',
 ]);

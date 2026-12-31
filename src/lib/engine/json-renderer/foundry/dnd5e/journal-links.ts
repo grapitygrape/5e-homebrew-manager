@@ -74,6 +74,7 @@ import { itemExported, itemId } from './item.ts';
 import { isGenericVariant, variantId } from './magic-variant.ts';
 import { optionalFeatureId } from './optionalfeature.ts';
 import { rewardId } from './reward.ts';
+import { charoptionId } from './charoption.ts';
 import { LORE_PROPS, loreEntries } from './lore.ts';
 import { lineageId, raceId, speciesName } from './race.ts';
 import { spellId } from './spell.ts';
@@ -275,6 +276,12 @@ export function ownRecordLink(
       const r = find('optionalfeature');
       return r
         ? item('optionalfeature', optionalFeatureId(str(r.source), str(r.name)))
+        : null;
+    }
+    case 'charoption': {
+      const r = find('charoption');
+      return r
+        ? item('charoption', charoptionId(str(r.source), str(r.name)))
         : null;
     }
     case 'reward':

@@ -50,6 +50,7 @@ import { backgroundToFoundry } from './background.ts';
 import { racesToFoundry } from './race.ts';
 import { optionalFeatureToFoundry } from './optionalfeature.ts';
 import { cultBoonToFoundry, rewardToFoundry } from './reward.ts';
+import { charoptionToFoundry } from './charoption.ts';
 import { plainTableCount, rollTableCount, tablesToFoundry } from './table.ts';
 import { readItem } from '../read/item.ts';
 import { linkDescriptions } from './journal-links.ts';
@@ -58,6 +59,7 @@ import { deckJournalsToFoundry, decksToFoundry, linkedDecks } from './deck.ts';
 import { booksToFoundry } from './journal.ts';
 import { readSideData } from '../read/side-data.ts';
 import { showTables } from '../read/shown-tables.ts';
+import { linkShownRecords } from '../read/shown-records.ts';
 import {
   addSubEntities,
   applySideDataToExport,
@@ -263,6 +265,13 @@ export const FOUNDRY_TYPES: FoundryTypeWriter[] = [
     write: optionalFeatureToFoundry,
   },
   {
+    // Supernatural gifts, transformations, story paths.
+    key: 'charoption',
+    label: 'Character Creation Options',
+    documentName: 'Item',
+    write: charoptionToFoundry,
+  },
+  {
     // Blessings, charms, boons, curses and gifts, to drop on a character.
     key: 'reward',
     label: 'Rewards',
@@ -422,8 +431,8 @@ export function exportForFoundry(
       ]),
     }),
   };
-  // The tables the text shows by name, in the text.
-  const brew = showTables(file, files);
+  // The tables the text shows by name in the text, other records as links.
+  const brew = linkShownRecords(showTables(file, files));
   let lib: ReturnType<typeof resolveFile> | undefined;
   // A creature's spells to copy: the file's (resolved), then the others'.
   let others: CopyFinder<Rec> | undefined;
