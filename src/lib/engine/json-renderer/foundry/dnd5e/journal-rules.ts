@@ -20,6 +20,7 @@
  *     (`rulesEntryId`, `rulePageId`), so other documents link to a page.
  */
 import { resolveFile } from '../../api/index.ts';
+import { copyProblem } from '../../core/copy.ts';
 import type { Entity } from '../entity.ts';
 import type { ExportFiles } from './index.ts';
 import {
@@ -112,6 +113,9 @@ export function rulesToFoundry(
   const failed: FoundryExport['failed'] = [];
   for (const kind of RULE_KINDS) {
     const recs = lib.records(kind) as Entity[];
+    // Kinds read together fail together: said once.
+    for (const f of lib.failed(kind))
+      if (f.name === kind) failed.push({ key: kind, ...f });
     if (!recs.length) continue;
     links.unlinked.clear();
     const notes: string[] = [];
@@ -122,7 +126,7 @@ export function rulesToFoundry(
         failed.push({
           key: kind,
           name,
-          error: `copies ${String(rec._copy.name)}, which isn't in this file or the files loaded with it`,
+          error: copyProblem(rec),
         });
         continue;
       }

@@ -80,6 +80,7 @@
  *     site lists them); descriptions through the renderer.
  */
 import { renderEntry, resolveFile } from '../../api/index.ts';
+import { copyProblem } from '../../core/copy.ts';
 import type { Entity } from '../entity.ts';
 import type { ProficiencyKind } from '../read/proficiency.ts';
 import {
@@ -1218,7 +1219,8 @@ export function racesToFoundry(
     `${String(r._versionBase_name ?? '').toLowerCase()}|${String(r._versionBase_source ?? r.source).toLowerCase()}`;
   const isVersion = (r: Entity) => typeof r._versionBase_name === 'string';
   const versionsOf = new Map<string, Entity[]>();
-  for (const r of all.filter(isVersion))
+  // One that couldn't be made is reported below, not listed as a lineage.
+  for (const r of all.filter((v) => isVersion(v) && !v._copyError))
     versionsOf.set(baseOf(r), [...(versionsOf.get(baseOf(r)) ?? []), r]);
   const bases = new Set(
     all
@@ -1260,12 +1262,10 @@ export function racesToFoundry(
       withSubraces.has(key(written(race), race.source))
     )
       continue;
-    if (isVersion(race) && bases.has(baseOf(race))) continue;
+    if (isVersion(race) && !race._copyError && bases.has(baseOf(race)))
+      continue;
     try {
-      if (race._copy)
-        throw new Error(
-          `copies ${String((race._copy as Entity).name)}, which isn't in this file or the files loaded with it`,
-        );
+      if (race._copy) throw new Error(copyProblem(race));
       const versions = isVersion(race)
         ? []
         : (versionsOf.get(

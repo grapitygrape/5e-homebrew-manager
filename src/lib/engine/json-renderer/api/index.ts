@@ -94,7 +94,9 @@ export interface ResolvedFile {
    * equals), as `renderRecord` takes it. */
   find(prop: string, ref: { name: string; source?: string }): Rec | undefined;
   /** The records of `prop`'s type that couldn't be resolved, so aren't among
-   * `records`: a subrace whose fields can't be merged with its race's. */
+   * `records`: a subrace whose fields can't be merged with its race's, or
+   * the type itself when none can be read. One whose `_copy` can't be
+   * applied is among them, as written (`copyProblem` says why). */
   failed(prop: string): FailedRecord[];
   /** What `statblock` entries show: the file's own records, then its
    * dependencies' and the site files'. */
@@ -150,8 +152,13 @@ export function resolveFile(
         const failed: FailedRecord[] = [];
         all = def.resolve({ ...ctx, failed });
         left.set(def, failed);
-      } catch {
-        all = []; // a file this type's resolver can't read
+      } catch (err) {
+        // A file this type's resolver can't read.
+        all = [];
+        const why = err instanceof Error ? err.message : String(err);
+        left.set(def, [
+          { name: prop, error: `none of them could be read: ${why}` },
+        ]);
       }
       for (const rec of all) {
         let out: Outputs | null | undefined;

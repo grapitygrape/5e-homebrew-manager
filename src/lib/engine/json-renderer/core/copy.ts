@@ -46,7 +46,10 @@ export interface CopyOptions {
    * upstream's per-type `_MERGE_REQUIRES_PRESERVE` (items: lootTables, tier). */
   preserve?: readonly string[];
   /** When no base is found: throw (upstream, for site data), or keep the
-   * record as it is, `_copy` and all (upstream, for homebrew). Default keep. */
+   * record as it is, `_copy` and all (upstream, for homebrew). Default keep.
+   * `keep` given, a copy that can't be applied (it copies itself, a `_mod`
+   * mode nobody knows) is kept too, with why as `_copyError`: upstream stops
+   * loading the file, which would cost it every record of the type. */
   onMissing?: 'throw' | 'keep';
   /** Templates `_copy._templates` can name (monsterTemplate or
    * legendaryGroupTemplate), already resolved. */
@@ -112,14 +115,54 @@ const COPY_ENTRY_PROPS = [
 
 export const deepCopy = <T>(v: T): T => structuredClone(v);
 
+/** Why a record still holds its `_copy`, for a person to read. */
+export const copyProblem = (rec: Rec): string => {
+  const of = String((rec._copy as Rec).name ?? rec._versionBase_name);
+  return rec._copyError
+    ? `can't be copied from ${of}: ${String(rec._copyError)}`
+    : `copies ${of}, which isn't in this file or the files loaded with it`;
+};
+
+/** `rec` as written, noting why its `_copy` can't be applied. */
+export function keptCopy<T extends Rec>(
+  rec: T,
+  err: unknown,
+  audit?: Audit,
+): T {
+  const why = err instanceof Error ? err.message : String(err);
+  const own = `"${rec.name}" (${rec.source ?? ''}): `;
+  const _copyError = why.startsWith(own) ? why.slice(own.length) : why;
+  audit?.note({
+    kind: 'copy-failed',
+    record: auditRecord(rec),
+    where: '_copy',
+    detail: _copyError,
+  });
+  return { ...rec, _copyError };
+}
+
 /** `rec` with its `_copy` applied, its base's own `_copy` first. Returns
  * `rec` itself when it has no `_copy`, or (with `onMissing: 'keep'`) when
- * its base isn't found. */
+ * its base isn't found; one that can't be applied, as `keptCopy` has it. */
 export function resolveCopy<T extends Rec>(
   rec: T,
   find: CopyFinder<T>,
   opts: CopyOptions = {},
-  seen: readonly Rec[] = [],
+): T {
+  try {
+    return copyChain(rec, find, opts, []);
+  } catch (err) {
+    // A record whose base can't be made can't be either.
+    if (opts.onMissing !== 'keep') throw err;
+    return keptCopy(rec, err, opts.audit);
+  }
+}
+
+function copyChain<T extends Rec>(
+  rec: T,
+  find: CopyFinder<T>,
+  opts: CopyOptions,
+  seen: readonly Rec[],
 ): T {
   const meta = rec._copy as CopyMeta | undefined;
   if (!meta) return rec;
@@ -142,7 +185,7 @@ export function resolveCopy<T extends Rec>(
     });
     return rec;
   }
-  const from = deepCopy(resolveCopy(base, find, opts, [...seen, rec]));
+  const from = deepCopy(copyChain(base, find, opts, [...seen, rec]));
   return applyCopy(from, deepCopy(rec), opts);
 }
 
@@ -173,9 +216,14 @@ export function applyCopy<T extends Rec>(
       if (found) templates.push(deepCopy(found) as Template);
       else missing.push(`"${ref.name}" (${ref.source})`);
     }
-    for (const t of templates)
+    for (const t of templates) {
+      if (t._copyError)
+        throw new Error(
+          `template "${t.name}" (${t.source}): ${String(t._copyError)}`,
+        );
       for (const [k, v] of Object.entries(t.apply?._mod ?? {}))
         mods[k] = [...(mods[k] ?? []), ...asArray(v)];
+    }
     out._copy_templates = meta._templates.map(({ name, source }) => ({
       name,
       source,

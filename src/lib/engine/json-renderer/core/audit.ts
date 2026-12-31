@@ -15,10 +15,12 @@
 export const AUDIT_KINDS = {
   'copy-base-missing':
     "A `_copy` whose base isn't found is kept as written, `_copy` and all (homebrew; upstream does the same for homebrew and throws for site data).",
+  'copy-failed':
+    "A homebrew `_copy` that can't be applied (it copies itself, or its `_mod` has a mode nobody knows): the record is kept as written, with why (upstream stops loading the file).",
   'template-missing':
     "A homebrew creature's `_copy` names a template no loaded file has: it's copied without it (upstream stops loading the file). Loading the site's bestiary/template.json usually finds it.",
   'mod-mode-unsupported':
-    'A `_mod` mode that neither we nor upstream know: the resolver throws, as upstream does.',
+    'A `_mod` mode that neither we nor upstream know: the copy fails (site data: the resolver throws, as upstream does).',
   'ref-unresolved':
     'A reference (`{#itemEntry}`, `refClassFeature` and the other ref entries, a class or subclass feature uid) names nothing loaded: the ref is left as written (entries) or the feature left out (uids), as upstream.',
   'template-unhandled':

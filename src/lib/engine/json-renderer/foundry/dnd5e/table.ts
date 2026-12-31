@@ -31,6 +31,7 @@
  *     a table from anywhere in the file find it.
  */
 import { resolveFile } from '../../api/index.ts';
+import { copyProblem } from '../../core/copy.ts';
 import {
   isRollTable,
   readRollTable,
@@ -379,12 +380,13 @@ export function tablesToFoundry(
       });
     }
   };
+  for (const f of lib.failed('table')) failed.push({ key: 'table', ...f });
   for (const rec of lib.records('table') as Entity[])
     if (rec._copy)
       failed.push({
         key: 'table',
         name: String(rec.name),
-        error: `copies ${String(rec._copy.name)}, which isn't in this file or the files loaded with it`,
+        error: copyProblem(rec),
       });
   for (const t of namedTables((prop) => lib.records(prop) as Entity[]))
     add(

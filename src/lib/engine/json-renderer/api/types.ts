@@ -347,15 +347,10 @@ export const TYPES: TypeDef[] = [
     // site); the rest its page derives from lookups.
     resolve: (ctx) => {
       const find = filesFinder('spell', [ctx.file, ...(ctx.others ?? [])]);
-      return list(ctx.file, 'spell').map((s) => {
-        let rec = s;
-        try {
-          rec = resolveCopy(s, find, { prop: 'spell', onMissing: 'keep' });
-        } catch {
-          // a spell that copies itself stays as written
-        }
-        return { ...rec, __prop: 'spell' };
-      });
+      return list(ctx.file, 'spell').map((s) => ({
+        ...resolveCopy(s, find, { prop: 'spell', onMissing: 'keep' }),
+        __prop: 'spell',
+      }));
     },
     view: (rec, { style, edition }) =>
       outputs(

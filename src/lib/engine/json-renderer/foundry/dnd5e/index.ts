@@ -29,7 +29,7 @@
  *     is in none of them is reported as failed.
  */
 import { resolveFile } from '../../api/index.ts';
-import type { CopyFinder, Rec } from '../../core/copy.ts';
+import { copyProblem, type CopyFinder, type Rec } from '../../core/copy.ts';
 import { filesFinder } from '../../core/page-records.ts';
 import type { Entity } from '../entity.ts';
 import { CLASS_KEYS, classesToFoundry } from './class.ts';
@@ -481,6 +481,8 @@ export function exportForFoundry(
     const list = [writer.key, ...(writer.covers ?? [])]
       .flatMap((k) => all.records(k))
       .filter((r) => writer.accepts?.(r as Entity) ?? true);
+    for (const f of all.failed(writer.key))
+      failed.push({ key: writer.key, ...f });
     if (!list.length) continue;
     const documents: ExportedDocument[] = [];
     // Two records with the same name and source make the same document:
@@ -490,10 +492,7 @@ export function exportForFoundry(
       const { __prop: _, ...entity } = rec as Entity;
       const name = String(entity.name ?? '?');
       try {
-        if (entity._copy)
-          throw new Error(
-            `copies ${String(entity._copy.name)}, which isn't in this file or the files loaded with it`,
-          );
+        if (entity._copy) throw new Error(copyProblem(entity));
         // The record's own rules (`rules.ts`), and the item type its side
         // data asks for.
         const prop = String(rec.__prop ?? writer.key);

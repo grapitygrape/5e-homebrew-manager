@@ -96,6 +96,7 @@ import {
   type AdvancementData,
 } from './advancement.ts';
 import { renderEntry, resolveFile } from '../../api/index.ts';
+import { copyProblem } from '../../core/copy.ts';
 import {
   readFeatureText,
   type FeatureTextReading,
@@ -1428,6 +1429,15 @@ export function classesToFoundry(
   const { merged } = resolveBrewClasses(brew as never, {
     dependencies: dependencies as never,
   });
+  // A feature whose text couldn't be copied is written without it.
+  for (const prop of ['classFeature', 'subclassFeature'] as const)
+    for (const f of merged[prop] as Entity[])
+      if (f._copy)
+        failed.push({
+          key: prop,
+          name: String(f.name ?? '?'),
+          error: copyProblem(f),
+        });
   const owners: ExportedDocument[] = [];
   const features = new Map<string, ExportedDocument>();
   const each = (
@@ -1438,10 +1448,7 @@ export function classesToFoundry(
     for (const rec of list) {
       const name = String(rec.name ?? '?');
       try {
-        if (rec._copy)
-          throw new Error(
-            `copies ${String((rec._copy as Entity).name)}, which isn't in this file or the files loaded with it`,
-          );
+        if (rec._copy) throw new Error(copyProblem(rec));
         const [owner, ...granted] = write(rec);
         owners.push(owner);
         for (const f of granted)

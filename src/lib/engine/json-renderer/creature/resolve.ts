@@ -154,10 +154,13 @@ export function resolveBrewCreatures(
 ): ResolvedCreatures {
   const { site, dependencies = [], audit } = opts;
   const siteTemplates = site && resolveTemplates(site.templates);
-  const brewTemplates = resolveTemplates({
-    monsterTemplate: brew.monsterTemplate ?? [],
-    legendaryGroupTemplate: brew.legendaryGroupTemplate ?? [],
-  });
+  const brewTemplates = resolveTemplates(
+    {
+      monsterTemplate: brew.monsterTemplate ?? [],
+      legendaryGroupTemplate: brew.legendaryGroupTemplate ?? [],
+    },
+    'keep',
+  );
   const templates = (k: keyof CreatureTemplates) => [
     ...(siteTemplates?.[k] ?? []),
     ...brewTemplates[k],
@@ -241,9 +244,12 @@ function result(
 
 /** The templates, their own `_copy`s applied (template.json copies within
  * itself: one race template is another with a different type). */
-function resolveTemplates(raw: CreatureTemplates): CreatureTemplates {
+function resolveTemplates(
+  raw: CreatureTemplates,
+  onMissing: 'throw' | 'keep' = 'throw',
+): CreatureTemplates {
   const one = (prop: keyof CreatureTemplates) =>
-    resolveList(prop, raw[prop], undefined, [], 'throw', false);
+    resolveList(prop, raw[prop], undefined, [], onMissing, false);
   return {
     monsterTemplate: one('monsterTemplate'),
     legendaryGroupTemplate: one('legendaryGroupTemplate'),

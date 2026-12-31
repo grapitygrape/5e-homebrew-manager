@@ -19,6 +19,7 @@
 import {
   applyCopy,
   deepCopy,
+  keptCopy,
   mapStrings,
   type CopyOptions,
   type Rec,
@@ -52,24 +53,31 @@ export interface VersionOptions extends CopyOptions {
 }
 
 /** `parent`'s versions, in upstream's order. `parent` must carry its
- * `__prop`. */
+ * `__prop`. With `onMissing: 'keep'`, one that can't be made is kept as
+ * written (`keptCopy`). */
 export function getVersions<T extends Rec>(
   parent: T,
   opts: VersionOptions = {},
 ): (T & VersionBase)[] {
+  // A copy that failed is told of itself; its versions would lack the same.
+  if (parent._copyError) return [];
   const list = [
     ...((parent._versions as Rec[] | undefined) ?? []),
     ...(opts.more?.(parent) ?? []),
   ];
-  return list
-    .flatMap((ver) =>
-      ver._abstract && (ver._implementations as Rec[] | undefined)?.length
-        ? (ver._implementations as Rec[]).map((impl) =>
-            implementation(ver._abstract as Rec, impl),
-          )
-        : [expandCopy(deepCopy(ver))],
-    )
-    .map((ver) => version(parent, ver, opts));
+  return (
+    list
+      .flatMap((ver) =>
+        ver._abstract && (ver._implementations as Rec[] | undefined)?.length
+          ? (ver._implementations as Rec[]).map((impl) =>
+              implementation(ver._abstract as Rec, impl),
+            )
+          : [expandCopy(deepCopy(ver))],
+      )
+      .map((ver) => version(parent, ver, opts))
+      // Nor is one told of that needs what a parent whose base is missing lacks.
+      .filter((ver) => !(ver._copyError && parent._copy))
+  );
 }
 
 /** An `_abstract` version filled in for one implementation. */
@@ -113,7 +121,13 @@ function version<T extends Rec>(
     if (list?.length) base[k] = list;
     else delete base[k];
   }
-  const out = applyCopy(base, ver, opts) as T & VersionBase;
+  let out: T & VersionBase;
+  try {
+    out = applyCopy(base, deepCopy(ver), opts) as T & VersionBase;
+  } catch (err) {
+    if (opts.onMissing !== 'keep') throw err;
+    out = keptCopy(ver, err, opts.audit) as T & VersionBase;
+  }
   return Object.assign(out, {
     _versionBase_isVersion: true as const,
     _versionBase_name: parent.name as string,

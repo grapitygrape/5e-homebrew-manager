@@ -38,6 +38,7 @@
  *     without the journal.
  */
 import { resolveFile } from '../../api/index.ts';
+import { copyProblem } from '../../core/copy.ts';
 import { imageUrl } from '../../core/doc.ts';
 import { escapeHtml } from '../../core/print/html.ts';
 import { cardEntries } from '../../deck/index.ts';
@@ -368,10 +369,7 @@ function eachDeck(
   const failed: FoundryExport['failed'] = [];
   for (const { deck, from, linkedOnly } of decksToWrite(brew, files)) {
     try {
-      if (deck._copy)
-        throw new Error(
-          `copies ${String(deck._copy.name)}, which isn't in this file or the files loaded with it`,
-        );
+      if (deck._copy) throw new Error(copyProblem(deck));
       const doc = write(deck, links);
       if (from !== 'file')
         doc.notes.push(
