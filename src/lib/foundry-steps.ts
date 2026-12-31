@@ -50,7 +50,7 @@ import { mergeInto, NOT_ASKED, SINCE_ASKED } from '#lib/foundry-merge.ts';
 import type { TickedSend } from '#lib/foundry-send.ts';
 import { errorText, type Obj } from '#lib/util.ts';
 
-export interface StepsLook {
+interface StepsLook {
   key: string;
   name: string;
   /** What Foundry has of it, or had before a send lost it. */
@@ -166,7 +166,7 @@ export async function lookSteps(
 }
 
 /** What a send does with the journal. */
-export interface StepsPlan {
+interface StepsPlan {
   goes: boolean;
   /** How, when it's there; without, it's written over, or new. */
   merge?: ExportRequest['mergeSteps'];

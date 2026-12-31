@@ -79,7 +79,7 @@ export interface LostDoc {
 }
 
 /** What each entry's last update in a world may have lost: by row id, then `docKey`. */
-export type LostByRow = Record<string, Record<string, LostDoc>>;
+type LostByRow = Record<string, Record<string, LostDoc>>;
 
 export interface WorldLosses {
   lost: LostByRow;

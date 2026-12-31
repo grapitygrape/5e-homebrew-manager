@@ -339,7 +339,7 @@ export async function editsLost(
 }
 
 /** `stampOf` what Foundry has of these; those it hasn't aren't in it. */
-export const stampsOf = (
+const stampsOf = (
   now: Pick<LookedRows, 'docs' | 'lost'>,
   keys: Iterable<string>,
 ): Record<string, string> =>

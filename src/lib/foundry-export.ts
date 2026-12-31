@@ -618,7 +618,7 @@ async function readyToBuild(
 }
 
 /** A build that isn't written. */
-export interface WorldBuild {
+interface WorldBuild {
   packs: ExportedPack[];
   /** Each document as the exporter made it, with no edit or picture, by `docKey`. */
   unedited: Map<string, Obj>;

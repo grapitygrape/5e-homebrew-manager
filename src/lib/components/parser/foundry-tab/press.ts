@@ -8,7 +8,7 @@
 import { tick } from 'svelte';
 
 /** Elements that show what a press came to carry this, with `tabindex="-1"`. */
-export const OUTCOME = '[data-outcome]';
+const OUTCOME = '[data-outcome]';
 
 /** Do what was pressed in the card `root` finds, then focus the first `focus` in it, or the card. */
 export async function press(

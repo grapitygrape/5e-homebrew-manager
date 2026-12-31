@@ -178,7 +178,7 @@ const SLOW_MS = 100;
 const NOT_TRANSLATED: ReadonlySet<SendGroup> = new Set(['table', 'rule', 'deck', 'book']);
 
 /** Edits to save, and ids of ones to take out. */
-export type EditChanges = Parameters<typeof changeSavedEdits>[1];
+type EditChanges = Parameters<typeof changeSavedEdits>[1];
 
 /** What the page reads and does through; the app's own by default, a fake in tests. */
 export interface SendPageIo {

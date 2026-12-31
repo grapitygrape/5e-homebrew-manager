@@ -51,7 +51,7 @@ import {
 } from '#lib/foundry-export.ts';
 import type { Obj } from '#lib/util.ts';
 
-export interface MergeOptions {
+interface MergeOptions {
   /** Ids of the differences the file's version goes for; the others stay as Foundry has them. */
   picked: ReadonlySet<string>;
   /** Told of each step, to undo it. */

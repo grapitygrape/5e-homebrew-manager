@@ -147,7 +147,7 @@ export interface CardLine {
 }
 
 /** The object under the cursor, as the editor has it. */
-export interface UnderCursor {
+interface UnderCursor {
   prop: string;
   entity: Obj;
   /** The file has unsaved edits. */
@@ -187,7 +187,7 @@ const PARTS: Readonly<Record<string, [string, string]>> = {
  * another's, or only a read of the file. `noting`: the end of a comparison
  * (entry-update.svelte.ts), with nothing sent.
  */
-export type RunState =
+type RunState =
   '' | 'preparing' | 'sending' | 'noting' | 'other' | 'reading';
 
 const DOING: Readonly<Record<Written['did'] | 'note', string>> = {

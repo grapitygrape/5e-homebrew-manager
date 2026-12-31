@@ -38,7 +38,7 @@ export interface DocPart {
 }
 
 /** What's known of a document's parts when it has saved edits on it. */
-export interface SavedParts {
+interface SavedParts {
   /**
    * `plain`: without the edits; none for a part that one put in. `here`:
    * Foundry's id for it in the world it's compared with, when that's known.

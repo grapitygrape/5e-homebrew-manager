@@ -139,7 +139,7 @@ export interface RowsTarget extends Omit<EntryTarget, 'row'> {
 }
 
 /** The edits in a document that only the app still has. One it can't tell the edits of has differences `under` 'unknown'. */
-export interface Drops {
+interface Drops {
   differences: Difference[];
   added: Added[];
 }
@@ -187,7 +187,7 @@ export interface EntryComparison {
 }
 
 /** Documents compared together: an entry's own with those they bring along, or one that goes along with many (`row` ''). */
-export interface DocGroup {
+interface DocGroup {
   row: string;
   keys: string[];
 }
@@ -403,7 +403,7 @@ export function mayBeUnread(
 }
 
 /** What the last update lost, or one before it, and Foundry still hasn't got. */
-export async function findLost(
+async function findLost(
   { file, clientId, world }: EntryTarget,
   io: ExportIo,
   undo: EntryUndo | null,
