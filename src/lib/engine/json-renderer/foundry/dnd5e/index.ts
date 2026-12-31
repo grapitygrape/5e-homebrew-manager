@@ -30,6 +30,12 @@
  */
 import { resolveFile } from '../../api/index.ts';
 import { copyProblem, type CopyFinder, type Rec } from '../../core/copy.ts';
+import {
+  fluffIndex,
+  fluffOf,
+  resolveFluffRecords,
+  type FluffIndex,
+} from '../../core/fluff.ts';
 import { filesFinder } from '../../core/page-records.ts';
 import type { Entity } from '../entity.ts';
 import { CLASS_KEYS, classesToFoundry } from './class.ts';
@@ -56,6 +62,7 @@ import {
   addSubEntities,
   applySideDataToExport,
   ITEM_PROPS as ITEM_WRITER_PROPS,
+  sideDataCr,
   sideDataGives,
   subItemCount,
 } from './side-data.ts';
@@ -424,6 +431,7 @@ export function exportForFoundry(
   const ITEM_PROPS = ['item', 'baseitem'];
   let otherItems: CopyFinder<Rec>[] | undefined;
   let groups: CopyFinder<Rec> | undefined;
+  const fluff = new Map<string, FluffIndex>();
   const ctx: FoundryExportContext = {
     findItem: (name, source) => {
       lib ??= resolveFile(brew, files);
@@ -485,6 +493,31 @@ export function exportForFoundry(
       if (!hit) return undefined;
       const { __prop: _, ...rec } = hit as Entity;
       return rec;
+    },
+    findFluff: (prop, rec) => {
+      if (!fluff.has(prop)) {
+        const arrays = [
+          brew,
+          ...(files.dependencies ?? []),
+          ...(files.siteFiles ?? []),
+        ] as Rec[];
+        const fallback = filesFinder(prop, arrays);
+        fluff.set(
+          prop,
+          fluffIndex(
+            arrays.flatMap((file) =>
+              resolveFluffRecords(
+                structuredClone(
+                  Array.isArray(file[prop]) ? file[prop] : [],
+                ) as Rec[],
+                prop,
+                { fallback },
+              ),
+            ),
+          ),
+        );
+      }
+      return fluffOf(rec as Rec, prop, fluff.get(prop)!);
     },
     // Refs are case-insensitive ("alert|xphb").
     hasRecord: (prop, name, source) =>
@@ -568,6 +601,8 @@ export function exportForFoundry(
               ...own,
               ...(typeof asked === 'string' && { sideDataType: asked }),
               ...sideDataGives(peeked),
+              ...(prop === 'monster' &&
+                sideDataCr(sideIndex.peek(prop, entity)?.data)),
             },
             prop,
           ),

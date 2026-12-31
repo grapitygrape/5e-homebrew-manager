@@ -223,6 +223,26 @@ export function gearItems(
   return { items: out, notes };
 }
 
+/**
+ * What dnd5e adds to the Armor Class for the shield a creature holds: 2 and
+ * its magic for a linked one, whose numbers only the world has; a magic one
+ * that asks for attunement gives no more than its own, as it isn't attuned.
+ */
+export function shieldBonus(items: Item[]): number {
+  for (const i of items) {
+    if (i.type !== 'equipment' || !i.system?.equipped) continue;
+    if (i.system.type) {
+      if (i.system.type.value !== 'shield') continue;
+      const { armor, attunement } = i.system;
+      const magic = attunement === 'required' ? 0 : armor?.magicalBonus;
+      return Number(armor?.value ?? 0) + (Number(magic) || 0);
+    }
+    const { bonus } = magicName(i.name);
+    if (/\bshield\b/i.test(i.name)) return 2 + bonus;
+  }
+  return 0;
+}
+
 /** The stat block's weapon this gear is, if the creature attacks with it. */
 const naturalWeapon = (items: Item[], name: string) => {
   const weapons = items.filter((i) => i.type === 'weapon');

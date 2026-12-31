@@ -19,7 +19,8 @@
  *   5. `all`: none of these, but every record is asked about.
  *   6. `numbers`: a creature's own record, whose Armor Class or hit points
  *      stand in words, or that goes by numbers of whoever it belongs to, and
- *      that nothing asked about summons (`creaturesAsked`, prompt.ts). A
+ *      that nothing asked about summons (`creaturesAsked`, prompt.ts); and
+ *      any whose Challenge Rating stands in words. A
  *      vehicle's, when its fields leave out a number every vehicle has.
  * The family's own record (a class, subclass, species, creature) never goes
  * for the first five alone, except a class whose multiclassing is only prose,

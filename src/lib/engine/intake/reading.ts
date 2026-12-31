@@ -24,6 +24,7 @@ import { isObj, type Obj } from '../../util.ts';
 import { recordKeyId, type IntakeRecordKey } from './state.ts';
 import { subraceName } from '../json-renderer/race/resolve.ts';
 import { leadsOf, ownersFirst, type IntakeFamily } from './families.ts';
+import { shieldBonus } from '../json-renderer/foundry/dnd5e/creature-gear.ts';
 import { UNLINKED_PACK } from '../json-renderer/foundry/dnd5e/ids.ts';
 import { FLAG_SCOPE } from '../json-renderer/foundry/dnd5e/spell.ts';
 
@@ -312,8 +313,10 @@ export function creatureNumbers(doc: Obj): Obj {
   const s = isObj(doc.system) ? doc.system : {};
   const at = isObj(s.attributes) ? s.attributes : {};
   const cr = isObj(s.details) ? s.details.cr : undefined;
+  // Its number is written without the shield it holds, which dnd5e adds.
+  const flat = isObj(at.ac) ? Number(at.ac.flat) : 0;
   return {
-    armorClass: (isObj(at.ac) && at.ac.flat) || '10 + its Dexterity modifier',
+    armorClass: (flat && flat + shieldBonus((Array.isArray(doc.items) ? doc.items : []) as never)) || '10 + its Dexterity modifier',
     hitPoints: (isObj(at.hp) && at.hp.max) || 0,
     ...(cr == null ? {} : { challengeRating: cr }),
   };

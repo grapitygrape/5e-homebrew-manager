@@ -18,6 +18,7 @@
  * Pure.
  */
 import { isObj, type Obj } from '../../util.ts';
+import { shieldBonus } from '../json-renderer/foundry/dnd5e/creature-gear.ts';
 import { valueAt } from './doc-units.ts';
 import type { FieldSet } from './json-edit.ts';
 
@@ -202,9 +203,13 @@ const SIZE: Record<string, string> = {
 };
 const MOVES = ['walk', 'burrow', 'climb', 'fly', 'swim'];
 
-const creatureArmor: Rule = ({ record, target }) => {
+const creatureArmor: Rule = ({ record, built, target }) => {
   const ac = 'system.attributes.ac';
-  const now = whole(first(target, `${ac}.override`, `${ac}.flat`));
+  const override = whole(first(target, `${ac}.override`));
+  const flat = whole(first(target, `${ac}.flat`));
+  // The number is sent without the shield it holds, which dnd5e adds.
+  const now =
+    override ?? (flat === null ? null : flat + shieldBonus(Array.isArray(built.items) ? built.items : []));
   const [own] = Array.isArray(record.ac) ? (record.ac as unknown[]) : [];
   if (now === null) return null;
   if (typeof own === 'number') return change(set(record, 'ac.0', now));

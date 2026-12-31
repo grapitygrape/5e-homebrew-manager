@@ -5,8 +5,8 @@
  * INTENT
  *   The actor's own data, the way dnd5e's monster compendium (actors24)
  *   writes it: ability scores with the saves and skills it is proficient in
- *   (expertise where the bonus says so), Armor Class (natural armor, else a
- *   flat value), Hit Points with their formula, speeds, senses, damage and
+ *   (expertise where the bonus says so), Armor Class (its printed number, as
+ *   "natural": bonuses and cover do nothing to a "flat" one), Hit Points with their formula, speeds, senses, damage and
  *   condition immunities, languages and telepathy, size, type, alignment and
  *   Challenge Rating, and legendary actions. What doesn't map to a key is
  *   kept as the record prints it, in the matching `custom` field.
@@ -43,7 +43,7 @@ import { readFeatures, readLairActions } from '../read/creature-feature.ts';
 import { featureItems } from './creature-items.ts';
 import { readSpellcasting } from '../read/creature-spellcasting.ts';
 import { spellcastingItems } from './creature-spellcasting.ts';
-import { gearItems } from './creature-gear.ts';
+import { gearItems, shieldBonus } from './creature-gear.ts';
 import { conditionKey } from './item-effects.ts';
 import { stableId } from './ids.ts';
 import { FLAG_SCOPE } from './spell.ts';
@@ -156,6 +156,14 @@ function typeData(r: CreatureReading, notes: string[]) {
   return out;
 }
 
+/** A number and so many times the proficiency bonus as one bonus: "+2",
+ * "2 + @prof", "-1 + 2 * @prof"; '' for neither. */
+function withProf(n: number, times: number): string {
+  if (!times) return n ? signed(n) : '';
+  const prof = times === 1 ? '@prof' : `${times} * @prof`;
+  return n ? `${n} + ${prof}` : prof;
+}
+
 /** A creature's actor id (a journal's `{@creature}` link finds it). */
 export const creatureId = (source: string, name: string): string =>
   stableId(`monster:${source}:${name}`);
@@ -164,7 +172,7 @@ export function creatureToFoundry(
   rec: Entity,
   ctx: FoundryExportContext,
 ): ExportedDocument {
-  const r = readCreature(rec);
+  const r = readCreature(rec, ctx.sideDataCr);
   const id = creatureId(r.source, r.name);
   const notes = [...r.notes];
   if (r.size.length > 1)
@@ -184,7 +192,7 @@ export function creatureToFoundry(
       // proficiency.
       const proficient = save != null && save > mod(r.abilities[a]) ? 1 : 0;
       const extra =
-        save == null ? 0 : save - (mod(r.abilities[a]) + proficient * r.pb);
+        save == null ? 0 : save - (mod(r.abilities[a]) + proficient * r.pbNow);
       return [
         a,
         {
@@ -207,13 +215,36 @@ export function creatureToFoundry(
     const over = bonus - mod(r.abilities[ability]);
     // Proficient or expertise, whichever the bonus reaches; the rest a bonus.
     const value = Math.max(0, Math.min(2, Math.floor(over / r.pb)));
-    const extra = over - value * r.pb;
+    const extra = over - value * r.pbNow;
     // Always with its ability: dnd5e stores a skill that has none as Dexterity's.
     skills[key] = {
       value,
       ability,
       ...(extra && { bonuses: { check: signed(extra), passive: '' } }),
     };
+  }
+
+  // The sheet works its Passive Perception out: what the printed one differs
+  // by is a bonus to it.
+  if (r.passive) {
+    const own = skills.prc as { value: number; bonuses?: { check: string } };
+    const value = own?.value ?? 0;
+    const check = Number(own?.bonuses?.check || 0);
+    const worked = r.passive.native
+      ? 10
+      : 10 +
+        mod(r.abilities.wis) +
+        check +
+        (r.passive.pb ? 0 : value * r.pbNow);
+    const passive = withProf(
+      r.passive.value - worked,
+      r.passive.pb ? r.passive.pb - value : 0,
+    );
+    if (passive)
+      skills.prc = {
+        ...(own ?? { value: 0, ability: 'wis' }),
+        bonuses: { check: own?.bonuses?.check ?? '', passive },
+      };
   }
 
   const langs: string[] = [];
@@ -246,10 +277,6 @@ export function creatureToFoundry(
   ] as const)
     if (r.senses[s] != null) ranges[s] = r.senses[s]!;
 
-  const ac =
-    r.ac.value == null
-      ? { calc: 'default' }
-      : { calc: r.ac.natural ? 'natural' : 'flat', flat: r.ac.value };
   if (r.ac.value != null && r.ac.text && !r.ac.natural)
     notes.push(`its Armor Class (${r.ac.value}) comes from ${r.ac.text}`);
   if (r.hp.special)
@@ -301,6 +328,11 @@ export function creatureToFoundry(
     ctx,
   );
   notes.push(...gear.notes);
+  // dnd5e adds a shield it holds to "natural": the printed number has it.
+  const ac =
+    r.ac.value == null
+      ? { calc: 'default' }
+      : { calc: 'natural', flat: r.ac.value - shieldBonus(gear.items) };
   const spells = Object.fromEntries(
     Object.entries(casting.actor.slots).map(([lv, n]) => [
       `spell${lv}`,
@@ -327,14 +359,25 @@ export function creatureToFoundry(
         init: {
           ability: '',
           bonus:
-            r.initiativeProficiency === 2
-              ? '@prof * 2'
-              : r.initiativeProficiency === 1
-                ? '@prof'
-                : '',
+            r.initiativeProficiency && !r.pbNow
+              ? String(r.initiativeProficiency * r.pb)
+              : r.initiativeProficiency === 2
+                ? '@prof * 2'
+                : r.initiativeProficiency === 1
+                  ? '@prof'
+                  : '',
         },
         movement,
-        senses: { units: 'ft', ranges, special: r.senses.special.join('; ') },
+        senses: {
+          units: 'ft',
+          ranges,
+          special: [
+            ...r.senses.special,
+            ...(r.passive?.text
+              ? [`Passive Perception ${r.passive.text}`]
+              : []),
+          ].join('; '),
+        },
         ...(casting.actor.ability && { spellcasting: casting.actor.ability }),
         ...(casting.actor.casterLevel && {
           spell: { level: casting.actor.casterLevel },
@@ -344,11 +387,15 @@ export function creatureToFoundry(
         alignment: r.alignment,
         cr: r.cr,
         type: typeData(r, notes),
-        // A lair's regional effects, which no item holds.
+        // A rating's words, and a lair's regional effects, which no item holds.
         biography: {
-          value: Array.isArray(group?.regionalEffects)
-            ? `<h2>Regional Effects</h2>${renderEntry(group.regionalEffects as never, 'foundry')}`
-            : '',
+          value:
+            (r.crText
+              ? renderEntry(`{@b Challenge Rating:} ${r.crText}`, 'foundry')
+              : '') +
+            (Array.isArray(group?.regionalEffects)
+              ? `<h2>Regional Effects</h2>${renderEntry(group.regionalEffects as never, 'foundry')}`
+              : ''),
           public: '',
         },
       },

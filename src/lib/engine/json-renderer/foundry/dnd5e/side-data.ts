@@ -1643,6 +1643,16 @@ export function sideDataGives(
     : { sideDataActivities: true };
 }
 
+/** The Challenge Rating a creature's side data gives, for its writer. */
+export function sideDataCr(
+  side: SideData | undefined,
+): Pick<FoundryExportContext, 'sideDataCr'> {
+  const system = isObject(side?.system) ? side.system : {};
+  const details = isObject(system.details) ? system.details : {};
+  const cr = details.cr ?? system['details.cr'];
+  return typeof cr === 'number' ? { sideDataCr: cr } : {};
+}
+
 /** A side-data effect in Foundry 14's shape, or null when it can't be. */
 function sideEffect(
   raw: Raw,

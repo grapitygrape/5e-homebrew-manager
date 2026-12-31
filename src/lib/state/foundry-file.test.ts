@@ -206,11 +206,10 @@ describe('a value the file has a field for', () => {
         { 'system.attributes.ac.flat': 14 },
         { ac: [{ ac: 14, from: ['natural armor'] }] },
       ],
-      // dnd5e 6 has a number that's set beside the flat one.
       [
         'Armor Class',
         { ...WISP, ac: [12] },
-        { 'system.attributes.ac.override': 15 },
+        { 'system.attributes.ac.flat': 15 },
         { ac: [15] },
       ],
       [

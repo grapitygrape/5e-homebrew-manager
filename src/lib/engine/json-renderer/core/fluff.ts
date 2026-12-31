@@ -197,6 +197,14 @@ function isSkipName(entityName: string, fluff: Fluff, e: Entry, ix: number) {
   return a.includes(b) || b.includes(a);
 }
 
+/** The fluff's entries, the first unnamed when it repeats the record's name. */
+export const fluffEntries = (entityName: string, fluff: Fluff): Entry[] =>
+  (fluff.entries ?? []).map((e, ix) => {
+    if (!isSkipName(entityName, fluff, e, ix)) return e;
+    const { name: _, ...rest } = e as EntryObject;
+    return rest as Entry;
+  });
+
 /** Renderer.utils.getFluffTabContent: the Info tab's entries (each at
  * depth 0, the first unnamed when it repeats the record's name) and the
  * Images tab's pictures. */
@@ -205,13 +213,9 @@ export function fluffBlocks(
   fluff: Fluff,
   ctx: EntryContext = {},
 ): { entries: Block[]; images: Block[] } {
-  const entries = (fluff.entries ?? []).flatMap((e, ix) => {
-    if (isSkipName(entityName, fluff, e, ix)) {
-      const { name: _, ...rest } = e as EntryObject;
-      return parseEntries(rest as Entry, 0, ctx);
-    }
-    return parseEntries(e, 0, ctx);
-  });
+  const entries = fluffEntries(entityName, fluff).flatMap((e) =>
+    parseEntries(e, 0, ctx),
+  );
   const images = (fluff.images ?? []).flatMap((e) => parseEntries(e, 0, ctx));
   return { entries, images };
 }

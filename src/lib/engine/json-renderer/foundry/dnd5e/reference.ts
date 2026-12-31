@@ -792,19 +792,22 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
       {
         path: 'system.skills.<skill>.bonuses.passive',
         type: 'string',
-        description: 'Empty.',
+        description:
+          'Perception\'s: what the printed Passive Perception differs by from the one the sheet works out ("+2", "@prof").',
+        from: 'passive',
       },
       {
         path: 'system.attributes.ac.calc',
-        type: '"natural" | "flat" | "default"',
+        type: '"natural" | "default"',
         description:
-          '"natural" for natural armor, else "flat" with the printed value ("default" when there is none).',
+          '"natural", with the printed value ("default" when there is none). A "flat" one would take no bonus or cover.',
         from: 'ac',
       },
       {
         path: 'system.attributes.ac.flat',
         type: 'number',
-        description: 'The Armor Class.',
+        description:
+          'The Armor Class, less the shield among its gear, which dnd5e adds.',
         from: 'ac',
       },
       {
@@ -868,7 +871,8 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
       {
         path: 'system.attributes.senses.special',
         type: 'string',
-        description: 'Any sense line that is more than a range, as printed.',
+        description:
+          'Any sense line that is more than a range, and a Passive Perception with a comment, as printed.',
         from: 'senses',
       },
       {
@@ -880,7 +884,8 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
       {
         path: 'system.details.cr',
         type: 'number | null',
-        description: 'The Challenge Rating as a number (0.25).',
+        description:
+          'The Challenge Rating as a number (0.25); null when it has none, or only words.',
         from: 'cr',
       },
       {
@@ -911,7 +916,9 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
       {
         path: 'system.details.biography.value',
         type: 'html',
-        description: 'Empty.',
+        description:
+          'A Challenge Rating with words to it ("4 (CR 3 without legendary actions)") as printed, and its lair\'s regional effects.',
+        from: 'cr, legendaryGroup',
       },
       {
         path: 'system.details.biography.public',
@@ -1418,8 +1425,8 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
       {
         path: 'system.details.biography.value',
         type: 'html',
-        description: 'The text that is none of its parts.',
-        from: 'action, other, entries',
+        description: 'The text that is none of its parts, then its lore.',
+        from: 'action, other, entries, fluff, vehicleFluff',
       },
       {
         path: 'system.details.biography.public',

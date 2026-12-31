@@ -106,8 +106,9 @@ export function spellcastingItems(
     };
     // A DC or attack bonus the ability alone wouldn't give is set as printed.
     const ab = sc.ability ? mod(r.abilities[sc.ability]) : null;
-    const save = sc.dc != null && ab != null && sc.dc !== 8 + r.pb + ab;
-    const attack = sc.attack != null && ab != null && sc.attack !== r.pb + ab;
+    const save = sc.dc != null && ab != null && sc.dc !== 8 + r.pbNow + ab;
+    const attack =
+      sc.attack != null && ab != null && sc.attack !== r.pbNow + ab;
     const challenge = {
       attack: attack ? String(sc.attack) : null,
       save: save ? String(sc.dc) : null,

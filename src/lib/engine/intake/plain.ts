@@ -363,13 +363,17 @@ function vehicleParts(doc: Obj): PlainPart[] {
   return all.filter(([, value]) => value).map(([label, value]) => ({ label, value }));
 }
 
+/** "1/4" for 0.25. */
+const rating = (n: number) => (n > 0 && n < 1 ? `1/${1 / n}` : String(n));
+
 /** What the document gives a player: its charges and bonuses, each button, each effect. */
 export function plainParts(doc: Obj): PlainPart[] {
   const s = obj(doc.system);
   const out: PlainPart[] = [];
   if (doc.type === 'npc') {
-    const { armorClass, hitPoints } = creatureNumbers(doc);
+    const { armorClass, hitPoints, challengeRating } = creatureNumbers(doc);
     out.push({ label: 'Armor Class', value: str(armorClass) }, { label: 'Hit points', value: str(hitPoints) });
+    if (challengeRating != null) out.push({ label: 'Challenge Rating', value: rating(Number(challengeRating)) });
     const feature = obj(doc.summon);
     for (const a of Object.values(obj(obj(feature.system).activities)).filter(isObj)) out.push({ label: str(feature.name), value: button(a) || 'A button that places it' });
     return out;

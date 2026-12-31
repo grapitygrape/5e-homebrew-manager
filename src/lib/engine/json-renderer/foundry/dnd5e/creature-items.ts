@@ -237,7 +237,7 @@ export function featureItems(
         sv.dc != null && bonuses.length && !asPrinted
           ? ABILITIES.find(
               (k) =>
-                8 + r.pb + mod(r.abilities[k]) === sv.dc &&
+                8 + r.pbNow + mod(r.abilities[k]) === sv.dc &&
                 bonuses.every((d) => Number(d.bonus) === mod(r.abilities[k])),
             )
           : undefined;
@@ -360,8 +360,8 @@ export function featureItems(
             flat: true,
             bonus: String(atk.bonus ?? 0),
           });
-        else if (!pick && atk.bonus != null)
-          attack.bonus = signed(atk.bonus - (abilityMod + r.pb));
+        else if (atk.bonus != null && atk.bonus !== abilityMod + r.pbNow)
+          attack.bonus = signed(atk.bonus - (abilityMod + r.pbNow));
         return a;
       };
       const a = attackWith(0, extra);

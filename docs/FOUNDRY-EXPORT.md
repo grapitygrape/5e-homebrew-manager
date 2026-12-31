@@ -672,6 +672,7 @@ A vehicle is a `vehicle` actor, whichever of the site's six layouts it has:
 | `trait`, `action`, `bonus`, `reaction` | features |
 | sections of the text headed Traits, Actions or Weapons | the same as those fields |
 | any other text | the biography |
+| `fluff`, or the file's `vehicleFluff` | its lore, under that text; pictures are left out |
 
 Choices made, and why:
 
@@ -687,8 +688,25 @@ Choices made, and why:
   A creator's own fields (`foundrySystem` on the vehicle) are read as ever.
 
 An upgrade is an item (vehicle equipment, or a siege weapon) in a compendium of
-its own, to drop on a vehicle's sheet. The vehicle's lore isn't sent, as a
-creature's isn't.
+its own, to drop on a vehicle's sheet.
+
+## A creature's numbers
+
+The sheet shows what the stat block prints:
+
+- **Armor Class** is "natural", as a vehicle's. dnd5e adds the shield a creature
+  holds to that, so the number is written without it, and an Armor Class changed
+  in Foundry goes back into the file with it.
+- **Passive Perception** is worked out by dnd5e. What the printed one differs by
+  is a bonus to it, also for one that goes by its owner's bonus ("11 plus PB").
+  A comment ("15 (20 when relying on smell)") is among the senses.
+- **Challenge Rating**: a number with a comment is read, and the words go in the
+  biography. Other words ("19+", "spell level") are the translation's: it gives
+  the number, or a manual step says what to set.
+- **No Challenge Rating** means no proficiency bonus in dnd5e, so the bonuses are
+  written whole. One that goes by its owner's bonus isn't: its summon gives it.
+
+A creature's lore isn't sent.
 
 ## Rewards
 

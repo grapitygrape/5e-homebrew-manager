@@ -29,6 +29,7 @@
 import { isObj, type Obj } from '../../util.ts';
 import type { IntakeReference } from '../json-renderer/foundry/intake/types.ts';
 import { activity, type ActivityType } from '../json-renderer/foundry/dnd5e/activities.ts';
+import { shieldBonus } from '../json-renderer/foundry/dnd5e/creature-gear.ts';
 import { LINK_TAGS, splitLinkTag } from '../json-renderer/core/tag-registry.ts';
 import { expandPaths } from '../json-renderer/foundry/dnd5e/side-data.ts';
 import { sideEntryKeys, taggedSpell, trapKind, type RecordDoc } from './reading.ts';
@@ -657,14 +658,24 @@ function checkPlaced(c: Checker, aw: string, input: ReplyInput, full: Obj, wrote
   lacking(c, aw, placed, bonuses, explained);
 }
 
-/** The two numbers a creature's own record may give, as a leftOut speaks of them. */
+/** The numbers a creature's own record may give, as a leftOut speaks of them. */
 const OWN_NUMBERS = [
   ['hp', 'hit points', /hit points?|\bhp\b/i],
   ['ac', 'Armor Class', /armou?r class|\bac\b/i],
+  ['cr', 'Challenge Rating', /challenge rating|\bcr\b/i],
 ] as const;
 
+/** A Challenge Rating as dnd5e keeps it: "1/4" or 0.25, up to 30; else null. */
+function ratingOf(v: unknown): number | null {
+  const [, top, under] = /^(\d+(?:\.\d+)?)(?:\/(\d+))?$/.exec(String(v)) ?? [];
+  const n = top ? Number(top) / Number(under ?? 1) : NaN;
+  return [0.125, 0.25, 0.5].includes(n) || (Number.isInteger(n) && n <= 30) ? n : null;
+}
+/** "1/4" for 0.25, as a stat block prints it. */
+const printedRating = (n: number) => (n > 0 && n < 1 ? `1/${1 / n}` : String(n));
+
 /**
- * A creature's own record: its hit points and Armor Class as plain numbers,
+ * A creature's own record: its hit points, Armor Class and Challenge Rating as plain numbers,
  * and the summon for whoever it belongs to. What its document lacks comes from
  * one of the two, or a leftOut says why not. Returns the numbers as its
  * document has them.
@@ -672,9 +683,9 @@ const OWN_NUMBERS = [
 function checkCreature(c: Checker, where: string, input: ReplyInput & { creature: OwnCreature }, r: Obj, system: Obj | undefined, activities: Obj[], leftOut: Obj[]): Obj | undefined {
   const it = input.creature;
   for (const k of input.forNumbers ? ['effects', 'native', 'scales'] : [])
-    if (Array.isArray(r[k]) && r[k].length) c.errors.push(`${where}: a creature's own record takes no ${k}: only "system" with "hp" and "ac", a "summon" activity and "leftOut". Its traits and actions have records of their own`);
-  const other = Object.keys(system ?? {}).filter((k) => k !== 'hp' && k !== 'ac');
-  if (other.length && input.forNumbers) c.errors.push(`${where}: "system" of a creature's own record takes only "hp" and "ac", not ${other.map((k) => `"${k}"`).join(', ')}: put what else is missing in leftOut`);
+    if (Array.isArray(r[k]) && r[k].length) c.errors.push(`${where}: a creature's own record takes no ${k}: only "system" with "hp", "ac" and "cr", a "summon" activity and "leftOut". Its traits and actions have records of their own`);
+  const other = Object.keys(system ?? {}).filter((k) => !OWN_NUMBERS.some(([own]) => own === k));
+  if (other.length && input.forNumbers) c.errors.push(`${where}: "system" of a creature's own record takes only "hp", "ac" and "cr", not ${other.map((k) => `"${k}"`).join(', ')}: put what else is missing in leftOut`);
   for (const a of activities) {
     if (a.type !== 'summon' || a.drop) {
       c.errors.push(`${where}: a creature's own record takes only a "summon" activity: what the creature does itself is on its traits' and actions' records`);
@@ -688,14 +699,29 @@ function checkCreature(c: Checker, where: string, input: ReplyInput & { creature
     if (/@item\.level\b/.test(JSON.stringify([a.bonuses, a.tempHP]))) c.errors.push(`${where}: "@item.level" is a spell's slot, and this is a feature: use "@details.level", "@classes.<class>.levels" or "@prof"`);
   }
   const at: Obj = isObj(system?.attributes) ? { ...system.attributes } : {};
+  let rating: number | null = null;
+  // dnd5e adds the shield it holds to its Armor Class.
+  const shield = shieldBonus((Array.isArray(input.doc?.data.items) ? input.doc.data.items : []) as never);
   for (const [k, what, said] of OWN_NUMBERS) {
     const v = system?.[k];
+    if (k === 'cr' && v !== undefined) {
+      const n = ratingOf(v);
+      if (!it.cr) c.errors.push(`${where}: its document already has the ${what} its stat block gives: leave "cr" out`);
+      else if (n == null) c.errors.push(`${where}: "cr" is a Challenge Rating (0, "1/8", "1/4", "1/2", 1 to 30), not ${JSON.stringify(v)}`);
+      else if (!new RegExp(`(?<![\\d/])${printedRating(n)}(?![\\d/])`).test(it.cr) && !leftOut.some((x) => x.assumed && new RegExp(`(?<![\\d/])${printedRating(n)}(?![\\d/])`).test(String(x.reason)))) c.errors.push(`${where}: Challenge Rating ${printedRating(n)} isn't in "${it.cr}" (one worked out from it is assumed: name ${printedRating(n)} in a leftOut with "assumed": true)`);
+      else rating = n;
+      continue;
+    }
     if (v !== undefined) {
       const n = Number(v);
       if (!it[k]) c.errors.push(`${where}: its document already has the ${what} its stat block gives: leave "${k}" out`);
       else if (!Number.isInteger(n) || n < 1) c.errors.push(`${where}: "${k}" is a plain number, not ${JSON.stringify(v)}; what goes by its owner is a summon's "bonuses"`);
       else if (!c.hasNumber(n) && !new RegExp(`(?<!\\d)${n}(?!\\d)`).test(it[k].replace(/,(?=\d{3})/g, ''))) c.errors.push(`${where}: ${n} ${what} isn't in the record's text (one worked out from it is assumed: name ${n} in a leftOut with "assumed": true)`);
-      else at[k] = k === 'hp' ? { value: n, max: n } : { calc: 'flat', flat: n };
+      else at[k] = k === 'hp' ? { value: n, max: n } : { calc: 'natural', flat: n - shield };
+      continue;
+    }
+    if (k === 'cr') {
+      if (it.cr && !explainedIn(leftOut)(said)) c.errors.push(`${where}: its document has no Challenge Rating, and its stat block says "${it.cr}": give the number ("system": {"cr": …}), or a leftOut that names its Challenge Rating and says what the GM sets`);
       continue;
     }
     if (input.placed || !it[k] || activities.some((a) => isObj(a.bonuses) && a.bonuses[k]) || explainedIn(leftOut)(said)) continue;
@@ -703,7 +729,8 @@ function checkCreature(c: Checker, where: string, input: ReplyInput & { creature
     c.errors.push(`${where}: its document has ${now}, and its stat block says "${it[k]}": give the number ("system": {"${k}": …}), or what its owner adds (a summon with "bonuses": {"${k}": "formula"}), or a leftOut that says what to set by hand and names its ${what}`);
   }
   const rest = Object.fromEntries(other.map((k) => [k, system![k]]));
-  return other.length || Object.keys(at).length ? { ...rest, ...(Object.keys(at).length ? { attributes: at } : {}) } : undefined;
+  const out = { ...rest, ...(Object.keys(at).length ? { attributes: at } : {}), ...(rating == null ? {} : { details: { ...(isObj(rest.details) ? rest.details : {}), cr: rating } }) };
+  return Object.keys(out).length ? out : undefined;
 }
 
 /**

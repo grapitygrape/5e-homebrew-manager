@@ -57,8 +57,18 @@ export interface CreatureReading {
   alignment: string;
   /** null when it has none or a custom one. */
   cr: number | null;
+  /** The rating as printed, when it is more than a number: "4 (CR 3 without
+   * legendary actions)", "19+". '' otherwise, and when it says there is none. */
+  crText: string;
   /** Proficiency bonus, from the CR (2 when there's none). */
   pb: number;
+  /** What dnd5e adds for it: nothing to a creature with no CR. One that goes
+   * by its owner's bonus keeps `pb`, which its summon replaces. */
+  pbNow: number;
+  /** Its printed Passive Perception: `value`, and how many times its
+   * proficiency bonus on top; `native` when it is 10 or so plus its own
+   * Perception modifier. `text`: the line as printed, when it says more. */
+  passive: { value: number; pb: number; native: boolean; text: string } | null;
   abilities: Record<Ability, number>;
   /** The save bonuses it prints. */
   saves: Partial<Record<Ability, number>>;
@@ -119,6 +129,64 @@ function printedBonus(v: unknown, mod: number, pb: number): number | null {
   const given = (m[1] ?? m[3])?.replace(/\s+/g, '').replace(/^[−–]/, '-');
   return (given == null ? mod : Number(given)) + pb * Number(m[2] ?? 1);
 }
+
+/** What stands for "no rating" where a rating goes. */
+const NO_CR = /^(?:unknown|none|varies|n\/a|[—–-]|\?+)?$/i;
+
+/** A Challenge Rating: a number, one with a comment behind it ("4 (CR 3
+ * without legendary actions)"), or words only a reader can settle. */
+function readCr(raw: unknown): { cr: number | null; text: string } {
+  const printed = String(
+    (raw && typeof raw === 'object' ? (raw as { cr?: unknown }).cr : raw) ?? '',
+  ).trim();
+  const n = printed ? crToNumber(printed) : CR_UNKNOWN;
+  if (n <= 100) return { cr: n, text: '' };
+  if (NO_CR.test(printed)) return { cr: null, text: '' };
+  const m = /^(\d+(?:\/\d+)?)\s*\(/.exec(printed);
+  return { cr: m ? crToNumber(m[1]) : null, text: untag(printed) };
+}
+
+/** What a rating says when no number can be read from it ("19+", "equal to
+ * your level"); '' when there is one, or it says there is none. */
+export function ratingInWords(raw: unknown): string {
+  const { cr, text } = readCr(raw);
+  return cr == null ? text : '';
+}
+
+/** "11 plus PB", "12 + PB × 2", "10 + (PB × 2)", "11 + twice PB". */
+const PASSIVE_PB =
+  /^(\d+)\s*(?:\+|plus)\s*\(?\s*(twice\s+)?PB(?:\s*[×x]\s*(\d))?\s*\)?$/i;
+
+function readPassive(v: unknown, notes: string[]): CreatureReading['passive'] {
+  if (v == null || v === '') return null;
+  const s = untag(String(v)).trim();
+  const pb = PASSIVE_PB.exec(s);
+  if (pb)
+    return {
+      value: Number(pb[1]),
+      pb: pb[2] ? 2 : Number(pb[3] ?? 1),
+      native: false,
+      text: '',
+    };
+  const own = /^(\d+)\s*(?:\+|plus)\s*(?:your )?Perception modifier$/i.exec(s);
+  if (own) return { value: Number(own[1]), pb: 0, native: true, text: '' };
+  // A number, with or without a comment: "15 (20 when relying on smell)".
+  const n = /^(\d+)(\s*\(.*)?$/.exec(s);
+  if (n)
+    return { value: Number(n[1]), pb: 0, native: false, text: n[2] ? s : '' };
+  notes.push(`Passive Perception: ${s}`);
+  return null;
+}
+
+/** The proficiency bonus it states as a number ("+4 (due to the oak)"). */
+const statedPb = (rec: Entity): number | null =>
+  num(/^\s*\+?(\d+)/.exec(String(rec.pbNote ?? ''))?.[1]);
+
+/** Whether it goes by the proficiency bonus of whoever it belongs to. */
+const ownersPb = (rec: Entity): boolean =>
+  statedPb(rec) == null &&
+  (rec.pbNote != null ||
+    /\bPB\b|\byour proficiency bonus/i.test(JSON.stringify(rec)));
 
 function readType(t: unknown): CreatureReading['type'] {
   if (typeof t === 'string') return { value: t, choose: [], tags: [] };
@@ -389,16 +457,16 @@ function readGear(rec: Entity): CreatureReading['gear'] {
   return out;
 }
 
-/** A creature's statistics. */
-export function readCreature(rec: Entity): CreatureReading {
+/** A creature's statistics. `givenCr`: the rating its side data gives, where
+ * the printed one is words. */
+export function readCreature(rec: Entity, givenCr?: number): CreatureReading {
   const notes: string[] = [];
   const abilities = Object.fromEntries(
     ABILITIES.map((a) => [a, num(rec[a]) ?? 10]),
   ) as Record<Ability, number>;
-  const crRaw = rec.cr;
-  const crN = crRaw == null ? null : crToNumber(crRaw);
-  const cr = crN == null || crN >= CR_UNKNOWN || crN > 100 ? null : crN;
-  const pb = crToPb(crRaw) || 2;
+  const { cr: printedCr, text: crText } = readCr(rec.cr);
+  const cr = givenCr ?? printedCr;
+  const pb = (cr != null ? crToPb(String(cr)) : statedPb(rec)) || 2;
   const saves: CreatureReading['saves'] = {};
   for (const [k, v] of Object.entries(
     (rec.save ?? {}) as Record<string, unknown>,
@@ -437,7 +505,10 @@ export function readCreature(rec: Entity): CreatureReading {
     type: readType(rec.type),
     alignment: align?.length ? toTitleCase(alignmentListToFull(align)) : '',
     cr,
+    crText,
     pb,
+    pbNow: cr == null && !ownersPb(rec) ? 0 : pb,
+    passive: readPassive(rec.passive, notes),
     abilities,
     saves,
     skills,

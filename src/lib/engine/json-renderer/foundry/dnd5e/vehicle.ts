@@ -27,6 +27,7 @@
  *   - Pure.
  */
 import { renderEntry } from '../../api/index.ts';
+import { fluffEntries } from '../../core/fluff.ts';
 import type { Entity } from '../entity.ts';
 import { slugify } from '../read/class.ts';
 import { ABILITIES } from '../read/creature.ts';
@@ -145,6 +146,8 @@ export function vehicleToFoundry(
     if (speed[m] != null) movement[m] = String(speed[m]);
   const { length, width, text: dimensions } = v.dimensions;
   const text = [...(v.sizeText ? [`Size: ${v.sizeText}`] : []), ...v.text];
+  const fluff = ctx.findFluff?.('vehicleFluff', rec);
+  const lore = fluff ? fluffEntries(v.name, fluff) : [];
 
   const data = {
     _id: id,
@@ -194,7 +197,11 @@ export function vehicleToFoundry(
       details: {
         type: v.type,
         biography: {
-          value: text.length ? renderEntry(text as never, 'foundry') : '',
+          // What its text says in play, then its lore.
+          value: [text, lore]
+            .filter((x) => x.length)
+            .map((x) => renderEntry(x as never, 'foundry'))
+            .join(''),
           public: '',
         },
       },

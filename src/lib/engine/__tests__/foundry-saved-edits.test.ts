@@ -30,6 +30,7 @@ import {
 import { versionHash, type SendRow } from '../foundry/send-rows.ts';
 import type { ExportedPack } from '../json-renderer/foundry/index.ts';
 import { valueHash } from '../intake/state.ts';
+import { fieldsFor } from '../foundry/file-fields.ts';
 import type { Obj } from '../../util.ts';
 
 /** A 16-character id that says what it's for. */
@@ -311,6 +312,25 @@ describe('a field the exporter writes under an older name', () => {
       );
       expect(leftOver(wisp, [edit], foundry)).toEqual(NOTHING);
     }
+  });
+
+  it('reads the Armor Class of a creature with a shield back with the shield', () => {
+    const guard = lamp([], {
+      name: 'Gate Guard',
+      type: 'npc',
+      system: { attributes: { ac: { calc: 'natural', flat: 14 } } },
+      items: [
+        { type: 'equipment', name: 'Shield', system: { equipped: true } },
+      ],
+    });
+    const target = structuredClone(guard);
+    ((target.system as Obj).attributes as { ac: Obj }).ac.flat = 15;
+    const to = fieldsFor('monster', 'ac', {
+      record: { ac: [{ ac: 16, from: ['chain shirt', 'shield'] }] },
+      built: guard,
+      target,
+    });
+    expect(to?.sets).toEqual([{ path: 'ac.0.ac', was: 16, now: 17 }]);
   });
 
   it('a value whose holder Foundry emptied', () => {

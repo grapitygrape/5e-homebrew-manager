@@ -145,7 +145,7 @@ export function documentLines(doc: RecordDoc | undefined): string[] {
     lines[0] += `: ${Object.entries(vehicleNumbers(d)).map(([k, v]) => `${k} ${typeof v === 'object' ? JSON.stringify(v) : String(v)}`).join(', ')}`;
   if (d.type === 'npc') {
     const n = creatureNumbers(d);
-    lines[0] += `: Armor Class ${String(n.armorClass)}, ${String(n.hitPoints)} hit points`;
+    lines[0] += `: Armor Class ${String(n.armorClass)}, ${String(n.hitPoints)} hit points${n.challengeRating == null ? '' : `, Challenge Rating ${String(n.challengeRating)}`}`;
   }
   if (doc.actor && trapKind(doc.actor)) {
     const n = trapNumbers(doc.actor);
@@ -220,8 +220,12 @@ const flat = (e: Obj): Obj => {
  * neither changed, dropped nor put in `leftOut`: an activity or effect gone,
  * a field of one reset, its uses or properties gone. The merge's fault, not
  * the model's, but the proposal is wrong until it's mended.
+ *
+ * `rated`: the replies give its creature a Challenge Rating, whose proficiency
+ * bonus dnd5e adds to its saves, skills, attacks and DCs, so the exporter
+ * writes less beside them.
  */
-export function lostParts(before: RecordDoc, after: RecordDoc, r: CheckedRecord): string[] {
+export function lostParts(before: RecordDoc, after: RecordDoc, r: CheckedRecord, rated = false): string[] {
   const out: string[] = [];
   const b = isObj(before.data.system) ? before.data.system : {};
   const a = isObj(after.data.system) ? after.data.system : {};
@@ -256,6 +260,8 @@ export function lostParts(before: RecordDoc, after: RecordDoc, r: CheckedRecord)
         out.push(`${label} is gone`);
         continue;
       }
+      if (rated && isObj(x.attack)) x = { ...x, attack: { ...x.attack, bonus: undefined } };
+      if (rated && isObj(x.save)) x = { ...x, save: { ...x.save, dc: undefined } };
       // Another type keeps only what every activity has.
       if (ask?.type && x.type && ask.type !== x.type) continue;
       for (const f of lostFields(x, y, ask ?? {})) out.push(`${label} lost its ${f}`);
@@ -294,7 +300,8 @@ export function lostParts(before: RecordDoc, after: RecordDoc, r: CheckedRecord)
   const asked = isObj(system) ? { ...system } : {};
   delete asked.properties;
   // A creature's are named by themselves (reply.ts).
-  if (r.key.prop === 'monster') asked.attributes = { ...(isObj(asked.attributes) ? asked.attributes : {}), hp: true, ac: true };
+  if (r.key.prop === 'monster') asked.attributes = { ...(isObj(asked.attributes) ? asked.attributes : {}), hp: true, ac: true, ...(rated ? { init: true } : {}) };
+  if (r.key.prop === 'monster' && rated) asked.abilities = asked.skills = true;
   if (r.key.prop === 'vehicle') Object.assign(asked, { attributes: true, details: true, traits: true, crew: true, passengers: true });
   // The advancements are written from the record's fields, so a field the reply corrects changes them.
   if (r.native?.length) asked.advancement = true;
@@ -353,7 +360,13 @@ export function dryRun(
     r.key.prop === 'raceFeature'
       ? records.map((x) => ({ key: sideKey(x.key), native: x.native })).find(({ key }) => key.prop === 'race' && key.name === r.key.raceName && key.source === r.key.raceSource)
       : undefined;
+  const ratings = new Set(
+    records
+      .filter((r) => r.key.prop === 'monster' && r.proposed.system?.cr != null)
+      .map((r) => `${r.key.name}|${r.key.source}`),
+  );
   for (const r of records) {
+    const rated = ratings.has(r.key.prop === 'monster' ? `${r.key.name}|${r.key.source}` : `${String(r.key.monsterName)}|${String(r.key.monsterSource)}`);
     const b = before.byRecord.get(r.id);
     const a = after.reading.byRecord.get(r.id);
     const notes = (a?.notes ?? []).filter((n) => /side data/.test(n));
@@ -372,7 +385,7 @@ export function dryRun(
         if (/activities on a loot item|not applied|doesn't have$|left out, as Foundry drops/.test(n) && !b?.notes.includes(n)) errors.push(`dry run: ${n}`);
       // One asked again is compared with its first answer.
       if (a && b && !base.records[r.id])
-        for (const l of lostParts(b, a, r.native?.length || !fieldsOf(r)?.native?.length ? r : { ...r, native: fieldsOf(r)!.native })) errors.push(`dry run: ${l}, though the reply doesn't change it`);
+        for (const l of lostParts(b, a, r.native?.length || !fieldsOf(r)?.native?.length ? r : { ...r, native: fieldsOf(r)!.native }, rated)) errors.push(`dry run: ${l}, though the reply doesn't change it`);
     }
     const now = a ? [...(isObj(a.data.system) ? byId(a.data.system.activities) : []), ...byId(a.data.effects)] : [];
     const stays = [...(r.proposed.activities ?? []), ...(r.proposed.effects ?? [])]

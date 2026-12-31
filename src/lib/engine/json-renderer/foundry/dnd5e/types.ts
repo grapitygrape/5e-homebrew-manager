@@ -2,6 +2,7 @@
 /**
  * src/foundry/dnd5e/types.ts — the Foundry exporter's inputs and outputs.
  */
+import type { Fluff } from '../../core/fluff.ts';
 import type { Entity } from '../entity.ts';
 import type { SpellReading } from '../read/spell.ts';
 
@@ -121,6 +122,9 @@ export interface FoundryExportContext {
   /** A creature's legendary group by name and source (`exportForFoundry`
    * sets it from the file and the files loaded with it). */
   findLegendaryGroup?: (name: string, source: string) => Entity | undefined;
+  /** A record's lore, in it or in the fluff (`vehicleFluff`) of the file and
+   * the files loaded with it (`exportForFoundry` sets it). */
+  findFluff?: (prop: string, rec: Entity) => Fluff | null;
   /** Whether the exported file (or a file loaded with it) has this record,
    * so a link to it points at the export's own compendium
    * (`exportForFoundry` sets it). */
@@ -146,6 +150,9 @@ export interface FoundryExportContext {
   /** Its side data adds activities to ours: they say how it is used, so a
    * plain "Use" for want of any isn't wanted. */
   sideDataAdds?: boolean;
+  /** The Challenge Rating a creature's side data gives, where its stat block
+   * has words: its proficiency bonus goes by it. */
+  sideDataCr?: number;
 }
 
 /**

@@ -13,6 +13,7 @@
 import { isObj, type Obj } from '../../util.ts';
 import type { IntakeReference } from '../json-renderer/foundry/intake/types.ts';
 import { slugify } from '../json-renderer/foundry/read/class.ts';
+import { ratingInWords } from '../json-renderer/foundry/read/creature.ts';
 import type { IntakeFamily, IntakeRecord } from './families.ts';
 import { KIT_NAMES } from './plain.ts';
 import { MODEL_GAP_KINDS, noteKind, type GateReason } from './gate.ts';
@@ -393,6 +394,8 @@ export interface OwnCreature {
   /** Armor Class and hit points its stat block gives in words ("12 + the level of the spell"). */
   ac?: string;
   hp?: string;
+  /** Its Challenge Rating, when it is words no number can be read from. */
+  cr?: string;
   /** What its document has for them. */
   acNow: number;
   hpNow: number;
@@ -419,6 +422,7 @@ export function ownCreatures(families: IntakeFamily[], reading: ExportReading): 
     const hpNow = (isObj(at.hp) && Number(at.hp.max)) || 0;
     const ac = isObj(first) ? words(first.special) : undefined;
     const hp = isObj(t.hp) ? words(t.hp.special) : undefined;
+    const cr = ratingInWords(t.cr);
     out.set(`${name}|${source}`.toLowerCase(), {
       name,
       tag: `@creature[${name}|${source}]`,
@@ -426,6 +430,7 @@ export function ownCreatures(families: IntakeFamily[], reading: ExportReading): 
       ...(by(t.summonedByClass) ? { cls: by(t.summonedByClass) } : {}),
       ...(ac ? { ac } : {}),
       ...(hp ? { hp } : {}),
+      ...(cr ? { cr } : {}),
       acNow,
       hpNow,
     });
@@ -433,7 +438,7 @@ export function ownCreatures(families: IntakeFamily[], reading: ExportReading): 
   return out;
 }
 
-/** What a creature's document lacks of its stat block's own Armor Class and hit points. */
+/** What a creature's document lacks of its stat block's own Armor Class and hit points, which a summon can add to. */
 export const lacksOf = (c: OwnCreature): string[] => [
   ...(c.ac ? [`Armor Class ${c.acNow}, its stat block says "${c.ac}"`] : []),
   ...(c.hp ? [`${c.hpNow} hit points, its stat block says "${c.hp}"`] : []),
@@ -469,7 +474,8 @@ export function placedIn(families: IntakeFamily[], reading: ExportReading): (c: 
  * The creatures (by their own record's id) that are asked about themselves:
  * words stand where their Armor Class or hit points belong, or they go by
  * numbers of whoever they belong to, and no entry that is asked about places
- * them. One that an entry does place gets its numbers from that summon.
+ * them. One that an entry does place gets its numbers from that summon, but
+ * no summon gives a Challenge Rating: one in words is always asked about.
  */
 export function creaturesAsked(families: IntakeFamily[], reading: ExportReading, creatures: ReadonlyMap<string, OwnCreature>, placed: (c: OwnCreature) => boolean): Set<string> {
   const out = new Set<string>();
@@ -478,6 +484,7 @@ export function creaturesAsked(families: IntakeFamily[], reading: ExportReading,
     const id = own && `${own.key.name}|${own.key.source}`.toLowerCase();
     const c = id && creatures.get(id);
     if (!own || !c || !reading.byRecord.get(own.id)) continue;
+    if (c.cr) out.add(own.id);
     if (!c.ac && !c.hp && !OWNERS.test(JSON.stringify(f.records.map((r) => r.text)))) continue;
     if (!placed(c)) out.add(own.id);
   }
@@ -561,7 +568,7 @@ const REASON_WORDS: Record<GateReason, string> = {
   retry: 'your last answer failed the checks',
   all: 'every record is checked against its text',
   parent: 'its traits are asked about; propose native fields here only',
-  numbers: 'words stand where its Armor Class or hit points belong, or it goes by numbers of whoever it belongs to',
+  numbers: 'words stand where its Armor Class, hit points or Challenge Rating belong, or it goes by numbers of whoever it belongs to',
 };
 
 export interface PromptRecord {
@@ -626,9 +633,10 @@ export function recordBundle(
   if (doc?.repeats?.length)
     lines.push(`listed again at level ${doc.repeats.join(', ')} with the same words, and granted once, at level ${String(p.record.key.level ?? '?')}`);
   if (p.creature) {
-    const lacks = lacksOf(p.creature.is);
+    const { is } = p.creature;
+    const lacks = [...lacksOf(is), ...(is.cr ? [`no Challenge Rating, its stat block says "${is.cr}"`] : [])];
     lines.push(
-      `its numbers: ${lacks.length ? `its document has ${lacks.join('; and ')}` : 'its document has the Armor Class and hit points of its stat block'}; ${
+      `its numbers: ${lacks.length ? `its document has ${lacks.join('; and ')}` : 'its document has the Armor Class, hit points and Challenge Rating of its stat block'}; ${
         p.creature.placed ? 'another entry of the file places it, so it needs no summon of its own' : 'no entry of the file that is asked about places it'
       }`,
     );

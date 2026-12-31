@@ -119,7 +119,7 @@ describe('the request for one', () => {
 describe('what an answer for one may give', () => {
   it('has nothing asked of a number alone, which the converter reads', () => {
     const { text, errors } = asking({ ...HOUND, ac: [13], hp: { special: '20' } });
-    expect(text).toContain('its document has the Armor Class and hit points of its stat block');
+    expect(text).toContain('its document has the Armor Class, hit points and Challenge Rating of its stat block');
     expect(errors({ verdict: 'keep' })).toBe('');
   });
 
@@ -164,6 +164,32 @@ describe('what an answer for one may give', () => {
     expect(asking({ ...TITAN, hp: { special: '1,230 (60d20 + 600)' } }).errors({ system: { hp: 1230 } })).toBe('');
     expect(errors({ system: { hp: 200, ac: 13 } })).toContain('Armor Class');
     expect(errors({ system: { hp: 'lots' } })).toContain('plain number');
+  });
+
+  it('writes a Challenge Rating that stands in words, whose bonus its rolls then have', () => {
+    const golem = creature({ name: 'Kiln Golem', cr: "same as its maker's level (minimum CR of 9)", save: { con: '+5' }, action: [{ name: 'Slam', entries: ['{@atk mw} {@hit 6} to hit, reach 5 ft., one target. {@h}{@damage 1d8 + 2} bludgeoning damage.'] }] });
+    const { reply, errors, text } = asking(golem);
+    expect(text).toContain('no Challenge Rating, its stat block says "same as its maker');
+    expect(errors({ verdict: 'keep' })).toContain('has no Challenge Rating');
+    expect(errors({ system: { cr: 12 } })).toContain('Challenge Rating 12');
+    expect(errors({ system: { cr: 'nine' } })).toContain('not "nine"');
+    const { record, dry } = reply({ system: { cr: 9 } });
+    expect(record.errors).toEqual([]);
+    expect(dry.after.join('\n')).toContain('Challenge Rating 9');
+    // Constitution 12 is +1, and challenge 9 a bonus of 4.
+    const done = applyIntakeOverlay(book({ monster: [golem] }), withAccepted(emptyOverlay(), [overlayRecord(record, { hash: '', call: '', dnd5e: '', at: '' })])).brew;
+    const { packs } = exporter(done) as { packs: { key: string; documents: { data: Obj }[] }[] };
+    const { system, items } = packs.find((p) => p.key === 'monster')!.documents[0].data as { system: { details: Obj; abilities: { con: Obj } }; items: { system: { activities: Record<string, { attack: Obj }> } }[] };
+    expect(Object.values(items[0].system.activities)[0].attack.bonus).toBe('');
+    expect([system.details.cr, system.abilities.con]).toEqual([9, { value: 12, proficient: 1 }]);
+    const { errors: rider } = asking(creature({ name: 'Moss Mount', cr: '— with a rider (1/4 by itself)' }));
+    expect([rider({ system: { cr: '1/4' } }), rider({ system: { cr: 4 } })]).toEqual(['', expect.stringContaining('Challenge Rating 4')]);
+  });
+
+  it('asks for a Challenge Rating also of one that an entry places, but not of one that has none', () => {
+    const tag = `{@creature Tin Hound|${S}}`;
+    const by = (cr: string) => asked(book({ monster: [{ ...HOUND, cr }], spell: [spell({ name: 'Call Tin', entries: [`You call ${tag}.`] })] }));
+    expect([by('spell level'), by('Unknown'), by('—'), by('4 (3 by day)')]).toEqual([['Tin Hound'], [], [], []]);
   });
 
   it('has what no document can hold said for Manual Steps', () => {
