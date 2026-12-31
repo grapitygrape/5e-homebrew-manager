@@ -27,6 +27,7 @@
   import {
     fileText,
     sectionOf,
+    sentText,
     type Section,
   } from '#lib/state/entry-update.svelte.ts';
   import {
@@ -148,10 +149,15 @@
     stay = 0,
     inFile = [],
     fileStay = [],
+    fileSent = [],
   }: Partial<typeof takesBack> &
-    Pick<NonNullable<typeof result>, 'inFile' | 'fileStay'>) =>
+    Pick<
+      NonNullable<typeof result>,
+      'inFile' | 'fileStay' | 'fileSent'
+    >) =>
     [
       fileText(inFile, 'file'),
+      sentText(fileSent),
       fileStayText(fileStay),
       out &&
         `${formatNumber(out)} ${plural(out, 'edit')} it saved in the app ${plural(out, 'was', 'were')} taken back too.`,
@@ -308,6 +314,7 @@
   {#each putsBack.back as v, i (i)}
     {v.what} goes back to {v.file ?? 'nothing'} in this file.
   {/each}
+  {sentText(putsBack.sent)}
   {fileStayText(putsBack.stay)}
   {#if takesBack.saved && takesBack.stay}
     {formatNumber(takesBack.saved)} of the edits it saved in the app {plural(

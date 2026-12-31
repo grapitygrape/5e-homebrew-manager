@@ -1786,6 +1786,37 @@ describe('an edit made in Foundry', () => {
         await undoAll();
       });
 
+      it.each([
+        { what: 'before', first: WICK, then: WAX },
+        { what: 'after', first: WAX, then: WICK },
+      ])(
+        'never has it written over when that one only changed the app since, undone $what',
+        async ({ first, then }) => {
+          await kept();
+          // Of the other feat now: its own edit, and nothing goes to Foundry.
+          w.edit(WAX.name, (d) => {
+            (d.system as Obj).prerequisites = { level: 4 };
+          });
+          feats(WAX);
+          const other = await opened();
+          tick(other, other.comparison!.differences[0].what);
+          w.log.length = 0;
+          await updated(other);
+          expect(w.log).toEqual([]);
+          for (const one of [first, then]) {
+            feats(one, one === WICK ? 'Eat more.' : 'Eat.');
+            const tab = await opened();
+            await undo(tab, true);
+            expect(tab.updating.result!.error).toBe('');
+            const its = listed(tab).filter(([what]) => what === 'Weight');
+            expect(its.map(([, , pick]) => pick)).not.toContain('file');
+          }
+          feats(WICK, 'Eat a lot.');
+          await updated(await opened());
+          expect(weight()).toBe(5);
+        },
+      );
+
       it('takes it back when that one was only looked at since', async () => {
         await kept();
         const { rows } = Object.values(disk.log.worlds)[0];
@@ -2266,6 +2297,93 @@ describe("a value of Foundry's that the file has a field for", () => {
     expect(tab.updating.result!.error).toBe('');
     expect(cardText(tab)).toContain(STAYS);
     expect(typed.text).toBe(layout(45));
+  });
+
+  describe('after that Undo', () => {
+    const STAYS =
+      'Range stays 60 feet away in this file, as this entry was sent or updated since.';
+    /** The file has 60 by an update, which also wrote the description. */
+    const updated = async () => {
+      const tab = await edited();
+      change((s) => void (s.level = 2));
+      type(layout(120).replace('Wax drips', 'Hot wax drips'));
+      await tab.read(2);
+      await tab.updating.compareOnce();
+      tick(tab, 'Range');
+      await press(tab);
+      expect(typed.text).toContain('"amount": 60');
+    };
+
+    it.each([
+      { what: 'a later send', noLog: false },
+      { what: "a later send that couldn't be logged", noLog: true },
+    ])(
+      'it stays when $what has it, and the next Update keeps it',
+      async (c) => {
+        await updated();
+        disk.noLog = c.noLog;
+        const sending = await opened();
+        await sending.send([], { replace: true });
+        await settle();
+        disk.noLog = false;
+
+        const tab = await opened();
+        await tab.updating.readUndo();
+        expect(cardText(tab)).toContain(STAYS);
+        expect(cardText(tab)).not.toContain('goes back');
+        await undo(tab, true);
+        expect(tab.updating.result!.error).toBe('');
+        expect(typed.text).toContain('"amount": 60');
+        expect(cardText(tab)).toContain(`was undone. ${STAYS}`);
+        expect(listed(tab).map(([what]) => what)).not.toContain('Range');
+
+        type(typed.text.replace('"school": "V"', '"school": "A"'));
+        const later = await opened();
+        await press(later);
+        expect(later.updating.result!.error).toBe('');
+        expect((doc().system as Obj).school).toBe('abj');
+        expect(reachNow()).toBe('60');
+      },
+    );
+
+    it('it goes back when a version was only noted since', async () => {
+      await updated();
+      // Nothing of that shows in Foundry.
+      type(typed.text.replace('"level": 1', '"level": 1, "miscTags": ["SGT"]'));
+      const { rows } = Object.values(disk.log.worlds)[0];
+      const before = structuredClone(rows);
+      const tab = await opened();
+      await settle();
+      expect(Object.values(disk.log.worlds)[0].rows).not.toEqual(before);
+      await undo(tab, true);
+      expect(tab.updating.result!.error).toBe('');
+      expect(typed.text).toContain('"amount": 120');
+    });
+
+    it("an update of the same entry that only changed the app doesn't count as sent since, nor the one before it", async () => {
+      await updated();
+      const tab = await opened();
+      tick(tab, 'Level');
+      w.log.length = 0;
+      await press(tab);
+      expect(w.log).toEqual([]);
+      expect(typed.text).toContain('"level": 2');
+
+      // Neither asks first.
+      await undo(tab);
+      expect(tab.updating.result!.error).toBe('');
+      expect(typed.text).toContain('"level": 1');
+      expect(typed.text).toContain('"amount": 60');
+      expect(w.log).toEqual([]);
+      await undo(tab);
+      expect(tab.updating.asksUndo).toBe(false);
+      expect(tab.updating.result!.error).toBe('');
+      expect(typed.text).toBe(
+        layout(120).replace('Wax drips', 'Hot wax drips'),
+      );
+      expect(JSON.stringify(doc())).not.toContain('Hot wax');
+      expect(tab.updating.undoable).toBe('');
+    });
   });
 
   it("isn't undone in part: a file that can't be written stops Undo before Foundry", async () => {

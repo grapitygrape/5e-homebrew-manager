@@ -66,8 +66,8 @@
  *   Undo first puts back what a send took out since the last update
  *   (`undoesSend`), and the next press undoes the update. That also takes back
  *   the edits the update saved in the app (`takesBack`) and what it wrote into
- *   the file (`putsBack`), so Foundry's are listed as edited there again. Edits in
- *   a document that went again since stay, and so does a value that was changed in
+ *   the file (`putsBack`), so Foundry's are listed as edited there again. Both stay
+ *   for a document that went again since, and so does a value that was changed in
  *   the file since.
  *   When the list had changed underneath, nothing was written, and the new one
  *   takes its place (`moved`).
@@ -275,26 +275,41 @@ function takenBack(
   return { saved: out, back, stay: stayed };
 }
 
-/** What an Undo does to what its update wrote into the file: what goes back, and what was changed there since. */
+/** What an Undo does to what its update wrote into the file: what goes back, what stays as its document went again since (`sent`), and what was changed there since. */
 interface PutBack {
   back: FileValue[];
+  sent: FileValue[];
   stay: FileValue[];
 }
 function putBackIn(
   brew: Obj | null,
-  { record, values }: FileDone = {
-    record: { prop: '', name: '', source: '' },
-    values: [],
-  },
+  file: FileDone | undefined,
+  stays = false,
 ): PutBack {
+  if (!file) return { back: [], sent: [], stay: [] };
+  const { record, values } = file;
   const now = brew && placeOfRecord(brew, record)?.record;
   const has = (v: FileValue, which: 'was' | 'now') =>
     !!now && hasFields(now, v.sets, which);
+  const its = values.filter((v) => has(v, 'now'));
   return {
-    back: values.filter((v) => has(v, 'now')),
+    back: stays ? [] : its,
+    sent: stays ? its : [],
     stay: values.filter((v) => !has(v, 'now') && !has(v, 'was')),
   };
 }
+
+/** "Hit points", but "Armor Class". */
+const isMany = ({ what }: FileValue): boolean => /[^s]s$/.test(what);
+
+/** Those an undo leaves in the file with what they are, in the card's words. */
+export const sentText = (values: readonly FileValue[]): string =>
+  values
+    .map(
+      (v) =>
+        `${v.what} ${isMany(v) ? 'stay' : 'stays'} ${v.foundry ?? 'as it is'} in this file, as this entry was sent or updated since.`,
+    )
+    .join(' ');
 
 /** What the file has of some values now, in the card's words. `side`: Foundry's after an update, its own after an undo. */
 export function fileText(
@@ -304,12 +319,10 @@ export function fileText(
 ): string {
   return values
     .map((v) => {
-      // "Hit points", but "Armor Class".
-      const isMany = /[^s]s$/.test(v.what);
       const value = v[side];
       return value === null
-        ? `${v.what} ${isMany ? "aren't" : "isn't"} in this file ${side === 'foundry' ? 'any more' : when}.`
-        : `${v.what} ${isMany ? 'are' : 'is'} ${value} in this file ${when}.`;
+        ? `${v.what} ${isMany(v) ? "aren't" : "isn't"} in this file ${side === 'foundry' ? 'any more' : when}.`
+        : `${v.what} ${isMany(v) ? 'are' : 'is'} ${value} in this file ${when}.`;
     })
     .join(' ');
 }
@@ -1216,6 +1229,7 @@ export class EntryUpdate {
       const { prop, name, source } = c.entry!;
       file = {
         record: { prop, name, source },
+        doc: c.entry!.doc,
         values: offers.map(({ ids: [id], sets }) => {
           const { what, foundry, file: own } = byId(id);
           return { what, foundry, file: own, sets };
@@ -1376,8 +1390,8 @@ export class EntryUpdate {
 
   /** What Undo does to what that update wrote into the file. */
   get putsBack(): PutBack {
-    const { file } = this.#undos[this.#target]?.step ?? {};
-    return putBackIn(this.#tab.page!.brew, file);
+    const { file, fileStays } = this.#undos[this.#target]?.step ?? {};
+    return putBackIn(this.#tab.page!.brew, file, fileStays);
   }
 
   /** Foundry isn't as the update left it: the creator is asked first. */
@@ -1408,12 +1422,18 @@ export class EntryUpdate {
       };
       let inFile: FileValue[] = [];
       let fileStay: FileValue[] = [];
-      const putBack = async (file: FileDone) => {
+      let fileSent: FileValue[] = [];
+      const putBack = async (file: FileDone, stays: boolean) => {
+        const { back, sent, stay } = putBackIn(page.brew, file, stays);
+        if (stays) {
+          fileSent = sent;
+          fileStay = stay;
+          return;
+        }
         if (!this.#tab.canChangeFile)
           throw new Error(
             'This update also changed the homebrew file. Open that in the Homebrew Builder and undo it there.',
           );
-        const { back, stay } = putBackIn(page.brew, file);
         // Back already, as it's tried again: what was prepared may still have to move along.
         const its = back.length
           ? back
@@ -1443,7 +1463,14 @@ export class EntryUpdate {
           putBack,
         });
       } catch (e) {
-        return { error: errorText(e), bySend, inFile, fileStay, ...took };
+        return {
+          error: errorText(e),
+          bySend,
+          inFile,
+          fileStay,
+          fileSent,
+          ...took,
+        };
       }
       if (got === 'changed') return () => void (this.#asked = asking);
       return {
@@ -1451,6 +1478,7 @@ export class EntryUpdate {
         bySend,
         inFile,
         fileStay,
+        fileSent,
         ...took,
         ...(got !== 'done' && got),
       };

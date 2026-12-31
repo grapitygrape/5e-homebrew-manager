@@ -39,9 +39,9 @@
  *     counts there. Others of the same update still go.
  *   - What it wrote into the homebrew file goes back first, by the caller
  *     (`putBack`), as only the open editor can change the file: when it can't,
- *     as the file changed on disk, nothing is undone anywhere. A value that was
- *     changed in the file since stays. It goes back also after a later send: the
- *     file is the creator's, and reads as changed until it's sent.
+ *     as the file changed on disk, nothing is undone anywhere. It stays when the
+ *     entry's document went again since, by the same rule as the saved edits
+ *     (`keepsEdits`), and where it was changed in the file since.
  *   - Compendia and folders the update made stay.
  *
  * One at a time, as an update is.
@@ -174,6 +174,8 @@ export interface UndoStep {
   edits: EditsUndo | null;
   /** What it wrote into the homebrew file, which goes back where it's still so. */
   file?: FileDone;
+  /** That stays, as the entry's document went again since. */
+  fileStays?: boolean;
   /** It's of what a send took out since the last update, which goes back first. */
   bySend?: true;
 }
@@ -189,16 +191,19 @@ export async function undoOf(
   const { step, bySend } = await lastStep(t, log, io);
   if (!step) return null;
   const edits = editsUndoOf(step);
-  if (edits) {
+  let fileStays = false;
+  if (edits || step.file) {
     const plan = (look: 'edited' | 'none') =>
       planOf(t, step, log, io, { evenIfChanged: true, look });
     // One Foundry can't read stops the Undo too: what it would leave alone can wait.
-    edits.stay = (await plan('edited').catch(() => plan('none'))).staying;
+    const { staying } = await plan('edited').catch(() => plan('none'));
+    if (edits) edits.stay = staying;
+    fileStays = !!step.file && staying.includes(step.file.doc);
   }
   return {
     at: step.at,
     edits,
-    ...(step.file && { file: step.file }),
+    ...(step.file && { file: step.file, fileStays }),
     ...(bySend && { bySend }),
   };
 }
@@ -258,7 +263,8 @@ interface Todo {
 /**
  * What an undo does with each document, as Foundry and the app have them now.
  * Writes nothing. `evenIfChanged`: as one told to go on does it. `look`: which it
- * looks up in Foundry, all or those with edits the update saved or replaced.
+ * looks up in Foundry, all or those with values the update kept, in the app or in
+ * the file.
  */
 async function planOf(
   t: EntryTarget,
@@ -272,8 +278,9 @@ async function planOf(
 ) {
   const { file, clientId, world, row } = t;
   const edits = editsUndoOf(undo);
-  /** With edits it takes back. */
+  /** With edits it takes back, or a value in the file. */
   const edited = new Set(edits?.was.map((w) => w.edit.doc));
+  if (undo.file) edited.add(undo.file.doc);
   if (edits)
     for (const e of await getSavedEdits(file))
       if (Object.hasOwn(edits.saved, e.id)) edited.add(e.doc);
@@ -292,7 +299,12 @@ async function planOf(
     Object.entries(log?.rows ?? {}).flatMap(([id, l]) =>
       id !== row && l.docs.some((d) => isUuidOf(d, pack, key)) ? [l] : [],
     );
-  const docs = Object.keys({ ...undo.copies, ...undo.wrote, ...undo.lost });
+  const docs = Object.keys({
+    ...undo.copies,
+    ...undo.wrote,
+    ...undo.lost,
+    ...(undo.file && { [undo.file.doc]: null }),
+  });
   /** A send since can have got to one the update didn't. */
   const packOf = (key: string): string | undefined => {
     const [type] = split(key);
@@ -463,8 +475,8 @@ async function planOf(
     ),
   );
   /**
-   * Whether the edits saved in the app stay as they are for one: a copy that's
-   * newer has them, or the undo of another entry's update has such a copy.
+   * Whether what the update kept of Foundry's stays as it is for one, the edits
+   * saved in the app and what went into the file: a copy that's newer has them, or the undo of another entry's update has such a copy.
    * Without them, the file's own value would read as a change to send. It counts
    * whoever sent it, logged or not, and also when Foundry had it already.
    */
@@ -491,7 +503,7 @@ async function planOf(
     theirs,
     copyNow,
     keepsCopy,
-    /** Those whose saved edits stay. */
+    /** Those whose saved edits stay, and what of them went into the file. */
     staying: docs.filter(keepsEdits),
     isThere,
     read,
@@ -515,7 +527,8 @@ export async function undoUpdate(
   opts: {
     evenIfChanged?: boolean;
     takeBack?: (undo: EditsUndo) => Promise<void>;
-    putBack?: (file: FileDone) => Promise<void>;
+    /** `stays`: the values stay as they are, which is only to be told. */
+    putBack?: (file: FileDone, stays: boolean) => Promise<void>;
   } = {},
   io: ExportIo = apiIo,
 ): Promise<'done' | 'changed' | { kept: string[]; unread?: string[] }> {
@@ -552,11 +565,12 @@ export async function undoUpdate(
 
   // Tried again, it's back already.
   if (undo.file) {
-    if (!opts.putBack)
+    const stays = plan.staying.includes(undo.file.doc);
+    if (!opts.putBack && !stays)
       throw new Error(
         'This update also changed the homebrew file. Undo it in the Homebrew Builder.',
       );
-    await opts.putBack(undo.file);
+    await opts.putBack?.(undo.file, stays);
   }
 
   // Before anything is deleted: stopped there, what's missing isn't someone's edit.

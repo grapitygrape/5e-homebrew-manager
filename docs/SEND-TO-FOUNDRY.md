@@ -99,7 +99,7 @@ Update lists each thing that differs, such as an activity's damage or a range, w
 
 Parts you added in Foundry are listed under **Added in Foundry**. The button says what it will do, such as "Update 2 changes"; it waits until everything has a pick. It writes only what was listed. If the file or Foundry changed since, you get the new list instead.
 
-**Undo last update** puts back what was there before, one step for each entry in each world. What that update changed in your file or saved in the app (below) is taken back too, so it's listed under **Edited in Foundry** again. That also goes for an update that sent nothing to Foundry. If the entry was sent or edited in Foundry since, it asks first; saved edits stay when what they're in was sent or updated since, and so does a value you changed in the file yourself since.
+**Undo last update** puts back what was there before, one step for each entry in each world. What that update changed in your file or saved in the app (below) is taken back too, so it's listed under **Edited in Foundry** again. That also goes for an update that sent nothing to Foundry. If the entry was sent or edited in Foundry since, it asks first; what the update changed in your file or saved in the app stays when what it's in was sent or updated since. A value you changed in the file yourself since stays too.
 
 You can keep Foundry's version of a value for good. Tick the box under it and press the button. The box says where it goes:
 

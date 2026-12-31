@@ -60,6 +60,8 @@ export interface FileValue {
 /** What an update did to an entry's record in the homebrew file. */
 export interface FileDone {
   record: RecordRef;
+  /** The document it becomes, by `docKey`. */
+  doc: string;
   values: FileValue[];
 }
 
@@ -158,7 +160,7 @@ const isWord = (v: unknown): boolean => v === null || isText(v);
 const isFileDone = (d: unknown): boolean =>
   isObj(d) &&
   isObj(d.record) &&
-  [d.record.prop, d.record.name, d.record.source].every(isText) &&
+  [d.record.prop, d.record.name, d.record.source, d.doc].every(isText) &&
   Array.isArray(d.values) &&
   d.values.every(
     (v) =>

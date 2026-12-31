@@ -213,8 +213,10 @@ everything is back. What it can't judge, as the book or an undo file couldn't be
 read, comes with what that was (`unread`).
 
 What the update wrote into the homebrew file (`file`) goes back first, through the
-open editor (`putBack`). When that can't be, nothing is undone anywhere. A value
-that isn't as the update left it stays, and the card says so.
+open editor (`putBack`). When that can't be, nothing is undone anywhere. It stays
+when the entry's document was sent or updated since, by the same rule as the saved
+edits (`keepsEdits` below), or where the file was changed since. The card says
+which, before and after.
 
 The edits the update saved in the app go last, before the undo is dropped:
 `editsDone` notes what saving them did to the list, and `undoneEdits` takes that
@@ -224,7 +226,7 @@ that can't be saved, the undo stays and can be tried again. An undo file from an
 older app has only their ids (`saved`): those go, and nothing comes back. An Undo
 of what a send took out touches none.
 
-They stay in a document that a newer copy has them in (`keepsEdits`), or the
+The edits stay in a document that a newer copy has them in (`keepsEdits`), or the
 file's own value would read as a change to send: one that was sent or updated
 since, by this entry or another that has it, also when that couldn't be logged,
 and one the Undo leaves alone. A version that was only noted since doesn't count,
