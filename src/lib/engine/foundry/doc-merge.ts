@@ -20,6 +20,13 @@
  *   deep. With nothing read back from the last send, what was sent stands in
  *   for what was stored.
  *
+ * WHAT DND5E DOESN'T USE
+ *   A field it reads another in place of isn't a difference, as it changes
+ *   nothing (`isUnused`): a spell's button goes by the spell's own casting time,
+ *   range, duration and targets until it says it has its own, and a creature's
+ *   flat Armor Class counts for nothing once its override is set. The exporter
+ *   writes both, and an edit in Foundry changes one.
+ *
  * `compareDoc` sees one document. When a part's id changed, a link to it from
  * another document is a difference in that other one, listed like any other.
  * Pure.
@@ -220,6 +227,32 @@ const holdsMore = (doc: Obj | undefined, before: Obj | undefined): boolean =>
 const isFeature = (doc: Obj): boolean =>
   doc.type === 'feat' && valueAt(doc, 'system.type.value') !== 'feat';
 
+const given = (v: unknown): boolean =>
+  v !== undefined && v !== null && v !== '';
+
+/** Neither side's version of a field is used (see WHAT DND5E DOESN'T USE). */
+function isUnused(
+  path: string,
+  [a, b]: [Obj, Obj],
+  kind: PartKind | null,
+  docType: string,
+  isRider: boolean,
+): boolean {
+  if (kind === null && path === 'system.attributes.ac.flat')
+    return [a, b].every((d) =>
+      given(valueAt(d, 'system.attributes.ac.override')),
+    );
+  if (kind !== 'activities' || docType !== 'spell' || isRider) return false;
+  const own = /^(activation|duration|range|target)\./.exec(path)?.[1];
+  return (
+    !!own && [a, b].every((d) => valueAt(d, `${own}.override`) === false)
+  );
+}
+
+/** The activities an enchantment brings, which go by their own fields. */
+const ridersOf = (doc: Obj | undefined): unknown[] =>
+  [valueAt(doc, 'flags.dnd5e.riders.activity') ?? []].flat();
+
 /** What holds a part. */
 interface Holder {
   foundry?: Obj;
@@ -227,6 +260,8 @@ interface Holder {
   names: ReadonlyMap<string, string>;
   /** It's an item copied from a compendium's. */
   gear: boolean;
+  /** Ids of its activities that an enchantment brings. */
+  riders: unknown[];
 }
 
 /** The names of what points at a part, in Foundry's version of its holder. */
@@ -317,8 +352,10 @@ export function compareDoc(
     part: PartPath,
     names: Names,
     docType: string,
+    riders: unknown[],
   ): void {
     const kind = part.at(-1)?.kind ?? null;
+    const isRider = riders.includes(part.at(-1)?.id);
     const byKey = new Map<
       string,
       { label: string; paths: string[]; byFile: boolean; byFoundry: boolean }
@@ -331,6 +368,7 @@ export function compareDoc(
         valueAt(d, path),
       );
       if (same(f, w, ids)) continue;
+      if (isUnused(path, [ours, theirs], kind, docType, isRider)) continue;
       const byFile = !same(f, s, ids);
       // One on gear that wasn't sent is a GM's own, though it was stored.
       const byFoundry = !at.went || !same(w, k, ids);
@@ -437,7 +475,7 @@ export function compareDoc(
     holder: Holder,
   ): void {
     if (!at.file || !at.foundry) return whole(at, part, names.full, holder);
-    units(at, at.file, at.foundry, part, names, docType);
+    units(at, at.file, at.foundry, part, names, docType, holder.riders);
     if (!holdsParts(part.at(-1)?.kind ?? null)) return;
     const parts = [...partsOf(at).values()].filter(
       ({ at: held }) => held.file || held.foundry,
@@ -461,7 +499,12 @@ export function compareDoc(
         [...part, { kind: p.kind, id: p.id }],
         { short: lone ? names.short : full, full },
         p.kind === 'items' ? p.type : docType,
-        { foundry: at.foundry, names: called, gear: inGear },
+        {
+          foundry: at.foundry,
+          names: called,
+          gear: inGear,
+          riders: [at.file, at.foundry].flatMap(ridersOf),
+        },
       );
     }
   }
@@ -477,7 +520,7 @@ export function compareDoc(
     [],
     { short: name, full: name },
     String((foundry ?? file)?.type ?? ''),
-    { names: new Map(), gear: false },
+    { names: new Map(), gear: false, riders: [] },
   );
 
   // Two that would read the same get the longer heading.

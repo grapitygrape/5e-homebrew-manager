@@ -78,6 +78,7 @@ import {
   type InWorld,
 } from '#lib/engine/foundry/apply-edits.ts';
 import { editOf, wordsNow } from '#lib/engine/foundry/make-edit.ts';
+import type { FieldSet, RecordRef } from '#lib/engine/foundry/json-edit.ts';
 import type { SavedEdit } from '#lib/engine/foundry/saved-edits.ts';
 import {
   inModule,
@@ -184,6 +185,10 @@ export interface EntryComparison {
   aligned: Record<string, Obj | null>;
   /** The send that gave each document's parts the ids they have in Foundry, by `docKey` (`idsSince`). */
   since: Record<string, string>;
+  /** Its record in the file, its own document and the compendium that's in; not there for one that isn't a single record. */
+  entry?: RecordRef & { doc: string; pack: string };
+  /** What of `differences` can go into the file, once that was tried (lib/foundry-file.ts). */
+  inFile?: { ids: string[]; sets: FieldSet[] }[];
 }
 
 /** Documents compared together: an entry's own with those they bring along, or one that goes along with many (`row` ''). */
@@ -1094,6 +1099,22 @@ export async function lookRows(
   const lists = could.filter(
     (g) => !g.row && g.keys[0].startsWith('spellList|'),
   );
+  const entryOf = ({
+    prop,
+    entity,
+    docs: [doc],
+  }: SendRow): Pick<EntryComparison, 'entry'> =>
+    entity && doc
+      ? {
+          entry: {
+            prop,
+            name: String(entity.name ?? ''),
+            source: String(entity.source ?? ''),
+            doc,
+            pack: packs[split(doc)[0]],
+          },
+        }
+      : {};
   const comparisons = new Map<string, EntryComparison>();
   for (const g of could) {
     if (!g.row) continue;
@@ -1147,6 +1168,7 @@ export async function lookRows(
         Obj | null
       >,
       since: Object.fromEntries(keys.map((key) => [key, since[key]])),
+      ...entryOf(byRow.get(g.row)!),
     });
   }
   return {

@@ -545,6 +545,46 @@ it("a part only Foundry has is no difference, but told apart; not one a creature
   expect(look(crab, gear, gear)).toEqual([]);
 });
 
+describe("what dnd5e doesn't use", () => {
+  const BUTTON = `${SCALDS}.activation`;
+  const spell = set(lantern, {
+    type: 'spell',
+    [`${BUTTON}.type`]: 'action',
+    [`${BUTTON}.override`]: false,
+  });
+  const listed = (sent: Obj, change: Obj) =>
+    list(all(sent, { file: set(sent, change) }));
+  const bonus = { [`${BUTTON}.type`]: 'bonus' };
+
+  it("isn't listed for a spell's button, which goes by the spell", () => {
+    expect(listed(spell, bonus)).toEqual([]);
+  });
+
+  it.each<[string, Obj, Obj]>([
+    ['one that has its own', set(spell, { [`${BUTTON}.override`]: true }), bonus],
+    ['one that gets its own', spell, { ...bonus, [`${BUTTON}.override`]: true }],
+    [
+      'one an enchantment brings',
+      set(spell, { 'flags.dnd5e.riders.activity': [SCALD] }),
+      bonus,
+    ],
+    ["another thing's", set(spell, { type: 'equipment' }), bonus],
+  ])('is listed for %s', (_what, sent, change) => {
+    expect(listed(sent, change)).toEqual([
+      ['Tide Lantern', 'Activation', 'file', 'file'],
+    ]);
+  });
+
+  it('is a flat Armor Class once another is set over it', () => {
+    const AC = 'system.attributes.ac';
+    const both = set(crab, { [`${AC}.flat`]: 12, [`${AC}.override`]: 12 });
+    const flat = { [`${AC}.flat`]: 15 };
+    expect(listed(both, flat)).toEqual([]);
+    const natural = set(both, { [`${AC}.override`]: null });
+    expect(listed(natural, flat)).toHaveLength(1);
+  });
+});
+
 describe('gear on a creature', () => {
   const DAMAGE = 'items.0.system.damage.base.denomination';
   const with6 = set(crab, { [DAMAGE]: 6 });

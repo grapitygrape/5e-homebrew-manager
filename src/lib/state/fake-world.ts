@@ -308,6 +308,8 @@ export function readableWorld(brew: Obj) {
       undefined,
     /** Between a write's delete and its create. */
     deleted: (_pack: string): void => undefined,
+    /** What dnd5e makes of a document's older fields when it stores it. */
+    stored: (doc: Obj): Obj => doc,
     /** Once a write is done, before it's answered: closed here, only the answer is lost. */
     written: (_pack: string): void => undefined,
   };
@@ -345,7 +347,7 @@ export function readableWorld(brew: Obj) {
       )?.compendiumSource;
       return uuid ? linkedItem(i, gear.get(String(uuid)) ?? null) : i;
     });
-    return wired({
+    const stored = wired({
       img: 'icons/svg/item-bag.svg',
       effects: [],
       flags: {},
@@ -356,6 +358,7 @@ export function readableWorld(brew: Obj) {
       ...(items && { items }),
       _stats: { ...(doc._stats as Obj), systemVersion: '6.1.2' },
     });
+    return hooks.stored(stored);
   };
   const { openPack } = w.io;
   const io: ExportIo = {
