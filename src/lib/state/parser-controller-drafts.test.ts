@@ -22,6 +22,7 @@ import { setConfigProvider } from '#lib/services/config.ts';
 import { createFileConfigProvider } from '#lib/services/file-config.ts';
 import { nodeConfigProvider } from '#lib/server/config-store.ts';
 import { parseDraft } from '#lib/engine/drafts.ts';
+import { editors } from './fake-editor.ts';
 import { ParserController } from './parser-controller.svelte.ts';
 
 // In-process services, as in the desktop shell, so no HTTP server is needed.
@@ -59,46 +60,10 @@ vi.mock('#lib/schema-validator-client.ts', () => ({
   loadSchemaValidator: () => new Promise(() => {}),
 }));
 
-// A text buffer; the view-only calls (marks, highlights, focus) do nothing.
-vi.mock('#lib/components/parser/codemirror-host.ts', async () => {
-  const { ChangeSet, Text } = await import('@codemirror/state');
-  const editors: unknown[] = [];
-  class EditorHost {
-    doc = Text.empty;
-    constructor(
-      _parent: unknown,
-      private events: {
-        onDocChanged?: (d: typeof Text.empty, c: unknown) => void;
-      },
-    ) {
-      // Anything not defined here is a view call with no text effect.
-      const host = new Proxy(this, {
-        get: (t, k) =>
-          k in t || k === 'then' ? t[k as keyof typeof t] : () => undefined,
-      });
-      editors.push(host);
-      return host;
-    }
-    get cursor() {
-      return 0;
-    }
-    text() {
-      return this.doc.toString();
-    }
-    change(changes: never) {
-      const made = ChangeSet.of(changes, this.doc.length);
-      this.doc = made.apply(this.doc);
-      this.events.onDocChanged?.(this.doc, made);
-    }
-    replaceAll(insert: string | typeof Text.empty) {
-      this.change({ from: 0, to: this.doc.length, insert } as never);
-    }
-    issueStarts() {
-      return [];
-    }
-  }
-  return { EditorHost, editors };
-});
+vi.mock(
+  '#lib/components/parser/codemirror-host.ts',
+  () => import('./fake-editor.ts'),
+);
 
 const BREW = 'Mossgrave; Lost Notes.json';
 const EMPTY_BREW = JSON.stringify(
@@ -474,7 +439,7 @@ describe('A value from Foundry written into the file', () => {
   const file = () => path.join(working, BREW);
   const onDisk = () => readFile(file(), 'utf8');
   const editorText = async () =>
-    ((await typedEditor()) as unknown as { text(): string }).text();
+    (await typedEditor()).text();
   beforeEach(() => writeFile(file(), text));
 
   it('changes that value and saves, with every other character as it was', async () => {
@@ -534,10 +499,7 @@ describe('A value from Foundry written into the file', () => {
     /** Type at the end of a text that's in the editor. */
     const type = async (after: string, insert: string) => {
       const from = (await editorText()).indexOf(after) + after.length;
-      const editor = (await typedEditor()) as unknown as {
-        change(c: object): void;
-      };
-      editor.change({ from, insert });
+      (await typedEditor()).change({ from, insert });
     };
 
     it('counts as saved when it was written and only the answer was lost', async () => {
@@ -605,10 +567,4 @@ describe('A value from Foundry written into the file', () => {
 });
 
 // The editor the controller last mounted, to type into.
-async function typedEditor(): Promise<{ replaceAll(text: string): void }> {
-  const mod =
-    (await import('#lib/components/parser/codemirror-host.ts')) as unknown as {
-      editors: { replaceAll(text: string): void }[];
-    };
-  return mod.editors.at(-1)!;
-}
+const typedEditor = async () => editors.at(-1)!;

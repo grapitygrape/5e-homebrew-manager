@@ -58,6 +58,11 @@ vi.mock('#lib/state/foundry.svelte.ts', () => ({
   },
 }));
 
+vi.mock(
+  '#lib/components/parser/codemirror-host.ts',
+  () => import('./fake-editor.ts'),
+);
+
 const intake = vi.hoisted(() => ({
   overlay: null as unknown,
   state: null as unknown,
@@ -95,6 +100,10 @@ vi.mock('#lib/api/index.ts', async (original) => {
       };
       Object.assign(intake, movedHashes(overlay, state, [moved]));
     },
+    readHomebrewText: async () => typed.text,
+    saveHomebrewFile: async (_f: string, text: string) => type(text),
+    homebrewRepoFolder: async () => null,
+    listBrewDrafts: async () => [],
     getSettings: async () => ({ app: {} }),
     getPreviewData: async () => ({ indexes: {} }),
     getPreviewSiteFiles: async () => ({}),
@@ -144,6 +153,7 @@ function type(text: string): void {
 
 const { updateEntry } = await import('../foundry-update.ts');
 const { FoundryTab } = await import('./foundry-tab.svelte.ts');
+const { ParserController } = await import('./parser-controller.svelte.ts');
 const { SendPage } = await import('./send-page.svelte.ts');
 const { default: UpdateCard } =
   await import('#lib/components/parser/foundry-tab/UpdateCard.svelte');
@@ -342,21 +352,22 @@ const NAMELESS = { activities: [COLD_SAVE] };
 
 const settle = () => new Promise((r) => setTimeout(r, 5));
 /** The tab with the cursor in the entry, and the world read. */
-async function resting() {
+async function resting(
+  editor: Pick<
+    ConstructorParameters<typeof FoundryTab>[0],
+    'saveFirst' | 'fields'
+  > = { saveFirst: async () => '', ...(typed.text && { fields }) },
+) {
   const page = new SendPage('Tallow.json');
-  const tab = new FoundryTab({
-    page,
-    saveFirst: async () => '',
-    ...(typed.text && { fields }),
-  });
+  const tab = new FoundryTab({ page, ...editor });
   await tab.read(1);
   await page.checkWorld(GREYHOLLOW);
   tab.follow({ prop: key.prop, entity: record(), dirty: false });
   return tab;
 }
 /** The same with its Update card open, compared. */
-async function opened() {
-  const tab = await resting();
+async function opened(...of: Parameters<typeof resting>) {
+  const tab = await resting(...of);
   tab.open = 'update';
   await tab.updating.compareOnce();
   expect(tab.updating.problem).toBe('');
@@ -2193,6 +2204,56 @@ describe("a value of Foundry's that the file has a field for", () => {
     expect(tab.updating.result).toMatchObject({ error: '', saved: 1 });
     expect(disk.edits).toMatchObject([{ what: 'Range' }]);
     expect(typed.text).toBe(layout(120));
+  });
+
+  it('goes through the Homebrew Builder itself, there and back', async () => {
+    await edited();
+    vi.stubGlobal('window', {
+      addEventListener() {},
+      removeEventListener() {},
+    });
+    vi.stubGlobal('document', {
+      visibilityState: 'hidden',
+      addEventListener() {},
+      removeEventListener() {},
+    });
+    const ctl = new ParserController({ file: 'Tallow.json', repo: '' });
+    const close = ctl.mount({} as HTMLElement);
+    onTestFinished(() => {
+      close();
+      vi.unstubAllGlobals();
+    });
+    await vi.waitFor(() => expect(ctl.canSave).toBe(true));
+    const tab = await opened(ctl);
+    // As the pane does after each save.
+    const follow = async () => {
+      await tab.read(ctl.diskVersion);
+      await tab.updating.compareOnce();
+    };
+    await follow();
+    tick(tab, 'Range');
+    await press(tab);
+    await follow();
+    expect(tab.updating.result!.error).toBe('');
+    expect(typed.text).toBe(layout(60));
+    expect(listed(tab)).toEqual([]);
+    expect([ctl.dirty, ctl.diskChanged]).toEqual([false, false]);
+
+    // Another program has it open too: nothing is undone until that is looked at.
+    const before = world();
+    type(layout(60).replace('Wax drips', 'Hot wax drips'));
+    await undo(tab);
+    expect(tab.updating.result!.error).toMatch(
+      /nothing was undone. Tallow.json changed on disk/,
+    );
+    expect(world()).toEqual(before);
+    await follow();
+    await undo(tab);
+    await follow();
+    expect(tab.updating.result!.error).toBe('');
+    expect(typed.text).toBe(layout(120).replace('Wax drips', 'Hot wax drips'));
+    expect(listed(tab)).toContainEqual(RANGE);
+    expect(tab.updating.undoable).toBe('');
   });
 
   it("is saved in the app while the editor can't save the file, and offered for it once it can", async () => {
