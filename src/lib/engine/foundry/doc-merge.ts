@@ -244,9 +244,7 @@ function isUnused(
     );
   if (kind !== 'activities' || docType !== 'spell' || isRider) return false;
   const own = /^(activation|duration|range|target)\./.exec(path)?.[1];
-  return (
-    !!own && [a, b].every((d) => valueAt(d, `${own}.override`) === false)
-  );
+  return !!own && [a, b].every((d) => valueAt(d, `${own}.override`) === false);
 }
 
 /** The activities an enchantment brings, which go by their own fields. */

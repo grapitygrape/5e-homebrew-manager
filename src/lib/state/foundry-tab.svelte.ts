@@ -68,8 +68,8 @@
  *   their turn with View's.
  *
  * EDITS SAVED FROM FOUNDRY
- *   Update saves them (`keep`) for what the file has no field for, and both Update and Prepare list and remove them
- *   (`savedEdits`, `removeEdit`). So Prepare can be opened for an entry that has
+ *   Update saves them (`keep`) for what the file has no field for, and both
+ *   Update and Prepare list and remove them (`savedEdits`, `removeEdit`). So Prepare can be opened for an entry that has
  *   some, also when there's nothing to prepare. While their file can't be read
  *   nothing of the book can be prepared, sent or updated, and `nothing` says so.
  *
@@ -1546,7 +1546,12 @@ export class FoundryTab {
     } finally {
       this.#saving = false;
     }
-    while (this.#behind) await this.#catchUp();
+    try {
+      while (this.#behind) await this.#catchUp();
+    } catch (e) {
+      // It's written all the same, which the caller has to know.
+      problem ||= errorText(e);
+    }
     const isRead = this.#read === this.#saved;
     return { problem: problem || page.loadError || (isRead ? '' : BUSY) };
   }

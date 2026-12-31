@@ -2101,9 +2101,7 @@ describe("a value of Foundry's that the file has a field for", () => {
     expect(disk.edits).toEqual([]);
     // Foundry has it already.
     expect(w.log).toEqual([]);
-    expect(cardText(tab)).toContain(
-      'Range is 60 feet away in this file now.',
-    );
+    expect(cardText(tab)).toContain('Range is 60 feet away in this file now.');
     expect(listed(tab)).toEqual([]);
     expect(updateLine(tab)).toBe('Up to date');
     expect(tab.page!.inWorld(tab.row!).is).toBe('sent');
@@ -2150,9 +2148,7 @@ describe("a value of Foundry's that the file has a field for", () => {
     const before = typed.text;
     await press(tab);
     expect(tab.updating.result).toMatchObject({ error: '', saved: 1 });
-    expect(typed.text).toBe(
-      layout(60).replace('Wax drips', 'Hot wax drips'),
-    );
+    expect(typed.text).toBe(layout(60).replace('Wax drips', 'Hot wax drips'));
     expect(disk.edits).toMatchObject([{ what: 'Area' }]);
     expect(JSON.stringify(doc())).toContain('Hot wax');
     expect([reachNow(), listed(tab)]).toEqual(['60', []]);
@@ -2243,9 +2239,7 @@ describe("a value of Foundry's that the file has a field for", () => {
     await settle();
     w.hooks.before = () => undefined;
     expect(tab.updating.result!.error).toBe('Foundry went away.');
-    expect(cardText(tab)).toContain(
-      'Range is 60 feet away in this file now.',
-    );
+    expect(cardText(tab)).toContain('Range is 60 feet away in this file now.');
     expect(typed.text).toBe(layout(60));
     await tab.updating.compareOnce();
     await undo(tab);
