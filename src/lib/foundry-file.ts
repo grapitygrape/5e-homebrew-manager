@@ -17,7 +17,8 @@
  *
  * WHAT IT COSTS
  *   Nothing when the table has nothing for what's listed. Otherwise two builds of
- *   a file with only this entry in it, not the book, and one question to Foundry.
+ *   a file with only this entry in it, not the book, and one question to Foundry;
+ *   each change tried by itself adds one of both. The rest is read once.
  *
  * OTHER ENTRIES
  *   One that copies this one, a magic variant of a base item and a creature with
@@ -54,6 +55,7 @@ import {
 import {
   apiIo,
   brewAsExported,
+  readOnce,
   TRIAL_PACKS,
   type ExportIo,
 } from '#lib/foundry-export.ts';
@@ -173,10 +175,22 @@ function candidates(
   return found;
 }
 
+/** `io` for one trial: what it builds of differs only in the values it tries, so the site's files are the same too. */
+function trialIo(io: ExportIo): ExportIo {
+  const once = readOnce(io);
+  let site: ReturnType<NonNullable<ExportIo['siteFiles']>> | undefined;
+  return {
+    ...once,
+    ...(once.siteFiles && {
+      siteFiles: (brew: Obj) => (site ??= once.siteFiles!(brew)),
+    }),
+  };
+}
+
 /** Tells whether changes of an entry's record come out right: see the header. null: nothing can be tried. */
 async function trialOf(
   c: EntryComparison,
-  io: ExportIo,
+  given: ExportIo,
   loadValidate: () => Promise<Validate | null>,
 ): Promise<{
   all: Candidate[];
@@ -189,6 +203,7 @@ async function trialOf(
       d.doc === entry?.doc && !d.part.length && hasField(entry.prop, unitIn(d)),
   );
   if (!entry || !isAny) return null;
+  const io = trialIo(given);
   const brew = await io.read(to.file);
   const record = placeOfRecord(brew, entry)?.record;
   if (!record || record._copy) return null;

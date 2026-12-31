@@ -374,9 +374,80 @@ describe('a value that stays for the list', () => {
     const [level] = c.differences.filter((d) => d.what === 'Level');
     expect(c.inFile?.map((o) => o.ids)).toEqual([[level.id]]);
   });
+
+  it('one that another entry takes from this one, as that would change with it', async () => {
+    w.file.brew.baseitem = [
+      structuredClone(PLATE),
+      {
+        name: 'Tallow Plate',
+        source: S,
+        _copy: { name: 'Wax Plate', source: S },
+      },
+    ];
+    const row = sendBook(w.file.brew, []).rows.find(
+      (r) => r.name === 'Wax Plate',
+    )!;
+    const target = { file: 'f', clientId: 'c', world: WORLD, row: row.id };
+    await sendTicked({ ...target, clear: false, ticked: 'all' }, w.io);
+    w.edit('Wax Plate', (doc) => put(doc, 'system.weight.value', 40));
+    const c = await offered(() => compareEntry(target, w.io));
+    expect(c.differences.map((d) => d.what)).toEqual(['Weight']);
+    expect(c.inFile).toBeUndefined();
+  });
+
+  it('one that comes from somewhere else by now, as a price from the price list', async () => {
+    const compare = await sent('item', HOOK);
+    w.edit('Wick Hook', (doc) => put(doc, 'system.price.value', 25));
+    const c = await compare();
+    w.io.prices = async () =>
+      ({ rows: [{ name: 'Wick Hook', source: ['*'], cost: 25 }] }) as never;
+    expect(await withFileOffers(c, w.io, async () => null)).toBe(c);
+  });
+
+  it("a reaction's trigger, which would be left with another casting time", async () => {
+    const condition = 'which you take when you are hit';
+    await none(
+      'spell',
+      { ...SPARK, time: [{ number: 1, unit: 'reaction', condition }] },
+      (doc) => put(doc, 'system.activation.type', 'action'),
+    );
+  });
 });
 
 describe('what it costs', () => {
+  it('reads each thing once, however many changes are tried one by one', async () => {
+    const compare = await sent('spell', SPARK);
+    w.edit('Tallow Spark', (doc) => {
+      put(doc, 'system.level', 3);
+      put(doc, 'system.school', 'nec');
+      put(doc, 'system.range.units', 'self');
+      put(doc, 'system.range.value', '');
+    });
+    const c = await compare();
+    const asked: Record<string, number> = {};
+    const count = <F extends (...ask: never[]) => unknown>(
+      name: string,
+      fn: F,
+    ) =>
+      ((...ask: never[]) => {
+        asked[name] = (asked[name] ?? 0) + 1;
+        return fn(...ask);
+      }) as F;
+    const io = {
+      ...w.io,
+      read: count('read', w.io.read),
+      prices: count('prices', async () => ({ rows: [] }) as never),
+      intake: count('intake', async () => null as never),
+      siteFiles: count(
+        'siteFiles',
+        async () => ({ files: [], complete: true }) as never,
+      ),
+    };
+    const got = await withFileOffers(c, io, async () => null);
+    expect(got.inFile).toHaveLength(2);
+    expect(asked).toEqual({ read: 1, prices: 1, intake: 1, siteFiles: 1 });
+  });
+
   it('builds and asks nothing when the table has nothing for what is listed', async () => {
     const compare = await sent('spell', SPARK);
     w.edit('Tallow Spark', (doc) =>

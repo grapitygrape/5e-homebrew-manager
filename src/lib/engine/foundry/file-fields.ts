@@ -141,6 +141,8 @@ const castingTime: Rule = ({ record, target }) => {
     return null;
   const number = counted ? whole(first(target, 'system.activation.value')) : 1;
   if (!number) return null;
+  // What a reaction is taken on would be left with a time that has none.
+  if (isObj(time) && time.condition && type !== 'reaction') return null;
   return change([
     ...set(record, 'time.0.number', number),
     ...set(record, 'time.0.unit', type),
