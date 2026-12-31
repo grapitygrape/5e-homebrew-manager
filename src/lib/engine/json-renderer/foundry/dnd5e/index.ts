@@ -42,6 +42,7 @@ import { featToFoundry } from './feat.ts';
 import { backgroundToFoundry } from './background.ts';
 import { racesToFoundry } from './race.ts';
 import { optionalFeatureToFoundry } from './optionalfeature.ts';
+import { cultBoonToFoundry, rewardToFoundry } from './reward.ts';
 import { plainTableCount, rollTableCount, tablesToFoundry } from './table.ts';
 import { readItem } from '../read/item.ts';
 import { linkDescriptions } from './journal-links.ts';
@@ -237,6 +238,20 @@ export const FOUNDRY_TYPES: FoundryTypeWriter[] = [
     write: optionalFeatureToFoundry,
   },
   {
+    // Blessings, charms, boons, curses and gifts, to drop on a character.
+    key: 'reward',
+    label: 'Rewards',
+    documentName: 'Item',
+    write: rewardToFoundry,
+  },
+  {
+    // What a cult's follower may be given.
+    key: 'boon',
+    label: 'Cult Boons',
+    documentName: 'Item',
+    write: cultBoonToFoundry,
+  },
+  {
     // Roll tables: the file's tables and groups, and the roll tables inside
     // its records and books (`table.ts`).
     key: 'table',
@@ -324,6 +339,7 @@ const CONTENT_KEYS = [
   'hazard',
   'deity',
   'reward',
+  'boon',
   'charoption',
   'action',
   'condition',

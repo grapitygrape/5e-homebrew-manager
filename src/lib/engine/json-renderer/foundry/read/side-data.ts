@@ -91,6 +91,9 @@ export const SIDE_KEYS: Readonly<Record<string, string[]>> = {
   subclassFeature: ['foundrySubclassFeature'],
   feat: ['foundryFeat'],
   optionalfeature: ['foundryOptionalfeature'],
+  reward: ['foundryReward'],
+  // Not in the brew schema: a cult's boon as the manager's own data names it.
+  boon: ['foundryBoon'],
   race: ['foundryRace'],
   raceFeature: ['foundryRaceFeature'],
   // Not in the brew schema, but the import tool reads it.

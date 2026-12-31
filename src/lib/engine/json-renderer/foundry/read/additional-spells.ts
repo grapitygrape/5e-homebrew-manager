@@ -38,7 +38,12 @@ type SpellUse =
   /** `said`: the data has "will". A plain list only names the spells, and
    * creators often write one for spells cast once a rest. */
   | { kind: 'atWill'; said?: true }
-  | { kind: 'daily' | 'rest'; count: number | 'pb'; each: boolean }
+  /** `limited`: so many casts in all, none of them regained (a charm's). */
+  | {
+      kind: 'daily' | 'rest' | 'limited';
+      count: number | 'pb';
+      each: boolean;
+    }
   | { kind: 'ritual' };
 
 export interface FeatureSpell {
@@ -241,7 +246,7 @@ function readSet(block: Raw): AdditionalSpellsReading {
       add(o.will, level, { kind: 'atWill', said: true }, kind);
       add(o._, level, { kind: 'atWill' }, kind);
       add(o.ritual, level, { kind: 'ritual' }, kind);
-      for (const period of ['daily', 'rest'] as const)
+      for (const period of ['daily', 'rest', 'limited'] as const)
         for (const [n, list] of Object.entries((o[period] ?? {}) as Raw)) {
           const count = n === 'pb' ? 'pb' : Number.parseInt(n, 10);
           if (count !== 'pb' && !Number.isFinite(count)) continue;
@@ -253,7 +258,7 @@ function readSet(block: Raw): AdditionalSpellsReading {
           );
         }
       for (const k of Object.keys(o))
-        if (!['will', '_', 'ritual', 'daily', 'rest'].includes(k))
+        if (!['will', '_', 'ritual', 'daily', 'rest', 'limited'].includes(k))
           notes.push(`additionalSpells: "${k}" spells aren't read`);
     }
   }

@@ -34,8 +34,8 @@
  *     creature's type, a feat's category). Anything else stays at the
  *     compendium's top level.
  */
-import { toTitleCase } from '../../core/case.ts';
 import { featCategoryToFull } from '../../core/prerequisite.ts';
+import { toTitleCase } from '../../core/case.ts';
 import { optFeatureTypeToFull } from '../../optionalfeature/format.ts';
 import { stableId } from './ids.ts';
 import type { ExportedDocument, ExportedPack, PackFolder } from './types.ts';
@@ -198,6 +198,12 @@ const metaNames = (meta: Obj, prop: string): Record<string, string> =>
     string
   >;
 
+/** A reward's or a cult boon's type ("Dark Gift"). */
+const rewardLayout: Layout = (doc) => {
+  const type = text(record(doc).type);
+  return type ? [toTitleCase(type)] : undefined;
+};
+
 /** Each compendium's layout, by the brew key its writer has. */
 const LAYOUTS: Record<string, (c: LayoutContext) => Layout> = {
   spell: () => (doc) => {
@@ -236,6 +242,8 @@ const LAYOUTS: Record<string, (c: LayoutContext) => Layout> = {
       );
       return name ? [name] : undefined;
     },
+  reward: () => rewardLayout,
+  boon: () => rewardLayout,
 };
 
 /** A folder's place among its siblings: spell levels in level order,

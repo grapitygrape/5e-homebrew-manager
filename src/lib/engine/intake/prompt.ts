@@ -107,7 +107,7 @@ const itemKeyBlock = (refs: IntakeReference): string =>
   ['ITEM KEYS', ...ITEM_KEY_NOTES.filter(([k]) => refs.itemKeys.includes(k)).map(([, note]) => `  ${note}.`)].join('\n');
 
 /** The kinds whose buttons may spend another feature's uses. */
-const POOL_KINDS: ReadonlySet<string> = new Set(['feature', 'feat', 'species', 'background']);
+const POOL_KINDS: ReadonlySet<string> = new Set(['feature', 'feat', 'reward', 'species', 'background']);
 const poolBlock = (refs: IntakeReference): string => {
   // The name only where the identifier doesn't say it: "monks-focus (Ki)".
   const listed = (rules: '2014' | '2024') =>
@@ -377,8 +377,8 @@ export function conditionContext(texts: Obj[], brew: Obj): string {
     list.length ? [`${head}:\n${list.map((c) => `${str(c.name)}${kind(c)}: ${plain(c.entries).slice(0, 900)}`).join('\n')}`] : [];
   return [
     ...said('CONDITIONS this book defines, that the records name', defs.filter((c) => !rewards.has(c))),
-    // A reward has no document of its own in Foundry: what it does gets there with the record that gives it, or not at all.
-    ...said("REWARDS this book defines, that the records give (Foundry gets no document of one: its effect goes on the record that gives it)", defs.filter((c) => rewards.has(c)), (c) => (str(c.type) ? ` (${str(c.type)})` : '')),
+    // Having a cursed item is having its curse, so it works from the item. One given in play is a feature the GM hands out.
+    ...said("REWARDS this book defines, that the records give (each is also a feature of its own in Foundry, linked from the text. When having the record is having the reward, as a cursed item its curse, put the effect on the record; one handed out later, or picked, stays that feature)", defs.filter((c) => rewards.has(c)), (c) => (str(c.type) ? ` (${str(c.type)})` : '')),
   ].join('\n\n');
 }
 

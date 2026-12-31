@@ -690,6 +690,24 @@ An upgrade is an item (vehicle equipment, or a siege weapon) in a compendium of
 its own, to drop on a vehicle's sheet. The vehicle's lore isn't sent, as a
 creature's isn't.
 
+## Rewards
+
+A reward or a cult's boon is a `feat` item, to drop on a character:
+
+| From the site record | dnd5e |
+| --- | --- |
+| `type`: Blessing, Charm, Epic Boon | Supernatural Gift, with that subtype |
+| `type`: Piety Trait | Piety Trait |
+| any other `type` | Supernatural Gift without a subtype; the text leads with the type |
+| `rarity` | in the text, after the type: a feature has no field for it |
+| `additionalSpells` | casts. A charm's `limited` ones are uses of the charm that never come back |
+| a cult boon's `abilityEntry`, `signatureSpells` | a list before its text |
+
+Each type has a folder. A plain "Boon" gets no subtype: dnd5e's only boon is the
+epic one, and many books have boons for lower levels. The translation says which
+are epic. A used-up charm stays on the sheet with no uses left: nothing in dnd5e
+removes a feature by itself.
+
 ## Where it's built
 
 The readers, the dnd5e writers, the schema reference and `compare.ts` are

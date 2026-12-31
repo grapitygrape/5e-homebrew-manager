@@ -1416,7 +1416,7 @@ describe('items beside side data, a world and the book\'s own rules', () => {
       ...(compendium ? { compendium } : {}),
     });
   const ctx = context(oil);
-  const callOf = (c: typeof ctx) => planIntake(c, emptyIntakeState(), gateAll(c, { all: new Set(c.families.map((f) => f.id)) }))[0];
+  const callOf = (c: typeof ctx) => planIntake(c, emptyIntakeState(), gateAll(c, { all: new Set(c.families.map((f) => f.id)) })).find((x) => x.kind === 'item')!;
   const check = (name: string, rec: Record<string, unknown>, c = ctx) => {
     const res = checkCall(c, callOf(c), `\`\`\`json\n${JSON.stringify({ records: [{ key: { prop: 'item', name, source: S }, verdict: 'change', why: 'x', ...rec }] })}\n\`\`\``);
     const r = res.records.find((x) => x.key.name === name)!;
@@ -1636,7 +1636,7 @@ describe('items beside side data, a world and the book\'s own rules', () => {
     expect(r.errs).toBe('');
   });
 
-  it("gives the text of the book's rewards the records name, which nothing else carries to Foundry", () => {
+  it("gives the text of the book's rewards the records name, with when it belongs on the record", () => {
     const egg = { name: 'Gilt Egg', source: 'TestBrew', rarity: 'rare', wondrous: true, entries: ['Whoever sells it suffers the {@reward Gilt Curse|TestBrew}.'] };
     const reward = [
       { name: 'Gilt Curse', source: 'TestBrew', type: 'Curse', entries: ['A cursed creature has disadvantage on Stealth checks.'] },
@@ -1645,6 +1645,7 @@ describe('items beside side data, a world and the book\'s own rules', () => {
     const own = prepareIntake({ ...items, item: [egg], reward }, { exporter, refs });
     const text = promptForCall(own, callOf(own)).text;
     expect(text).toContain('Gilt Curse (Curse): A cursed creature has disadvantage on Stealth checks.');
+    expect(text).toContain('as a cursed item its curse');
     expect(text).not.toContain('No record names this one');
   });
 

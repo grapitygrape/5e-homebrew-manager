@@ -75,6 +75,7 @@ export const TABLE_HOLDERS = [
   'monster',
   'deity',
   'reward',
+  'boon',
   'object',
   'trap',
   'hazard',

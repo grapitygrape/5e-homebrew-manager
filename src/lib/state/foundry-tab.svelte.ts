@@ -186,6 +186,7 @@ const KIND: Readonly<Record<SendGroup, string>> = {
   species: 'Species',
   background: 'Background',
   feat: 'Feat',
+  reward: 'Reward',
   table: 'Table',
   rule: 'Rule',
   deck: 'Deck',
@@ -195,6 +196,7 @@ const KIND_OF_PROP: Readonly<Record<string, string>> = {
   subclass: 'Subclass',
   optionalfeature: 'Optional feature',
   vehicleUpgrade: 'Vehicle upgrade',
+  boon: 'Cult boon',
   adventure: 'Adventure',
 };
 

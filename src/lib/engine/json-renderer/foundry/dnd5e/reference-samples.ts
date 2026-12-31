@@ -799,6 +799,41 @@ export const SAMPLE_OPTIONAL_FEATURES = [
   },
 ];
 
+/** A charm that casts a spell three times in all, a gift of a type dnd5e has
+ * no word for, and a cult's boon. */
+export const SAMPLE_REWARDS = [
+  {
+    name: 'Charm of the Tide',
+    source: SOURCE,
+    page: 13,
+    type: 'Charm',
+    additionalSpells: [
+      { innate: { _: { limited: { 3: ['tidal mending|samplebook'] } } } },
+    ],
+    entries: [
+      'You can cast {@spell Tidal Mending|SampleBook} as an action. Once used three times, the charm vanishes from you.',
+    ],
+  },
+  {
+    name: 'Gift of the Drowned',
+    source: SOURCE,
+    page: 13,
+    type: 'Dark Gift',
+    entries: ['You can breathe water, and your skin is always wet.'],
+  },
+];
+
+export const SAMPLE_CULT_BOONS = [
+  {
+    name: 'Boon of the Deep',
+    source: SOURCE,
+    page: 14,
+    type: 'Abyssal',
+    abilityEntry: 'Up to a +2 bonus to Constitution',
+    entries: ['The follower hears the tide in its sleep.'],
+  },
+];
+
 /** A generic magic variant: one item that enchants any melee weapon, with
  * charges and a spell it casts. */
 export const SAMPLE_VARIANT = {
@@ -1100,6 +1135,8 @@ export const SAMPLE_BREW = {
   race: SAMPLE_RACES,
   subrace: SAMPLE_SUBRACES,
   optionalfeature: SAMPLE_OPTIONAL_FEATURES,
+  reward: SAMPLE_REWARDS,
+  boon: SAMPLE_CULT_BOONS,
   table: SAMPLE_TABLES,
   condition: SAMPLE_CONDITIONS,
   variantrule: SAMPLE_VARIANT_RULES,

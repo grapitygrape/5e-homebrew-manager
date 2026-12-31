@@ -23,8 +23,8 @@ export const EXPORT_FLAG = 'export';
 /**
  * The compendia in a book's sidebar folder, top to bottom, by export key:
  * the book and its rules first, then character options (classes with their
- * optional features, species, backgrounds, feats), spells with their lists,
- * items, creatures, then tables with the decks and their cards. A key not
+ * optional features, species, backgrounds, feats, rewards), spells with their
+ * lists, items, creatures, vehicles, then tables with the decks and their cards. A key not
  * listed goes after these.
  */
 export const PACK_ORDER = [
@@ -36,10 +36,14 @@ export const PACK_ORDER = [
   'race',
   'background',
   'feat',
+  'reward',
+  'boon',
   'spell',
   'spellList',
   'item',
   'monster',
+  'vehicle',
+  'vehicleUpgrade',
   'table',
   'deck',
   'card',

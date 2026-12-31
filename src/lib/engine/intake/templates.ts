@@ -127,7 +127,7 @@ EFFECT  { foundryId: "short id (letters and digits, up to 16)", name: "...", sta
 
 /** Changing another item, for the kinds that do: the other kinds' prompts leave
  * the enchant type out. The change keys follow it (`itemKeyBlock` in prompt.ts). */
-export const ENCHANT_KINDS: ReadonlySet<string> = new Set(['item', 'spell', 'feature', 'feat']);
+export const ENCHANT_KINDS: ReadonlySet<string> = new Set(['item', 'spell', 'feature', 'feat', 'reward']);
 export const ENCHANT = `ENCHANTING (changing an item: the user drops the item they choose on the chat card)
 enchant  effects: [ { foundryId: "<an ENCHANTMENT's>", riders: { effect: [ { foundryId: "<an EFFECT's>" } ] } } ]   // riders: only for what the item's bearer has meanwhile
          restrictions: { type: "weapon" | "equipment" (armor, a shield, clothes) | "consumable" (ammunition) | "tool" | "loot" | "container", categories: [ENUM item subtype], properties: [ENUM property, any of them], allowMagical: true }   // leave allowMagical out only when the text says nonmagical. One type each: a weapon or ammunition takes two activities with the same enchantment
@@ -169,6 +169,7 @@ export const NATIVE_FIELDS: Readonly<Record<string, readonly string[]>> = {
   subclass: ['additionalSpells', 'optionalfeatureProgression', 'casterProgression', 'spellcastingAbility'],
   feat: ['additionalSpells'],
   optionalfeature: ['additionalSpells'],
+  reward: ['additionalSpells'],
 };
 
 const SPELLS_HOW = `"additionalSpells" holds the spells a record teaches or always prepares, which are then cast with slots: [{ "ability": "cha" (only when the text names one; a choice is {"choose": ["int", "wis", "cha"]}), "prepared": { "3": ["bless|phb", "shield|phb"], "5": [...] } }], each spell as its tag names it ("name|source"), by the level it comes at ("_" for from the start), "known" instead of "prepared" for spells learned; { "daily": { "1": ["bless|phb"] } } in place of the list when the text also gives a casting without a slot each Long Rest ("rest" for a Short or Long one). A spell the player picks ("one cantrip from the bard spell list") is { "choose": "level=0|class=Bard", "count": 1 } in place of its name (add "|school=E" when the text limits the school). A leveled spell in a plain list, also under "innate", takes a slot each time, so one the text gives without a slot needs its "daily" or "rest", or { "will": [...] } for one cast at will: { "innate": { "1": { "will": ["detect magic|phb"] }, "3": { "daily": { "1": ["sleep|phb"] } } } }. They are granted from it, so write no button for them.`;
@@ -184,7 +185,7 @@ const FEATURE_HOW = `On a feature, a proficiency that becomes Expertise for who 
 const SCALES_HOW = `SCALES: a number that grows with class level in the feature's prose and isn't a CONTEXT scale value ("10 feet, 15 feet at 14th level"): give "scales": [{ "identifier": "kebab-case", "type": "number" | "dice" | "distance", "scale": { "<level>": value, ... }, "quote" }], and use it in formulas as @scale.<the feature's identifier from its reading>.<identifier>. A distance scale's value is a number of feet; a dice scale's is "1d6".`;
 
 const native = (props: string[]) =>
-  `${NATIVE_HOW}\n${props.map((p) => `  ${p}: ${NATIVE_FIELDS[p].join(', ')}`).join('\n')}${props.some((p) => ['subclass', 'feat', 'race', 'background'].includes(p)) ? `\n${SPELLS_HOW}` : ''}${props.some((p) => ['race', 'background'].includes(p)) ? `\n${LANGUAGES_HOW}` : ''}${props.includes('class') ? `\n${CLASS_HOW}\n${FEATURE_HOW}` : ''}`;
+  `${NATIVE_HOW}\n${props.map((p) => `  ${p}: ${NATIVE_FIELDS[p].join(', ')}`).join('\n')}${props.some((p) => ['subclass', 'feat', 'reward', 'race', 'background'].includes(p)) ? `\n${SPELLS_HOW}` : ''}${props.some((p) => ['race', 'background'].includes(p)) ? `\n${LANGUAGES_HOW}` : ''}${props.includes('class') ? `\n${CLASS_HOW}\n${FEATURE_HOW}` : ''}`;
 
 export const KIND_GUIDES: Readonly<Record<string, string>> = {
   spell: `KIND: spells
@@ -313,6 +314,18 @@ Look for:
 - spells it teaches or always prepares, when the record has no "additionalSpells" of its own: that native field. Spells it casts by itself ("once without a spell slot", "at will") are casts;
 - other advancement: leftOut.
 {{NATIVE}}`,
+  reward: `KIND: rewards and boons
+Each record is something a character is given in play: a blessing, a charm, a boon, a curse, a dark gift, a graft, a title. It becomes a feature on that character's sheet. A record with the key prop "boon" is what a cult gives its followers: "the cultist" or "the creature" in its text is whoever has it. The converter reads its spells field and regular phrasing ("as a Bonus Action", "once per Long Rest").
+Look for:
+- what it does when used: an activity (attack, save, damage, healing, utility), with its activation and any limited use;
+- what it gives all the time: an effect with "transfer": true. A score that "increases by 2, to a maximum of 22" is "add" "2" on "system.abilities.con.value" and "upgrade" "22" on "system.abilities.con.max";
+- what it takes: a curse's or a bargain's cost, a weakness, a lowered maximum, as much as its gift;
+- one that changes in stages, or is true only at times ("after 2 weeks", "while in sunlight"): an effect for each stage or state, "disabled": true, named for when to turn it on;
+- one that is gone once used ("the charm vanishes from you"): system "uses" with that many as "max" and no recovery, each button spending "itemUses". One that ends by time says so in a leftOut: nothing removes it from the sheet;
+- a boon its text or its book calls epic, or gives past 20th level: "system": {"type": {"value": "supernaturalGift", "subtype": "epicBoon"}};
+- spells it lets the character cast, when the record has no "additionalSpells" of its own: that native field, under "innate", { "limited": { "3": ["conjure animals|phb"] } } for three casts in all, none coming back; "3e" when each spell of a list has its three. A spell cast in its own way ("with a save DC of 20", "only on yourself") is a cast activity instead;
+- what the GM and the players only talk about (a title's rank, a building and its costs, a story to play out): "keep".
+{{NATIVE}}`,
 };
 
 /** The kind's guide with its native and scales parts filled in. */
@@ -327,6 +340,8 @@ export function kindGuide(kind: string): string {
           ? ['background']
           : kind === 'feat'
             ? ['feat', 'optionalfeature']
+            : kind === 'reward'
+              ? ['reward']
             : [];
   return g
     .replace('{{NATIVE}}', nativeProps.length ? native(nativeProps) : '')
@@ -344,4 +359,5 @@ export const EXAMPLE_KIND: Readonly<Record<string, string>> = {
   species: 'species',
   background: 'feature',
   feat: 'feature',
+  reward: 'feature',
 };

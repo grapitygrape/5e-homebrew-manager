@@ -2516,6 +2516,62 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
     ]),
   },
   {
+    id: 'reward',
+    label: 'Reward',
+    group: 'Items',
+    document: 'Item',
+    foundryType: 'feat',
+    brewKeys: ['reward', 'boon'],
+    summary:
+      'A reward (a blessing, a charm, a boon, a curse, a dark gift) or a cult\'s boon, as a feature to drop on a character: written like a feat, of dnd5e\'s kind "Supernatural Gift". Its text leads with the type when dnd5e has no word for it.',
+    fields: itemFields([
+      {
+        path: 'system.type.value',
+        type: '"supernaturalGift" | "pietyTrait"',
+        description: 'The kind of feature.',
+        from: 'type',
+      },
+      {
+        path: 'system.type.subtype',
+        type: '"blessing" | "charm" | "epicBoon" | ""',
+        description:
+          'For a "Blessing", a "Charm" and an "Epic Boon"; empty for any other type.',
+        from: 'type',
+      },
+      {
+        path: 'system.prerequisites.level',
+        type: 'number | null',
+        description: 'null: a reward has none.',
+      },
+      {
+        path: 'system.prerequisites.repeatable',
+        type: 'boolean',
+        description: 'false.',
+      },
+      {
+        path: 'system.requirements',
+        type: 'string',
+        description: 'Empty.',
+      },
+      { path: 'system.properties', type: 'string[]', description: 'Empty.' },
+      ...FEATURE_USE.map((f) =>
+        f.path === 'system.uses.max'
+          ? {
+              ...f,
+              description: `${f.description} A charm's casts too, when none of them come back.`,
+              from: `${f.from ?? 'entries'}, additionalSpells[].innate.limited`,
+            }
+          : f,
+      ),
+      {
+        path: 'system.advancement',
+        type: 'object',
+        description: 'Empty when it teaches no spells.',
+      },
+      ADVANCEMENT,
+    ]),
+  },
+  {
     id: 'background',
     label: 'Background',
     group: 'Items',

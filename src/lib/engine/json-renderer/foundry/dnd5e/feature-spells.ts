@@ -67,13 +67,19 @@ import type {
 } from './types.ts';
 
 const usesOf = (use: FeatureSpell['use']) =>
-  use.kind === 'daily' || use.kind === 'rest'
+  use.kind === 'daily' || use.kind === 'rest' || use.kind === 'limited'
     ? {
         max: use.count === 'pb' ? '@prof' : String(use.count),
         spent: 0,
-        recovery: [
-          { period: use.kind === 'daily' ? 'lr' : 'sr', type: 'recoverAll' },
-        ],
+        recovery:
+          use.kind === 'limited'
+            ? []
+            : [
+                {
+                  period: use.kind === 'daily' ? 'lr' : 'sr',
+                  type: 'recoverAll',
+                },
+              ],
       }
     : null;
 
@@ -147,7 +153,7 @@ const spellConfig = (
     ability,
     uses: {
       max: uses?.max ?? '',
-      per: uses ? uses.recovery[0].period : '',
+      per: uses?.recovery[0]?.period ?? '',
       requireSlot: false,
     },
     prepared,

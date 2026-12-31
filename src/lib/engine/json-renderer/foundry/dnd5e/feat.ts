@@ -34,6 +34,7 @@ import {
   fieldChanges,
   mergeChanges,
   readFeatureText,
+  type FeatureUses,
 } from '../read/feature-text.ts';
 import { featureData } from './feature-activities.ts';
 import {
@@ -46,6 +47,7 @@ import {
   mergeSpellSets,
   readAdditionalSpells,
   readAdditionalSpellSets,
+  type FeatureSpell,
 } from '../read/additional-spells.ts';
 import { renderEntry } from '../../api/index.ts';
 import {
@@ -168,6 +170,27 @@ export interface FeatDocumentOptions {
   id: string;
   type: { value: string; subtype: string };
   exporter: string;
+  /** Lines before its text (a reward's type), which nothing is read from. */
+  lead?: unknown[];
+}
+
+/**
+ * The uses of a charm: its casts, when none come back and they are all the
+ * same ones (one spell, or several that share them). dnd5e keeps a charm's on
+ * the charm, where the sheet counts them.
+ */
+function limitedUses(cast: FeatureSpell[]): FeatureUses | undefined {
+  const [first] = cast;
+  if (first?.use.kind !== 'limited') return undefined;
+  const { count, each } = first.use;
+  if (cast.length > 1 && each) return undefined;
+  const same = cast.every(
+    ({ use }) =>
+      use.kind === 'limited' && use.count === count && use.each === each,
+  );
+  if (!same) return undefined;
+  const max = count === 'pb' ? '@prof' : String(count);
+  return { max, recovery: [], casting: true };
 }
 
 /**
@@ -190,7 +213,10 @@ export function featDocument(
   // "Cast it once without a spell slot" with no spell named (one chosen
   // later): the uses belong to a cast activity there's no spell for.
   const { granted, cast } = learnedSpells(spells, ctx);
-  const uses = text.uses?.casting && !cast.length ? undefined : text.uses;
+  const uses =
+    text.uses?.casting && !cast.length
+      ? undefined
+      : (text.uses ?? limitedUses(cast));
   const does = featureData(id, r.name, {
     ...text,
     uses,
@@ -225,7 +251,13 @@ export function featDocument(
     type: 'feat',
     system: {
       description: {
-        value: renderEntry(rec.entries ?? [], 'foundry'),
+        value: renderEntry(
+          [
+            ...(opts.lead ?? []),
+            ...((rec.entries ?? []) as unknown[]),
+          ] as never,
+          'foundry',
+        ),
         chat: '',
       },
       source: {

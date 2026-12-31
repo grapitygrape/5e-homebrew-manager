@@ -48,7 +48,8 @@ export type IntakeKind =
   | 'feature'
   | 'species'
   | 'background'
-  | 'feat';
+  | 'feat'
+  | 'reward';
 
 export interface IntakeRecord {
   /** The record whose document holds this one's text: a feature another one
@@ -121,6 +122,9 @@ export const SIDE_ARRAY: Readonly<Record<string, string>> = {
   subclassFeature: 'foundrySubclassFeature',
   feat: 'foundryFeat',
   optionalfeature: 'foundryOptionalfeature',
+  reward: 'foundryReward',
+  // Only in the overlay, as a vehicle's.
+  boon: 'foundryBoon',
   // A subrace's document is a species'. (Before `race`, which the array is named for.)
   subrace: 'foundryRace',
   race: 'foundryRace',
@@ -682,6 +686,8 @@ export function brewFamilies(brew: Obj, resolved?: ResolvedRecords, shown: Obj =
     ...single(brew, ['feat'], 'feat', 'feat', resolved),
     ...backgroundFamilies(brew, of, resolved),
     ...single(brew, ['optionalfeature'], 'feat', 'optional feature', resolved),
+    ...single(brew, ['reward'], 'reward', 'reward', resolved),
+    ...single(brew, ['boon'], 'reward', 'cult boon', resolved),
     ...single(brew, ['spell'], 'spell', 'spell', resolved),
     ...single(brew, ['item', 'baseitem', 'magicvariant'], 'item', 'item', resolved),
     ...creatureFamilies(brew, resolved),

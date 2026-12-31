@@ -1710,7 +1710,9 @@ export function checkReply(
         const back = Array.isArray(u.recovery) ? u.recovery : Array.isArray(ourUses.recovery) ? ourUses.recovery : [];
         // One that waits for days or longer has none in dnd5e: the text says when (rebuild decision 101).
         const long = /\b(?:again|recharge\w*|regain\w*)\b[^.]*\b(?:(?:\w+|\d) (?:days|weeks|months|years|tendays)|an? (?:week|tenday|month|year|century))\b/i.test(plain);
-        if (u.max && !back.length && finalType !== 'consumable' && !long)
+        // A charm is gone once it is used up.
+        const gone = input.key.prop === 'reward' && !/\b(?:rest|dawn)\b/i.test(plain);
+        if (u.max && !back.length && finalType !== 'consumable' && !long && !gone)
           c.warnings.push(`${where}: uses with no recovery, so nothing brings them back`);
       }
       if (isObj(system.damage)) c.damage(`${where} weapon damage`, [system.damage.base, system.damage.versatile]);
@@ -1817,8 +1819,8 @@ export function checkReply(
       // An empty list of effects says the item has none; the schema wants one left out.
       const { effects: listed, ...rest } = result.side?.entry ?? {};
       const shown = Array.isArray(listed) && !listed.length ? rest : result.side?.entry;
-      // A vehicle's own has no place in a file (families.ts `SIDE_ARRAY`), so the schema knows none.
-      if (result.side && result.side.array !== 'foundryVehicle')
+      // A vehicle's own and a cult boon's have no place in a file (families.ts `SIDE_ARRAY`), so the schema knows none.
+      if (result.side && !['foundryVehicle', 'foundryBoon'].includes(result.side.array))
         for (const m of opts
           .validate({ _meta: meta, [result.side.array]: [shown] })
           .filter((m) => !fileOwn.has(m))

@@ -119,10 +119,12 @@ function inlineNode(n: Inline): string {
   }
 }
 
-/** A title as a bold lead-in, ending in one period. */
+/** A title as a bold lead-in, ending in one period, or in the mark it ends
+ * with already ("Cost:"), as the site has it. */
 const lead = (title: Inline[]) => {
-  const html = foundryInline(title).replace(/\.$/, '');
-  return `<strong>${html}.</strong> `;
+  const html = foundryInline(title);
+  const ended = /(?:[.,!?;:"]|&quot;)$/.test(html.replace(/<[^>]*>/g, ''));
+  return `<strong>${html}${ended ? '' : '.'}</strong> `;
 };
 
 /** Blocks as description HTML. A titled section or list item leads its
