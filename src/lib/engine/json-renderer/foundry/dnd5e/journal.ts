@@ -164,7 +164,7 @@ const LEFT_OUT: Record<string, [string, string]> = {
 };
 
 /** What a chapter's pages hold that a journal page can't show. */
-function leftOut(items: unknown): string[] {
+export function leftOut(items: unknown): string[] {
   const counts = new Map<string, number>();
   const walk = (n: unknown): void => {
     if (Array.isArray(n)) return n.forEach(walk);

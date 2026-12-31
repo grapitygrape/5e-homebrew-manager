@@ -939,6 +939,107 @@ export const SAMPLE_VARIANT_RULES = [
   },
 ];
 
+/** What dnd5e has no document for: a journal page each. The item group's
+ * items are the file's own. */
+export const SAMPLE_ACTIONS = [
+  {
+    name: 'Bail Water',
+    source: SOURCE,
+    page: 31,
+    time: [{ number: 1, unit: 'action' }],
+    entries: ['You scoop water out of a boat you stand in.'],
+  },
+];
+export const SAMPLE_CULTS = [
+  {
+    name: 'Cult of the Undertow',
+    source: SOURCE,
+    page: 33,
+    type: 'Drowned',
+    goal: { entry: 'To bring the sea inland.' },
+    cultists: { entry: 'Smugglers, {@creature Reef Warden|SampleBook}s' },
+    entries: ['Its followers meet at the lowest tide.'],
+  },
+];
+export const SAMPLE_DEITIES = [
+  {
+    name: 'Old Brine',
+    source: SOURCE,
+    page: 34,
+    pantheon: 'Shorefolk',
+    title: 'keeper of wrecks',
+    alignment: ['N'],
+    domains: ['Tempest'],
+    symbol: 'A ring of salt',
+    entries: ['Sailors pour out a cup for Old Brine before a voyage.'],
+  },
+];
+export const SAMPLE_LANGUAGES = [
+  {
+    name: 'Tidal',
+    source: SOURCE,
+    page: 34,
+    type: 'exotic',
+    typicalSpeakers: ['Merfolk'],
+    script: 'Elvish',
+    entries: [
+      'The followers of {@deity Old Brine|Shorefolk|SampleBook} pray in it.',
+    ],
+  },
+];
+
+/** A page for a family of items, each an item of its own. */
+export const SAMPLE_ITEM_GROUP = {
+  name: 'Tidal Regalia',
+  source: SOURCE,
+  page: 21,
+  type: 'OTH',
+  rarity: 'varies',
+  items: ['Coral Circlet|SampleBook', 'Ring of Rising Tides|SampleBook'],
+  entries: ['The regalia was cut from one reef.'],
+};
+
+/** One with an order dnd5e runs and room to grow, and one whose order it has
+ * no word for. */
+export const SAMPLE_FACILITIES = [
+  {
+    name: 'Salt Works',
+    source: SOURCE,
+    page: 35,
+    facilityType: 'special',
+    level: 9,
+    space: ['roomy', 'vast'],
+    hirelings: [
+      { exact: 2, space: 'roomy' },
+      { exact: 4, space: 'vast' },
+    ],
+    orders: ['harvest'],
+    entries: [
+      'Pans of brine dry in the sun here.',
+      {
+        type: 'entries',
+        name: 'Harvest: Salt',
+        entries: [
+          'When you issue the Harvest order to this facility, its hirelings gather salt worth 100 GP over 7 days.',
+        ],
+      },
+    ],
+  },
+  {
+    name: 'Signal Tower',
+    source: SOURCE,
+    page: 35,
+    facilityType: 'special',
+    level: 5,
+    space: ['cramped'],
+    hirelings: [{ exact: 1 }],
+    orders: ['signal'],
+    entries: [
+      'When you issue the Signal order, the tower calls every ship within 10 miles.',
+    ],
+  },
+];
+
 export const SAMPLE_DECK = {
   name: 'Deck of Currents',
   source: SOURCE,
@@ -1226,11 +1327,17 @@ export const SAMPLE_BREW = {
   subrace: SAMPLE_SUBRACES,
   optionalfeature: SAMPLE_OPTIONAL_FEATURES,
   charoption: SAMPLE_CHAROPTIONS,
+  facility: SAMPLE_FACILITIES,
   reward: SAMPLE_REWARDS,
   boon: SAMPLE_CULT_BOONS,
   table: SAMPLE_TABLES,
   condition: SAMPLE_CONDITIONS,
   variantrule: SAMPLE_VARIANT_RULES,
+  action: SAMPLE_ACTIONS,
+  cult: SAMPLE_CULTS,
+  deity: SAMPLE_DEITIES,
+  language: SAMPLE_LANGUAGES,
+  itemGroup: [SAMPLE_ITEM_GROUP],
   deck: [SAMPLE_DECK],
   card: SAMPLE_CARDS,
   book: [SAMPLE_BOOK],

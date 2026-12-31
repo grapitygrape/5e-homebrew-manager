@@ -99,6 +99,7 @@ export const KIND_LABEL: Readonly<Record<string, string>> = {
   vehicle: 'Vehicles',
   reward: 'Rewards and boons',
   charoption: 'Character options',
+  facility: 'Bastion facilities',
   trap: 'Traps and objects',
   feature: 'Features',
   species: 'Species',

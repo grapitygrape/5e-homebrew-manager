@@ -51,9 +51,10 @@ import { racesToFoundry } from './race.ts';
 import { optionalFeatureToFoundry } from './optionalfeature.ts';
 import { cultBoonToFoundry, rewardToFoundry } from './reward.ts';
 import { charoptionToFoundry } from './charoption.ts';
+import { facilityToFoundry } from './facility.ts';
 import { plainTableCount, rollTableCount, tablesToFoundry } from './table.ts';
 import { readItem } from '../read/item.ts';
-import { linkDescriptions } from './journal-links.ts';
+import { linkDescriptions, RULE_KINDS } from './journal-links.ts';
 import { rulesToFoundry } from './journal-rules.ts';
 import { deckJournalsToFoundry, decksToFoundry, linkedDecks } from './deck.ts';
 import { booksToFoundry } from './journal.ts';
@@ -272,6 +273,13 @@ export const FOUNDRY_TYPES: FoundryTypeWriter[] = [
     write: charoptionToFoundry,
   },
   {
+    // For the Bastion tab of a character's sheet.
+    key: 'facility',
+    label: 'Bastion Facilities',
+    documentName: 'Item',
+    write: facilityToFoundry,
+  },
+  {
     // Blessings, charms, boons, curses and gifts, to drop on a character.
     key: 'reward',
     label: 'Rewards',
@@ -296,14 +304,15 @@ export const FOUNDRY_TYPES: FoundryTypeWriter[] = [
     total: rollTableCount,
   },
   {
-    // Conditions, diseases, statuses and variant rules: a journal entry for
-    // each kind, a rule page for each record; and one for the tables that
-    // aren't rolled on (`journal-rules.ts`).
+    // Conditions, diseases, statuses and variant rules, and what dnd5e has no
+    // document for (actions, cults, deities, languages, item groups): a
+    // journal entry for each kind, a page for each record; and one for the
+    // tables that aren't rolled on (`journal-rules.ts`).
     key: 'variantrule',
     label: 'Rules',
     documentName: 'JournalEntry',
     writeAll: rulesToFoundry,
-    covers: ['condition', 'disease', 'status'],
+    covers: RULE_KINDS.filter((k) => k !== 'variantrule'),
     inside: plainTableCount,
   },
   {
@@ -379,6 +388,9 @@ const CONTENT_KEYS = [
   'condition',
   'disease',
   'table',
+  // No writer, and none planned.
+  'psionic',
+  'recipe',
 ];
 
 /** The files a `_copy` may name besides the file itself, as `resolveFile`

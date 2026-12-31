@@ -21,6 +21,8 @@
  *     `{@disease}`, `{@status}` to the file's own records, in the export's
  *     compendia (`ctx.packs`, else `world.unlinked`, noted). Conditions
  *     the file doesn't define stay dnd5e's `&Reference`.
+ *   - `{@action}`, `{@cult}`, `{@deity}` and `{@language}` to the file's own,
+ *     a page beside the rules; `{@item}` naming an item group, to the group's.
  *   - `{@card}` to its page in the Cards compendium (`ctx.packs.card`),
  *     when a deck the export writes holds it: the file's, or one a card
  *     tag brings from a dependency or the site (`decksToWrite`); the deck
@@ -75,6 +77,7 @@ import { isGenericVariant, variantId } from './magic-variant.ts';
 import { optionalFeatureId } from './optionalfeature.ts';
 import { rewardId } from './reward.ts';
 import { charoptionId } from './charoption.ts';
+import { facilityId } from './facility.ts';
 import { LORE_PROPS, loreEntries } from './lore.ts';
 import { lineageId, raceId, speciesName } from './race.ts';
 import { spellId } from './spell.ts';
@@ -109,12 +112,18 @@ export const tableId = (source: string, name: string): string =>
 export const deckId = (source: string, name: string): string =>
   stableId(`deck:${lower(source)}:${lower(name)}`);
 
-/** The rule journals: one entry for each kind, a page for each record. */
+/** The rule journals: one entry for each kind, a page for each record. The
+ * kinds dnd5e has no document for (a deity, a language) are pages here too. */
 export const RULE_KINDS = [
   'condition',
   'disease',
   'status',
   'variantrule',
+  'action',
+  'cult',
+  'deity',
+  'language',
+  'itemGroup',
 ] as const;
 export type RuleKind = (typeof RULE_KINDS)[number];
 
@@ -133,6 +142,13 @@ export const rulePageId = (
   source: string,
   name: string,
 ): string => stableId(`${kind}:${lower(source)}:${lower(name)}`);
+
+/** What tells a record of its kind and source from the others: a deity's
+ * pantheon too, as two can have a god of the same name. */
+export const rulePageName = (kind: RuleKind, rec: Entity): string =>
+  kind === 'deity' && rec.pantheon
+    ? `${str(rec.name)}|${str(rec.pantheon)}`
+    : str(rec.name);
 
 /** A journal page's UUID; the entry's when the landing has no page. */
 export const pageUuid = (pack: string | undefined, at: Landing): string => {
@@ -284,6 +300,12 @@ export function ownRecordLink(
         ? item('charoption', charoptionId(str(r.source), str(r.name)))
         : null;
     }
+    case 'facility': {
+      const r = find('facility');
+      return r
+        ? item('facility', facilityId(str(r.source), str(r.name)))
+        : null;
+    }
     case 'reward':
     case 'boon': {
       const r = find(tag);
@@ -398,6 +420,11 @@ export function fileLinks(
   };
   const has = (prop: string, name: string, source: string) =>
     ctx.hasRecord?.(prop, name, source) ?? false;
+  const rulesPage = (kind: RuleEntryKind, source: string, name: string) =>
+    pageUuid(pack(RULES_PACK_KEY), {
+      entryId: rulesEntryId(kind),
+      pageId: rulePageId(kind, source, name),
+    });
   // Each card the decks the export writes hold, at its page.
   let cards: Map<string, Entity> | undefined;
   const cardAt = (name: string, set: string, source: string) => {
@@ -481,10 +508,7 @@ export function fileLinks(
           // One that isn't rolled on is a page beside the rules.
           const uuid = isRollTable(readRollTable(t))
             ? compendiumUuid(pack('table'), tableId(src, name), 'RollTable')
-            : pageUuid(pack(RULES_PACK_KEY), {
-                entryId: rulesEntryId('table'),
-                pageId: rulePageId('table', src, name),
-              });
+            : rulesPage('table', src, name);
           return { uuid, text };
         }
         case 'deck':
@@ -505,16 +529,33 @@ export function fileLinks(
         case 'variantrule':
         case 'condition':
         case 'disease':
-        case 'status': {
-          if (!has(tag, name, src)) return null;
-          const at = {
-            entryId: rulesEntryId(tag),
-            pageId: rulePageId(tag, src, name),
-          };
-          return { uuid: pageUuid(pack(RULES_PACK_KEY), at), text };
+        case 'status':
+        case 'action':
+        case 'cult':
+        case 'language':
+          return has(tag, name, src)
+            ? { uuid: rulesPage(tag, src, name), text }
+            : null;
+        case 'deity': {
+          // {@deity Name|Pantheon|Source}; the site's own default pantheon.
+          const pantheon = lower(parts[1] || 'Forgotten Realms');
+          const named = (ctx.records?.('deity') ?? []).filter(
+            (d) =>
+              !d._copy &&
+              lower(d.name) === lower(name) &&
+              lower(d.source) === lower(src),
+          );
+          const r =
+            named.find((d) => lower(d.pantheon) === pantheon) ??
+            (named.length === 1 ? named[0] : undefined);
+          return r
+            ? { uuid: rulesPage(tag, src, rulePageName(tag, r)), text }
+            : null;
         }
         case 'item':
-          return world(findGear(ctx, name, src));
+          return has('itemGroup', name, src)
+            ? { uuid: rulesPage('itemGroup', src, name), text }
+            : world(findGear(ctx, name, src));
         case 'class': {
           // A class tag naming a subclass shows the subclass: link it, by
           // the name shown ("Fiend Patron"), else its short name; one the

@@ -2625,6 +2625,7 @@ const PACK_OF: Readonly<Record<string, string>> = {
   feat: 'feat',
   optionalfeature: 'optionalfeature',
   charoption: 'charoption',
+  facility: 'facility',
   reward: 'reward',
   boon: 'boon',
   race: 'race',

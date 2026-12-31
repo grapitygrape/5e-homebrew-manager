@@ -749,6 +749,32 @@ The text leads with the type, and each type has a folder. The features an option
 lists or shows, such as a transformation's boons and flaws, are links: the player
 adds one when the character gains it.
 
+## Bastion facilities
+
+One is a `facility` item, for the Bastion tab of a character's sheet. dnd5e issues
+its order, counts the days and takes the payment:
+
+| From the site record | dnd5e |
+| --- | --- |
+| `facilityType` | special or basic; one of dnd5e's own by name ("Smithy") has its label |
+| `level` | the level it needs; 5 when the record gives none |
+| `space` | its size is the first one; a special facility that lists more can be enlarged |
+| `hirelings` | how many it has at that size |
+| `orders` | its order. dnd5e has room for one, and knows craft, empower, harvest, maintain, recruit, research and trade. Any other is a button |
+
+What only the text says is the translation's: how many defenders it houses, what it
+trades and at what profit, a charm or a benefit it gives.
+
+## Journal pages
+
+dnd5e has no document for a deity, a language, a cult, an action or an item group (a
+page about a family of items, each of which is an item of its own). Each is a page in
+the Rules compendium, in a journal for its kind, led by what the site shows beside its
+text: a deity's alignment and domains, a language's speakers and script, an action's
+time. An item group's page links its items. A mention of one in any other entry's text
+links to its page. Pictures (a deity's symbol) aren't sent, and the journal's notes
+say how many.
+
 ## Records shown in the text
 
 Where a record's text shows another one in place (`statblock`), a description

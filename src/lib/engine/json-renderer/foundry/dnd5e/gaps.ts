@@ -904,8 +904,10 @@ function overspent(d: Raw, acts: Raw[]): string | undefined {
     : undefined;
 }
 
-/** The types of a physical item. */
+/** The types of a physical item, and a facility, whose text no code reads
+ * either. */
 const GEAR = new Set([
+  'facility',
   'weapon',
   'equipment',
   'consumable',
@@ -1429,7 +1431,9 @@ export function addRecordsAndGaps(
             : undefined,
         told:
           !!o &&
-          (ITEM_PROPS.has(o.prop) || TRAP_PROPS.has(o.prop)) &&
+          (ITEM_PROPS.has(o.prop) ||
+            TRAP_PROPS.has(o.prop) ||
+            o.prop === 'facility') &&
           ['activities', 'effects', 'system'].some(
             (k) => side?.peek(o.prop, o.record)?.data[k] != null,
           ),

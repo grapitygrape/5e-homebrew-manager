@@ -53,6 +53,7 @@ export type IntakeKind =
   | 'feat'
   | 'reward'
   | 'charoption'
+  | 'facility'
   | 'trap';
 
 export interface IntakeRecord {
@@ -132,6 +133,7 @@ export const SIDE_ARRAY: Readonly<Record<string, string>> = {
   reward: 'foundryReward',
   // Only in the overlay, as a cult boon's and a vehicle's.
   charoption: 'foundryCharoption',
+  facility: 'foundryFacility',
   // Only in the overlay, as a vehicle's.
   boon: 'foundryBoon',
   // A subrace's document is a species'. (Before `race`, which the array is named for.)
@@ -729,6 +731,7 @@ export function brewFamilies(brew: Obj, resolved?: ResolvedRecords, shown: Obj =
     ...backgroundFamilies(brew, of, resolved),
     ...single(brew, ['optionalfeature'], 'feat', 'optional feature', resolved),
     ...single(brew, ['charoption'], 'charoption', 'character option', resolved),
+    ...single(brew, ['facility'], 'facility', 'bastion facility', resolved),
     ...single(brew, ['reward'], 'reward', 'reward', resolved),
     ...single(brew, ['boon'], 'reward', 'cult boon', resolved),
     ...single(brew, ['spell'], 'spell', 'spell', resolved),

@@ -35,6 +35,7 @@
 import { isObj, type Obj } from '../../util.ts';
 import type { SavedEdit } from './saved-edits.ts';
 import { plainTables } from '../json-renderer/foundry/index.ts';
+import { RULE_KINDS } from '../json-renderer/foundry/dnd5e/journal-links.ts';
 import { subraceName } from '../json-renderer/race/resolve.ts';
 import { CREATURE_PARTS, leadsOf, mayShare, SIDE_ARRAY, sourceOf, type IntakeFamily } from '../intake/families.ts';
 import { appliedHash, sameRecord, type IntakeOverlay } from '../intake/overlay.ts';
@@ -52,6 +53,7 @@ export type SendGroup =
   | 'background'
   | 'feat'
   | 'charoption'
+  | 'facility'
   | 'reward'
   | 'table'
   | 'rule'
@@ -70,9 +72,10 @@ export const SEND_GROUPS: readonly { id: SendGroup; label: string }[] = [
   { id: 'background', label: 'Backgrounds' },
   { id: 'feat', label: 'Feats and options' },
   { id: 'charoption', label: 'Character options' },
+  { id: 'facility', label: 'Bastion facilities' },
   { id: 'reward', label: 'Rewards and boons' },
   { id: 'table', label: 'Tables' },
-  { id: 'rule', label: 'Rules' },
+  { id: 'rule', label: 'Rules and lore' },
   { id: 'deck', label: 'Decks' },
   { id: 'book', label: 'Books' },
 ];
@@ -121,6 +124,7 @@ const PACK_GROUP: Readonly<Record<string, SendGroup>> = {
   feat: 'feat',
   optionalfeature: 'feat',
   charoption: 'charoption',
+  facility: 'facility',
   reward: 'reward',
   boon: 'reward',
   background: 'background',
@@ -137,6 +141,11 @@ const RULE_NAMES: Readonly<Record<string, string>> = {
   disease: 'Diseases',
   status: 'Statuses',
   variantrule: 'Variant rules',
+  action: 'Actions',
+  cult: 'Cults',
+  deity: 'Deities',
+  language: 'Languages',
+  itemGroup: 'Item groups',
   table: 'Tables without dice',
 };
 
@@ -418,7 +427,7 @@ export function rowAt(rows: SendRow[], prop: string, entity: Obj): SendRow | und
   if (SIDE_OF[prop]) return rowAt(rows, SIDE_OF[prop], entity);
   const book = /^(book|adventure)(Data)?$/.exec(prop)?.[1];
   if (book) return byId(bookRow(book, entity.id));
-  if (['condition', 'disease', 'status', 'variantrule'].includes(prop)) return byId(ruleRow(prop));
+  if (RULE_KINDS.some((k) => k === prop)) return byId(ruleRow(prop));
   // Tables nobody rolls on are one journal, those of a group too.
   if (prop === 'table' || prop === 'tableGroup') {
     const written = Array.isArray(entity.tables) ? { ...entity, tables: entity.tables.filter(isObj) } : entity;

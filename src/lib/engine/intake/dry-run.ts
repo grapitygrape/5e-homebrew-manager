@@ -22,6 +22,7 @@ import {
   markerSideData,
   sideKey,
   creatureNumbers,
+  facilityNumbers,
   vehicleNumbers,
   trapKind,
   trapNumbers,
@@ -143,6 +144,7 @@ export function documentLines(doc: RecordDoc | undefined): string[] {
   const lines = [`${String(d.type)}${t}${u}`];
   if (d.type === 'vehicle')
     lines[0] += `: ${Object.entries(vehicleNumbers(d)).map(([k, v]) => `${k} ${typeof v === 'object' ? JSON.stringify(v) : String(v)}`).join(', ')}`;
+  if (d.type === 'facility') lines[0] += `: ${Object.entries(facilityNumbers(d)).map(([k, v]) => `${k} ${String(v)}`).join(', ')}`;
   if (d.type === 'npc') {
     const n = creatureNumbers(d);
     lines[0] += `: Armor Class ${String(n.armorClass)}, ${String(n.hitPoints)} hit points${n.challengeRating == null ? '' : `, Challenge Rating ${String(n.challengeRating)}`}`;

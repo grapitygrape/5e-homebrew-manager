@@ -337,6 +337,18 @@ Look for, in every trait it names:
 - spells it lets the character cast, also a cantrip it teaches: a cast activity each, with the ability the text names and no slot. The record has no field for spells;
 - features and feats it hands out that have a record of their own (named by a tag, or shown in place by a "statblock"): each is a document of its own that the text links to, for the player to add when they gain it. Nothing for them here, not their attacks either;
 - background, goals, a table of quirks, how a story goes, what a rank costs: nothing. A record that is only that is "keep".`,
+  facility: `KIND: bastion facilities
+Each record is a room or building of a character's Bastion. It becomes a facility on the Bastion tab of that character's sheet, where dnd5e itself issues its order, counts the days and makes the player pay. The converter read its fields: level, size, order, hirelings; nobody has read its text yet. No "type".
+dnd5e runs what an order takes: crafting, harvesting, recruiting, researching or trading needs no button, however many kinds of it the text gives ("Craft: Poultice", "Craft: Salve"). Its own button for the order is there already.
+Look for:
+- what its sheet counts, in "system", plain numbers, when its text gives one that its reading lacks or has wrong: "hirelings"; "defenders" (how many Bastion Defenders it houses); "creatures" (how many animals or mounts it keeps for trade); "stock" (how many GP of goods it holds); "profit" (the percentage a sale brings beyond the price, 10 for "10 percent"). One that grows with the character's level is what it is at the facility's own level, and leftOut says when to raise it. For the larger size, leftOut too;
+- "enlargeable": true when the text lets it be enlarged and its reading doesn't;
+- what a character gets from it: a charm, a benefit after a Long Rest there, a bonus for the next 7 days, a spell: a button, named for it, that heals or applies an effect with that duration, never an effect with "transfer": true. A spell the character casts with a charm, or that a hireling casts, is a "cast" activity with no slot, not a utility. Its activation is "longRest" or "special" with when it may be used in the "condition". One of several to choose from is a button each;
+- a die or a table it rolls ("roll 1d100 for the house's winnings"): a utility with that "roll";
+- a check, a save or an attack: that activity;
+- how often, when the text limits it ("once every 7 days", "until the next Bastion turn"): "uses" in "system" that its button spends. dnd5e has no recovery by Bastion turns, so leave "recovery" empty and say in leftOut that the player puts it back by hand;
+- a button the converter made for an order dnd5e has no word for: change it by its id into what that order does, or leave it when there is nothing to roll.
+What it looks like, what it costs, who works there, what the GM decides: nothing. With only that, "keep".`,
   trap: `KIND: traps, hazards and objects
 Each record is something the GM puts on the map: a trap, a hazard (mold, weather, bad ground), or an object (a siege weapon, a barrel, a door). It becomes an actor with one feature that holds all its text, and nobody has read that text yet: your answer goes on the feature. The GM clicks its buttons, and the characters save or are hit. No "type".
 A record with the key prop "action" is one action of an object, an item of its own on the same actor. The converter has read its statblock phrasing ({@hit}, {@dc}, {@damage}), so check its reading first and add only what it misses.
@@ -388,5 +400,6 @@ export const EXAMPLE_KIND: Readonly<Record<string, string>> = {
   feat: 'feature',
   reward: 'feature',
   charoption: 'feature',
+  facility: 'feature',
   trap: 'creature',
 };

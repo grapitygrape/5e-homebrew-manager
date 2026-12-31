@@ -6,7 +6,7 @@
  * helpers. Pure.
  */
 import { isObj, type Obj } from '../../util.ts';
-import { creatureNumbers, vehicleNumbers } from './reading.ts';
+import { creatureNumbers, facilityNumbers, vehicleNumbers } from './reading.ts';
 
 export interface PlainPart {
   label: string;
@@ -363,6 +363,22 @@ function vehicleParts(doc: Obj): PlainPart[] {
   return all.filter(([, value]) => value).map(([label, value]) => ({ label, value }));
 }
 
+/** What a bastion facility's sheet counts. */
+function facilityParts(doc: Obj): PlainPart[] {
+  const n = facilityNumbers(doc);
+  const all: [string, string][] = [
+    ['Level', str(n.level)],
+    ['Size', [upper(str(n.size)), n.enlargeable ? 'can be enlarged' : ''].filter(Boolean).join(', ')],
+    ['Order', upper(str(n.order))],
+    ['Hirelings', str(n.hirelings)],
+    ['Defenders', n.defenders ? `Room for ${str(n.defenders)}` : ''],
+    ['Creatures for trade', n.creatures ? `Room for ${str(n.creatures)}` : ''],
+    ['Goods for trade', n.stock ? `Up to ${str(n.stock)} gp` : ''],
+    ['Profit', n.profit ? `${str(n.profit)}%` : ''],
+  ];
+  return all.filter(([, value]) => value).map(([label, value]) => ({ label, value }));
+}
+
 /** "1/4" for 0.25. */
 const rating = (n: number) => (n > 0 && n < 1 ? `1/${1 / n}` : String(n));
 
@@ -379,6 +395,7 @@ export function plainParts(doc: Obj): PlainPart[] {
     return out;
   }
   if (doc.type === 'vehicle') return vehicleParts(doc);
+  if (doc.type === 'facility') out.push(...facilityParts(doc));
   // What its actor has, on a trap's or an object's own feature (second-read.ts `finishedDocuments`).
   const sheet = obj(doc.sheet);
   if (sheet.armorClass) out.push({ label: 'Armor Class', value: str(sheet.armorClass) });

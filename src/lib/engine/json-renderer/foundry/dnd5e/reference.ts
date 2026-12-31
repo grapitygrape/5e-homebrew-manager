@@ -2706,6 +2706,82 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
     ]),
   },
   {
+    id: 'facility',
+    label: 'Bastion facility',
+    group: 'Items',
+    document: 'Item',
+    foundryType: 'facility',
+    brewKeys: ['facility'],
+    summary:
+      "A bastion facility, for the Bastion tab of a character's sheet, where dnd5e issues its order and counts the turns. Its text leads with its level, prerequisite, space, hirelings and order. What only the text says (defenders, trade, a charm it gives) comes from side data.",
+    fields: itemFields([
+      {
+        path: 'system.type.value',
+        type: '"basic" | "special"',
+        description: 'Which kind of facility.',
+        from: 'facilityType',
+      },
+      {
+        path: 'system.type.subtype',
+        type: 'string',
+        description:
+          'dnd5e\'s own word for one it has ("arcaneStudy", "bedroom"); empty for any other.',
+        from: 'name',
+      },
+      {
+        path: 'system.level',
+        type: 'number',
+        description:
+          'The character level it needs; 5, when bastions start, for one that gives none.',
+        from: 'level',
+      },
+      {
+        path: 'system.size',
+        type: '"cramped" | "roomy" | "vast"',
+        description: 'The first space listed: the size it is bought at.',
+        from: 'space',
+      },
+      {
+        path: 'system.order',
+        type: 'string',
+        description:
+          'The order it issues, when dnd5e has it (craft, empower, harvest, maintain, recruit, research, trade). dnd5e makes the button. Any other order is an activity.',
+        from: 'orders',
+      },
+      {
+        path: 'system.enlargeable',
+        type: 'boolean',
+        description: 'Whether a special facility lists a larger space too.',
+        from: 'space',
+      },
+      {
+        path: 'system.hirelings.max',
+        type: 'number | null',
+        description: 'How many hirelings it has at that size.',
+        from: 'hirelings',
+      },
+      {
+        path: 'system.defenders.max',
+        type: 'number | null',
+        description: 'Null: how many Bastion Defenders it houses is only text.',
+      },
+      {
+        path: 'system.uses.max',
+        type: 'string',
+        description: 'Empty.',
+      },
+      { path: 'system.uses.spent', type: 'number', description: '0.' },
+      { path: 'system.uses.recovery', type: 'array', description: 'Empty.' },
+      {
+        path: 'system.activities',
+        type: 'object',
+        description: 'A button for each order dnd5e has no field for.',
+        from: 'orders',
+      },
+      ACTIVITIES,
+    ]),
+  },
+  {
     id: 'charoption',
     label: 'Character creation option',
     group: 'Items',
@@ -4086,6 +4162,11 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
       'condition',
       'disease',
       'status',
+      'action',
+      'cult',
+      'deity',
+      'language',
+      'itemGroup',
       'book',
       'bookData',
       'adventure',
@@ -4094,7 +4175,7 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
       'card',
     ],
     summary:
-      "A deck's cards: one entry per deck, named for it, a text page per card in deck order, which the deck's roll table results link. Spell lists: one entry, a spell list page per record that adds spells to a class's list (`additionalSpells` `expanded`). Rules and books, as dnd5e's `rules` and `content24` have them. Rules: one entry for each kind the file has (Conditions, Diseases, Statuses, Rules), a rule page per record. Books and adventures, as dnd5e's and the 2024 core rules' module have them: a folder per chapter holding the chapter's entry and an entry per top-level section, a text page per subsection, smaller sections as headings inside the page, flagged for dnd5e's table of contents (the compendium's own flag `dnd5e.display` is \"table-of-contents\"); `{@book}`, `{@adventure}` and `{@area}` links become links to the entry, page and heading.",
+      "A deck's cards: one entry per deck, named for it, a text page per card in deck order, which the deck's roll table results link. Spell lists: one entry, a spell list page per record that adds spells to a class's list (`additionalSpells` `expanded`). Rules and books, as dnd5e's `rules` and `content24` have them. Rules: one entry for each kind the file has (Conditions, Diseases, Statuses, Rules, Actions, Cults, Deities, Languages, Item Groups), a page per record. Books and adventures, as dnd5e's and the 2024 core rules' module have them: a folder per chapter holding the chapter's entry and an entry per top-level section, a text page per subsection, smaller sections as headings inside the page, flagged for dnd5e's table of contents (the compendium's own flag `dnd5e.display` is \"table-of-contents\"); `{@book}`, `{@adventure}` and `{@area}` links become links to the entry, page and heading.",
     fields: [
       {
         path: '_id',
@@ -4226,19 +4307,24 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
       'condition',
       'disease',
       'status',
+      'action',
+      'cult',
+      'deity',
+      'language',
+      'itemGroup',
       'book',
       'adventure',
       'spellList',
       'card',
     ],
     summary:
-      'A card as a "text" page: its face (when it has a URL) over its text, as the site\'s card shows it. A rule (a condition, disease, status or variant rule) as a "rule" page, so dnd5e\'s rule tooltips find it; a book\'s subsection as a "text" page; the spells a record adds to a class\'s list as a dnd5e "spells" page (dnd5e uses it once it\'s registered).',
+      'A card as a "text" page: its face (when it has a URL) over its text, as the site\'s card shows it. A rule (a condition, disease, status, variant rule or action) as a "rule" page, so dnd5e\'s rule tooltips find it; a cult, a deity, a language or an item group as a "text" page led by its facts, as the site\'s card has them; a book\'s subsection as a "text" page; the spells a record adds to a class\'s list as a dnd5e "spells" page (dnd5e uses it once it\'s registered).',
     fields: [
       {
         path: '_id',
         type: 'string',
         description:
-          "Stable: from the kind and the record's source and name, the book, chapter, section and subsection, or the deck and the card.",
+          "Stable: from the kind and the record's source and name (a deity's pantheon too), the book, chapter, section and subsection, or the deck and the card.",
       },
       {
         path: 'name',
@@ -4251,7 +4337,7 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
         path: 'type',
         type: '"rule" | "text" | "spells"',
         description:
-          'Rules are "rule", books and cards "text", spell lists "spells".',
+          'Rules and actions are "rule"; books, cards, cults, deities, languages and item groups "text"; spell lists "spells".',
       },
       {
         path: 'system.type',

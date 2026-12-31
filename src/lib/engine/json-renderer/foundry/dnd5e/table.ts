@@ -80,6 +80,7 @@ export const TABLE_HOLDERS = [
   'trap',
   'hazard',
   'charoption',
+  'facility',
   'vehicle',
 ];
 

@@ -188,6 +188,7 @@ const KIND: Readonly<Record<SendGroup, string>> = {
   background: 'Background',
   feat: 'Feat',
   charoption: 'Character option',
+  facility: 'Bastion facility',
   reward: 'Reward',
   table: 'Table',
   rule: 'Rule',
@@ -202,6 +203,11 @@ const KIND_OF_PROP: Readonly<Record<string, string>> = {
   hazard: 'Hazard',
   object: 'Object',
   adventure: 'Adventure',
+  action: 'Journal',
+  cult: 'Journal',
+  deity: 'Journal',
+  language: 'Journal',
+  itemGroup: 'Journal',
 };
 
 /** What the parts of an entry are called, one and several, by its prop. */

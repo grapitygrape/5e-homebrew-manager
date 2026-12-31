@@ -19,7 +19,8 @@
 import { embedFromEntry, embedTitle } from '../../core/embed.ts';
 import type { EntryObject } from '../../core/types.ts';
 
-/** The records written as items and actors. */
+/** The records written as items and actors, and those whose journal page is
+ * their whole text. */
 const PROPS = [
   'item',
   'baseitem',
@@ -45,6 +46,12 @@ const PROPS = [
   'trap',
   'hazard',
   'object',
+  'facility',
+  'action',
+  'cult',
+  'deity',
+  'language',
+  'itemGroup',
 ];
 
 /** Entries with each `statblock` as "See Name."; the same value back when

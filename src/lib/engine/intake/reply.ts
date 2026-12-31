@@ -30,6 +30,7 @@ import { isObj, type Obj } from '../../util.ts';
 import type { IntakeReference } from '../json-renderer/foundry/intake/types.ts';
 import { activity, type ActivityType } from '../json-renderer/foundry/dnd5e/activities.ts';
 import { shieldBonus } from '../json-renderer/foundry/dnd5e/creature-gear.ts';
+import { FACILITY_ORDERS } from '../json-renderer/foundry/dnd5e/facility.ts';
 import { LINK_TAGS, splitLinkTag } from '../json-renderer/core/tag-registry.ts';
 import { expandPaths } from '../json-renderer/foundry/dnd5e/side-data.ts';
 import { sideEntryKeys, taggedSpell, trapKind, type RecordDoc } from './reading.ts';
@@ -477,7 +478,7 @@ const mergeOver = (a: Obj, b: Obj): Obj => {
   return a;
 };
 
-const NUMBER_WORDS = 'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty'.split(' ');
+const NUMBER_WORDS = 'zero one two three four five six seven eight nine ten eleven (?:twelve|dozen) thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty'.split(' ');
 
 class Checker {
   errors: string[] = [];
@@ -755,6 +756,34 @@ function checkTrap(c: Checker, where: string, input: ReplyInput, r: Obj, system:
     else at[k] = k === 'ac' ? { calc: 'natural', flat: n } : { value: n, max: n };
   }
   const out = { ...rest, ...(Object.keys(at).length ? { attributes: at } : {}) };
+  return Object.keys(out).length ? out : undefined;
+}
+
+/** The numbers of a facility a reply may give, with where its document has them. */
+const FACILITY_NUMBERS: Readonly<Record<string, (n: number) => Obj>> = {
+  hirelings: (n) => ({ hirelings: { max: n } }),
+  defenders: (n) => ({ defenders: { max: n } }),
+  stock: (n) => ({ trade: { stock: { max: n } } }),
+  creatures: (n) => ({ trade: { creatures: { max: n } } }),
+  profit: (n) => ({ trade: { profit: n } }),
+};
+
+/** A bastion facility: plain numbers for its sheet, each in its text. Returns them as its document has them. */
+function checkFacility(c: Checker, where: string, r: Obj, system: Obj | undefined): Obj | undefined {
+  if (r.type) c.errors.push(`${where}: it is a facility, whatever it does: leave "type" out`);
+  if (!system) return undefined;
+  let out: Obj = {};
+  for (const [k, v] of Object.entries(system)) {
+    if (k === 'uses') out.uses = v;
+    else if (k === 'order') {
+      c.enumIs(`${where} order`, v, FACILITY_ORDERS);
+      out.order = v;
+    } else if (k === 'enlargeable') out.enlargeable = v === true;
+    else if (!FACILITY_NUMBERS[k]) c.errors.push(`${where}: a facility's "system" has no "${k}": only ${Object.keys(FACILITY_NUMBERS).join(', ')}, order, enlargeable and uses`);
+    else if (typeof v !== 'number' || !Number.isInteger(v) || v < 1) c.errors.push(`${where}: "${k}" is a plain number, not ${JSON.stringify(v)}`);
+    else if (!c.hasNumber(v)) c.errors.push(`${where}: ${k} ${v} isn't in the record's text (one worked out from it is assumed: name ${v} in a leftOut with "assumed": true)`);
+    else out = mergeOver(out, FACILITY_NUMBERS[k](v));
+  }
   return Object.keys(out).length ? out : undefined;
 }
 
@@ -1132,6 +1161,7 @@ export function checkReply(
     if (input.creature) system = checkCreature(c, where, { ...input, creature: input.creature }, r, system, activitiesIn, leftOut);
     if (input.key.prop === 'vehicle') system = checkVehicle(c, where, input, r, system, leftOut);
     if (['trap', 'hazard', 'object'].includes(input.key.prop)) system = checkTrap(c, where, input, r, system);
+    if (input.key.prop === 'facility') system = checkFacility(c, where, r, system);
     if (verdict !== 'change') return finish();
 
     // Scales first: activities may use them.
@@ -1873,7 +1903,7 @@ export function checkReply(
       const { effects: listed, ...rest } = result.side?.entry ?? {};
       const shown = Array.isArray(listed) && !listed.length ? rest : result.side?.entry;
       // Some have no place in a file (families.ts `SIDE_ARRAY`), so the schema knows none.
-      if (result.side && !['foundryVehicle', 'foundryBoon', 'foundryCharoption', 'foundryTrap', 'foundryHazard', 'foundryObject'].includes(result.side.array))
+      if (result.side && !['foundryVehicle', 'foundryBoon', 'foundryCharoption', 'foundryFacility', 'foundryTrap', 'foundryHazard', 'foundryObject'].includes(result.side.array))
         for (const m of opts
           .validate({ _meta: meta, [result.side.array]: [shown] })
           .filter((m) => !fileOwn.has(m))

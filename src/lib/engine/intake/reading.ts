@@ -349,6 +349,24 @@ export function vehicleNumbers(doc: Obj): Obj {
   return Object.fromEntries(Object.entries(all).filter(([, v]) => v != null && !(isObj(v) && !Object.keys(v).length)));
 }
 
+/** What a bastion facility's sheet counts, as a reply gives it. */
+export function facilityNumbers(doc: Obj): Obj {
+  const s = isObj(doc.system) ? doc.system : {};
+  const of = (v: unknown, k: string): unknown => (isObj(v) ? v[k] : undefined);
+  const all: Obj = {
+    level: s.level,
+    size: s.size,
+    order: s.order,
+    enlargeable: s.enlargeable,
+    hirelings: of(s.hirelings, 'max'),
+    defenders: of(s.defenders, 'max'),
+    stock: of(of(s.trade, 'stock'), 'max'),
+    creatures: of(of(s.trade, 'creatures'), 'max'),
+    profit: of(s.trade, 'profit'),
+  };
+  return Object.fromEntries(Object.entries(all).filter(([, v]) => v));
+}
+
 /** The exporter's reading of a document, compact: activities with their
  * ids, effects, uses, advancement by item name. */
 export function readingOf(doc: RecordDoc, names: ReadonlyMap<string, string>): Obj {
@@ -358,6 +376,7 @@ export function readingOf(doc: RecordDoc, names: ReadonlyMap<string, string>): O
   if (d.type === 'npc') return { ...out, ...creatureNumbers(d) };
   if (d.type === 'vehicle') return { ...out, ...vehicleNumbers(d) };
   if (doc.actor && trapKind(doc.actor)) out.sheet = trapNumbers(doc.actor);
+  if (d.type === 'facility') Object.assign(out, facilityNumbers(d));
   if (isObj(s.type)) {
     const t = pruneDefaults(s.type);
     if (!empty(t)) out.subtype = t;

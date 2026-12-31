@@ -1,15 +1,19 @@
 // Generated copy, edits will be replaced.
 /**
  * src/foundry/dnd5e/journal-rules.ts — a file's conditions, diseases,
- * statuses and variant rules as journal entries.
+ * statuses and variant rules as journal entries, and what dnd5e has no
+ * document for: its actions, cults, deities, languages and item groups.
  *
  * INTENT
  *   dnd5e keeps rules as journal pages of type "rule" (`rules`,
  *   `content24`'s Rules Glossary), a condition's page marked as one
  *   (`system.type` "condition"), so dnd5e's rule tooltips and the
  *   condition list find it. This writes one journal entry for each kind
- *   the file has (Conditions, Diseases, Statuses, Rules), a page for each
- *   record, in one "Rules" compendium. Links between them, and to the
+ *   the file has (Conditions, Diseases, Statuses, Rules, Actions, Cults,
+ *   Deities, Languages, Item Groups), a page for each
+ *   record, in one "Rules" compendium; what a page of the last five says
+ *   is `journal-pages.ts`'s. A deity or a language isn't a rule, so its page
+ *   is plain text; an action's is a rule's. Links between them, and to the
  *   file's tables and books, are `@UUID` links (journal-links.ts).
  *   The file's tables that aren't rolled on are an entry beside them
  *   (Tables), a text page for each: Foundry has no document for one, and
@@ -28,10 +32,13 @@ import {
   linkedHtml,
   RULE_KINDS,
   rulePageId,
+  rulePageName,
   rulesEntryId,
   unlinkedNotes,
   type RuleKind,
 } from './journal-links.ts';
+import { leftOut } from './journal.ts';
+import { isRule, pageEntries } from './journal-pages.ts';
 import { FLAG_SCOPE } from './spell.ts';
 import { plainTables, type NamedTable } from './table.ts';
 import type {
@@ -46,9 +53,16 @@ const ENTRY_NAMES: Record<RuleKind, string> = {
   disease: 'Diseases',
   status: 'Statuses',
   variantrule: 'Rules',
+  action: 'Actions',
+  cult: 'Cults',
+  deity: 'Deities',
+  language: 'Languages',
+  itemGroup: 'Item Groups',
 };
 
-/** One record as a rule page. */
+const lower = (v: unknown) => String(v ?? '').toLowerCase();
+
+/** One record as a page: a rule's, or a text page for what isn't one. */
 export function rulePage(
   kind: RuleKind,
   rec: Entity,
@@ -58,13 +72,17 @@ export function rulePage(
   const name = String(rec.name ?? '');
   const source = String(rec.source ?? '');
   return {
-    _id: rulePageId(kind, source, name),
+    _id: rulePageId(kind, source, rulePageName(kind, rec)),
     name,
-    type: 'rule',
-    system: {
-      type: kind === 'condition' ? 'condition' : 'rule',
-      tooltip: '',
-    },
+    ...(isRule(kind)
+      ? {
+          type: 'rule',
+          system: {
+            type: kind === 'condition' ? 'condition' : 'rule',
+            tooltip: '',
+          },
+        }
+      : { type: 'text' }),
     title: { show: true, level: 1 },
     text: { format: 1, content: html },
     sort,
@@ -120,6 +138,8 @@ export function rulesToFoundry(
     links.unlinked.clear();
     const notes: string[] = [];
     const pages: Record<string, unknown>[] = [];
+    const shown: unknown[] = [];
+    const written: Entity[] = [];
     for (const rec of recs) {
       const name = String(rec.name ?? '?');
       if (rec._copy) {
@@ -131,8 +151,18 @@ export function rulesToFoundry(
         continue;
       }
       try {
-        const html = linkedHtml(rec.entries ?? [], links);
+        const entries = pageEntries(kind, rec, {
+          style: ctx.rules === '2024' ? 'one' : 'classic',
+          itemFiles: [
+            ...(files.siteFiles ?? []),
+            ...(files.dependencies ?? []),
+            brew,
+          ],
+        });
+        shown.push(entries, rec.symbolImg);
+        const html = linkedHtml(entries, links);
         pages.push(rulePage(kind, rec, html, (pages.length + 1) * 100000));
+        written.push(rec);
       } catch (err) {
         failed.push({
           key: kind,
@@ -142,7 +172,14 @@ export function rulesToFoundry(
       }
     }
     if (!pages.length) continue;
-    notes.push(...unlinkedNotes(links));
+    // Two pantheons' gods of one name.
+    for (const [i, rec] of written.entries())
+      if (
+        rec.pantheon &&
+        written.some((r) => r !== rec && lower(r.name) === lower(rec.name))
+      )
+        pages[i].name = `${String(rec.name)} (${String(rec.pantheon)})`;
+    notes.push(...leftOut(shown), ...unlinkedNotes(links));
     const name = ENTRY_NAMES[kind];
     documents.push({
       name,
