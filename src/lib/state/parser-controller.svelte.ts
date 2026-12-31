@@ -303,6 +303,8 @@ export class ParserController implements BuilderFile {
   #typed: ChangeSet | null = null;
   #checkingDisk = false;
   #applyingDisk = false;
+  /** What a save that failed was to write, while the file may have only part of it: that isn't loaded unasked, and the editor counts as unsaved, so all of it can be written again. */
+  #halfSaved: string | null = $state.raw(null);
   /** Conversions merged since the last save, written to `_drafts` on Save. */
   #pendingDrafts: { records: DraftRecord[]; prose: string; merged: string }[] =
     [];
@@ -351,7 +353,9 @@ export class ParserController implements BuilderFile {
       onDocChanged: (doc, changes) => {
         this.#typed = this.#typed?.compose(changes) ?? null;
         if (!this.#applyingDisk)
-          this.dirty = !!this.#savedDoc && !doc.eq(this.#savedDoc);
+          this.dirty =
+            !!this.#savedDoc &&
+            (this.#halfSaved !== null || !doc.eq(this.#savedDoc));
         if (this.dirty && this.repoFolder && !this.#repoWarned) {
           this.#repoWarned = true;
           this.repoWarning = true;
@@ -409,6 +413,15 @@ export class ParserController implements BuilderFile {
       // A save or another load may have landed while reading.
       if (this.saving || saved !== this.#savedDoc || editor !== this.#editor)
         return;
+      // Whole after all, as it was or as it was to be: like any other change.
+      if (
+        this.#halfSaved !== null &&
+        [saved.toString(), this.#halfSaved].includes(toLf(disk))
+      ) {
+        this.#halfSaved = null;
+        this.diskChanged = false;
+        this.dirty = !editor.doc.eq(saved);
+      }
       const outcome = checkDisk({
         disk,
         saved: saved.toString(),
@@ -454,6 +467,7 @@ export class ParserController implements BuilderFile {
       this.#applyingDisk = false;
     }
     this.#savedDoc = editor.doc;
+    this.#halfSaved = null;
     this.diskVersion++;
     this.dirty = false;
     this.#diskText = null;
@@ -1031,6 +1045,7 @@ export class ParserController implements BuilderFile {
     warnings: string[] = [],
   ): Promise<void> {
     this.#savedDoc = doc;
+    this.#halfSaved = null;
     this.diskVersion++;
     this.#diskText = null;
     this.#kept = null;
@@ -1110,7 +1125,9 @@ export class ParserController implements BuilderFile {
    * Set fields of one record in the file and save it: Foundry's values, from
    * "Update in Foundry". One undo step in the editor. `no`: why not, and then
    * neither the file nor the editor changed. A save can fail after it wrote, so
-   * the file is read again then. `unsure`: that didn't tell what it has now.
+   * the file is read again then. `unsure`: that didn't tell what it has now. A
+   * save that broke off leaves part of the text: the creator is asked, as for a
+   * file that changed on disk.
    */
   changeFields = async (
     file: string,
@@ -1143,7 +1160,15 @@ export class ParserController implements BuilderFile {
       } finally {
         this.saving = false;
       }
-      const isBack = this.#takeBack(made, made.invert(was));
+      const isAsBefore = disk === was.toString();
+      if (!isAsBefore) this.#halfSaved = plan.text;
+      const isBack = this.#takeBack(made, was);
+      if (!isAsBefore) this.dirty = true;
+      const isOther = disk !== null && !isAsBefore;
+      if (isOther) {
+        this.#diskText = disk;
+        this.diskChanged = true;
+      }
       const isSame = disk !== null && !!planFields(disk, record, sets);
       return {
         no: [
@@ -1151,6 +1176,8 @@ export class ParserController implements BuilderFile {
           why,
           !isBack &&
             'The editor still has the change, as you typed there meanwhile.',
+          isOther &&
+            'What is on disk now may be only part of it. The editor has all of it: choose “Keep my edits” there, then save.',
         ]
           .filter(Boolean)
           .join(' '),
@@ -1164,21 +1191,30 @@ export class ParserController implements BuilderFile {
   /**
    * Take a change back that couldn't be saved: left in the editor, the next save
    * would write what nobody was told of. It goes by what was typed since, which
-   * needn't be whole yet. Typed in the change itself, all of it stays.
+   * needn't be whole yet. Typed in the change itself, all of it stays, unless
+   * that took it back already, as Ctrl+Z does. `was`: the text before it. Tells
+   * whether it's gone.
    */
-  #takeBack(made: ChangeSet, back: ChangeSet): boolean {
+  #takeBack(made: ChangeSet, was: Text): boolean {
     const typed = this.#typed!;
+    const now = this.#editor?.doc;
     let isTouched = false;
-    made.iterChangedRanges((_from, _to, from, to) => {
-      isTouched ||= !!typed.touchesRange(from, to);
+    let isBack = true;
+    made.iterChangedRanges((from, to, start, end) => {
+      isTouched ||= !!typed.touchesRange(start, end);
+      isBack &&=
+        now?.sliceString(typed.mapPos(start, -1), typed.mapPos(end, 1)) ===
+        was.sliceString(from, to);
     });
-    if (!isTouched) this.#editor?.change(back.map(typed));
+    if (isBack) return true;
+    if (!isTouched) this.#editor?.change(made.invert(was).map(typed));
     return !isTouched;
   }
 
   /** For the Foundry tab. */
   readonly fields: FieldsEditor = {
     canSave: () => this.canSave && !this.isNew,
+    isWhole: () => this.#halfSaved === null,
     whyNot: async (...of) => {
       const plan = await this.#planFields(...of);
       return 'no' in plan ? plan.no : '';

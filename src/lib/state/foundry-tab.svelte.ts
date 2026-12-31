@@ -279,6 +279,8 @@ interface NotChanged {
 export interface FieldsEditor {
   /** It can save the file: one it only shows can't be. */
   canSave: () => boolean;
+  /** False from a save that broke off, or may have, until the file is read or written whole again. */
+  isWhole: () => boolean;
   /** Why they can't be changed now; '' when they can. Changes nothing. */
   whyNot: (...of: OfFields) => Promise<string>;
   /** Change and save them. */
@@ -1532,6 +1534,11 @@ export class FoundryTab {
   /** Values from Foundry can go into the file. */
   get canChangeFile(): boolean {
     return !!this.#fields?.canSave();
+  }
+
+  /** No save of the file broke off: it can be told what an Undo does in it. */
+  get isFileWhole(): boolean {
+    return this.#fields?.isWhole() ?? true;
   }
 
   /** Whether an entry's record has these values already. */

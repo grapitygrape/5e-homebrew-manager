@@ -536,6 +536,103 @@ describe('A value from Foundry written into the file', () => {
       expect(ctl.dirty).toBe(true);
     });
 
+    it.each([
+      ['', text],
+      ['Red', text.replace('["Ink."', '["Ink.Red"')],
+    ])('says nothing is left in the editor once Ctrl+Z took it back (typed: "%s")', async (more, left) => {
+      const ctl = await openBrew();
+      saving.as = async () => {
+        const from = heavy.indexOf('"weight": 2') + 10;
+        (await typedEditor()).change({ from, to: from + 1, insert: '1' });
+        if (more) await type('"Ink.', more);
+        throw new Error('The disk is full.');
+      };
+      expect(await ctl.changeFields(BREW, PEN, weight)).toEqual({
+        no: `${BREW} couldn't be saved. The disk is full.`,
+      });
+      expect(await editorText()).toBe(left);
+      expect(ctl.dirty).toBe(!!more);
+    });
+
+    describe('halfway', () => {
+      const half = text.slice(0, 60);
+      const breakOff = async () => {
+        await writeFile(file(), half);
+        throw new Error('The disk is full.');
+      };
+
+      it('asks before it takes what was left of the file, and can save the whole book again', async () => {
+        const ctl = await openBrew();
+        saving.as = breakOff;
+        expect(await ctl.changeFields(BREW, PEN, weight)).toMatchObject({
+          no: expect.stringContaining('Keep my edits'),
+          unsure: true,
+        });
+        expect([ctl.dirty, ctl.diskChanged]).toEqual([true, true]);
+        await ctl.checkDisk();
+        expect(await editorText()).toBe(text);
+        expect([ctl.dirty, ctl.diskChanged]).toEqual([true, true]);
+
+        // Discard isn't a yes to it either.
+        ctl.discard();
+        await vi.waitFor(() => expect(ctl.diskChanged).toBe(true));
+        expect(await editorText()).toBe(text);
+
+        ctl.keepEdits();
+        await ctl.checkDisk();
+        // Typed and taken back: it still has to be saved.
+        const editor = await typedEditor();
+        editor.change({ from: 0, insert: ' ' });
+        editor.change({ from: 0, to: 1 });
+        expect([ctl.dirty, ctl.diskChanged]).toEqual([true, false]);
+        saving.as = null;
+        expect(await ctl.save()).toBe(true);
+        expect(await onDisk()).toBe(text);
+        expect(ctl.fields.isWhole()).toBe(true);
+        await ctl.checkDisk();
+        expect([ctl.dirty, ctl.diskChanged]).toEqual([false, false]);
+      });
+
+      it('asks too when Ctrl+Z took the change back meanwhile', async () => {
+        const ctl = await openBrew();
+        saving.as = async () => {
+          (await typedEditor()).replaceAll(text);
+          await breakOff();
+        };
+        await ctl.changeFields(BREW, PEN, weight);
+        expect([ctl.dirty, ctl.diskChanged]).toEqual([true, true]);
+        expect(await editorText()).toBe(text);
+      });
+
+      it.each([
+        ['half of it, and is asked about', half, text, [true, true]],
+        ['what it had', text, text, [false, false]],
+        ['all of it', heavy, heavy, [false, false]],
+      ])("looks again at a file it couldn't read then: it has %s", async (_what, then, shown, state) => {
+        const ctl = await openBrew();
+        saving.as = async () => {
+          await rm(file());
+          throw new Error('The share is gone.');
+        };
+        await ctl.changeFields(BREW, PEN, weight);
+        await writeFile(file(), then);
+        await ctl.checkDisk();
+        expect(await editorText()).toBe(shown);
+        expect([ctl.dirty, ctl.diskChanged]).toEqual(state);
+      });
+
+      it('takes the file as it is when told to', async () => {
+        const ctl = await openBrew();
+        saving.as = breakOff;
+        await ctl.changeFields(BREW, PEN, weight);
+        await ctl.checkDisk();
+        ctl.reloadFromDisk();
+        expect(await editorText()).toBe(half);
+        expect([ctl.dirty, ctl.diskChanged]).toEqual([false, false]);
+        expect(ctl.fields.isWhole()).toBe(true);
+      });
+    });
+
     it('leaves what was typed in the change itself, and says so', async () => {
       const ctl = await openBrew();
       saving.as = async () => {

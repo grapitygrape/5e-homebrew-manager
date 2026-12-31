@@ -1292,10 +1292,10 @@ export class EntryUpdate {
         file.values.flatMap((v) => v.sets),
       );
       if ('no' in got) {
-        // It may have the values, and then Undo is what puts them back.
+        // It may have the values, and then Undo is what puts them back. Not promised: it may be cut short too.
         if (got.unsure)
           return {
-            error: `Nothing was changed in Foundry, and the app can't tell whether this file was changed. ${got.no} Look at the file first. Undo puts it back as it was.`,
+            error: `Nothing was changed in Foundry, and the app can't tell whether this file was changed. ${got.no} Look at the file before you go on.`,
           };
         // Left, it would undo nothing.
         await undo.drop().catch(() => undefined);
@@ -1444,10 +1444,14 @@ export class EntryUpdate {
     return takenBack(this.#tab.page!.edits, edits);
   }
 
-  /** What Undo does to what that update wrote into the file. */
+  /** What Undo does to what that update wrote into the file; nothing is promised while the file may be cut short. */
   get putsBack(): PutBack {
     const { file, fileStays } = this.#undos[this.#target]?.step ?? {};
-    return putBackIn(this.#tab.page!.brew, file, fileStays);
+    return putBackIn(
+      this.#tab.page!.brew,
+      this.#tab.isFileWhole ? file : undefined,
+      fileStays,
+    );
   }
 
   /** Foundry isn't as the update left it: the creator is asked first. */
@@ -1519,7 +1523,7 @@ export class EntryUpdate {
             if (got.unsure) told = { ...told, fileLeft: [] };
             throw new Error(
               got.unsure
-                ? `All but the file is as it was before, and the app can't tell whether that was changed back. ${got.no} Undo can be tried again.`
+                ? `All but the file is as it was before, and the app can't tell whether that was changed back. ${got.no} Once the file is whole and saved, Undo can be tried again.`
                 : `All but the file is as it was before, and the file couldn't be changed. ${got.no} Undo can be tried again.`,
             );
           }

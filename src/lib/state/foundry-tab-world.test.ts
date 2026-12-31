@@ -101,7 +101,11 @@ vi.mock('#lib/api/index.ts', async (original) => {
       Object.assign(intake, movedHashes(overlay, state, [moved]));
     },
     readHomebrewText: async () => typed.text,
-    saveHomebrewFile: async (_f: string, text: string) => type(text),
+    saveHomebrewFile: async (_f: string, text: string) => {
+      if (!typed.cut) return type(text);
+      typed.text = text.slice(0, typed.cut);
+      throw new Error('The disk is full.');
+    },
     homebrewRepoFolder: async () => null,
     listBrewDrafts: async () => [],
     getSettings: async () => ({ app: {} }),
@@ -120,6 +124,8 @@ const typed = {
   unsure: false,
   /** The editor only shows it. */
   readOnly: false,
+  /** How much of it a save writes before the disk is full; 0: all of it. */
+  cut: 0,
   /** Runs once it's known whether it can. */
   asked: (): void => undefined,
 };
@@ -132,6 +138,7 @@ const plan: (
     : (planFields(typed.text, record, sets) ?? { no: "It isn't as it was." });
 const fields: FieldsEditor = {
   canSave: () => !typed.readOnly,
+  isWhole: () => true,
   whyNot: async (...of) => {
     const got = plan(...of)!;
     typed.asked();
@@ -251,6 +258,7 @@ beforeEach(() => {
     no: '',
     unsure: false,
     readOnly: false,
+    cut: 0,
     asked: () => undefined,
   });
 });
@@ -2224,8 +2232,8 @@ describe("a value of Foundry's that the file has a field for", () => {
     expect(typed.text).toBe(layout(120));
   });
 
-  it('goes through the Homebrew Builder itself, there and back', async () => {
-    await edited();
+  /** The tab with the real Homebrew Builder on this file. `follow`: as the pane does after each save. */
+  async function inBuilder() {
     vi.stubGlobal('window', {
       addEventListener() {},
       removeEventListener() {},
@@ -2243,12 +2251,17 @@ describe("a value of Foundry's that the file has a field for", () => {
     });
     await vi.waitFor(() => expect(ctl.canSave).toBe(true));
     const tab = await opened(ctl);
-    // As the pane does after each save.
     const follow = async () => {
       await tab.read(ctl.diskVersion);
       await tab.updating.compareOnce();
     };
     await follow();
+    return { ctl, tab, follow };
+  }
+
+  it('goes through the Homebrew Builder itself, there and back', async () => {
+    await edited();
+    const { ctl, tab, follow } = await inBuilder();
     tick(tab, 'Range');
     await press(tab);
     await follow();
@@ -2273,6 +2286,45 @@ describe("a value of Foundry's that the file has a field for", () => {
     expect(listed(tab)).toContainEqual(RANGE);
     expect(tab.updating.undoable).toBe('');
   });
+
+  it.each(['Update', 'Undo'])(
+    'promises no Undo of a file that %s left half written, until the whole book is saved again',
+    async (by) => {
+      await edited();
+      const { ctl, tab, follow } = await inBuilder();
+      tick(tab, 'Range');
+      if (by === 'Undo') {
+        await press(tab);
+        await follow();
+      }
+      const [act, whole] =
+        by === 'Undo' ? [undo, layout(60)] : [press, layout(120)];
+      typed.cut = 60;
+      await act(tab);
+      typed.cut = 0;
+      expect(typed.text).toBe(whole.slice(0, 60));
+      expect(tab.updating.result!.error).toMatch(/Keep my edits/);
+      expect(cardText(tab)).not.toMatch(/Undo puts it back|goes back to 120/);
+      expect(tab.updating.undoable).not.toBe('');
+
+      await ctl.checkDisk();
+      await undo(tab);
+      expect(tab.problem).toContain('Reload it or keep your edits first.');
+      expect(typed.text).toBe(whole.slice(0, 60));
+
+      ctl.keepEdits();
+      await ctl.save();
+      expect(typed.text).toBe(whole);
+      await follow();
+      await undo(tab);
+      await follow();
+      expect(tab.updating.result!.error).toBe('');
+      expect(typed.text).toBe(layout(120));
+      expect(reachNow()).toBe('60');
+      expect(listed(tab)).toEqual([RANGE]);
+      expect(tab.updating.undoable).toBe('');
+    },
+  );
 
   it("is saved in the app while the editor can't save the file, and offered for it once it can", async () => {
     await edited();
