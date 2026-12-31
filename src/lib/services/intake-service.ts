@@ -66,6 +66,7 @@ import {
   emptyIntakeState,
   fileUndo,
   latestUndo,
+  movedHashes,
   TO_FILE_SUFFIX,
   writtenHash,
   type WrittenRecord,
@@ -82,6 +83,7 @@ import {
   type IntakeOverlay,
   type IntakeResultFile,
   type IntakeState,
+  type MovedRecord,
 } from '#lib/engine/intake/index.ts';
 import { errorText, isObj } from '#lib/util.ts';
 import { readAgentChoice, type AgentChoice } from '#lib/agent-answer.ts';
@@ -405,6 +407,23 @@ export async function saveDecision(
   await writeAtomic(path.join(dir, 'overlay.json'), intakeOverlayText(overlay));
   await writeAtomic(path.join(dir, 'state.json'), intakeStateText(state));
   return { backup };
+}
+
+/**
+ * An entry whose text the app changed itself stays prepared: its hashes move
+ * with the text (`movedHashes`). Nothing is decided here, so there's no backup
+ * that "Undo last apply" would put back.
+ */
+export async function keepPrepared(brewFile: string, moved: MovedRecord): Promise<void> {
+  const { state } = await loadIntakeState(brewFile);
+  const { overlay, problems } = await loadIntakeOverlay(brewFile);
+  // Written back, what couldn't be read of it would be gone.
+  if (problems.length) throw new Error(`${RESULTS} couldn't be read. ${problems.join('; ')}`);
+  const next = movedHashes(overlay, state, [moved]);
+  const dir = intakeDir(brewFile);
+  const [oldOverlay, newOverlay] = [overlay, next.overlay].map(intakeOverlayText);
+  if (newOverlay !== oldOverlay) await writeAtomic(path.join(dir, 'overlay.json'), newOverlay);
+  if (intakeStateText(next.state) !== intakeStateText(state)) await saveIntakeState(brewFile, next.state);
 }
 
 /** What "Undo last apply" did to the homebrew file, when the last apply was a write into it. */

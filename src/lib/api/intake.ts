@@ -13,6 +13,7 @@ import { backendCall, getJson, postJson, putJson, rpc } from './transport';
 import {
   intakeOverlayFor,
   keepPastedReply,
+  keepPrepared,
   listBuildRuns,
   listCalls,
   loadIntakeFiles,
@@ -56,6 +57,7 @@ import type {
   IntakeOverlay,
   IntakeResultFile,
   IntakeState,
+  MovedRecord,
 } from '#lib/engine/intake/index.ts';
 import type { SendLog, SentUpdate, WorldRef } from '#lib/engine/foundry/send-log.ts';
 import type { EditsUndo, SavedEdit } from '#lib/engine/foundry/saved-edits.ts';
@@ -257,6 +259,13 @@ export const applyIntakeDecisions = (
   rpc(
     () => saveDecision(file, overlay, state),
     () => postJson<{ backup: string }>(intakeUrl(file), { op: 'apply', overlay, state }),
+  );
+
+/** The app changed an entry's text itself, so what was prepared for it still goes with it. */
+export const keepIntakePrepared = (file: string, moved: MovedRecord): Promise<void> =>
+  rpc(
+    () => keepPrepared(file, moved),
+    async () => void (await postJson(intakeUrl(file), { op: 'moved-text', moved })),
   );
 
 /** Undo the last Apply: the overlay and state from its backup; after a write into the file, the file too if unchanged since. */

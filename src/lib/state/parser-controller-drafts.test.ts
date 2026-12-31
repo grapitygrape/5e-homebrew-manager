@@ -441,6 +441,66 @@ describe('Saving before something else reads the file', () => {
   });
 });
 
+describe('A value from Foundry written into the file', () => {
+  beforeEach(() => useConfig({ homebrew: { path: './working' } }));
+  const PEN = { prop: 'item', name: 'Fountain Pen', source: 'XLNEE' };
+  const weight = [{ path: 'weight', was: 1, now: 2 }];
+  // Its own layout: a list on one line, and a tab where the rest has spaces.
+  const text = `{
+  "_meta": { "sources": [{ "json": "XLNEE", "full": "Lost Notes" }] },
+  "item": [
+\t{ "name": "Fountain Pen", "source": "XLNEE", "weight": 1, "entries": ["Ink."] }
+  ]
+}
+`;
+  const file = () => path.join(working, BREW);
+  const onDisk = () => readFile(file(), 'utf8');
+  const editorText = async () =>
+    ((await typedEditor()) as unknown as { text(): string }).text();
+  beforeEach(() => writeFile(file(), text));
+
+  it('changes that value and saves, with every other character as it was', async () => {
+    const ctl = await openBrew();
+    const got = await ctl.changeFields(PEN, weight);
+    expect(got).toMatchObject({ before: { weight: 1 }, after: { weight: 2 } });
+    expect(await onDisk()).toBe(text.replace('"weight": 1', '"weight": 2'));
+    expect(await editorText()).toBe(await onDisk());
+    expect(ctl.dirty).toBe(false);
+  });
+
+  it("writes nothing over a file that changed on disk, though the poll hasn't seen it", async () => {
+    const ctl = await openBrew();
+    const theirs = text.replace('Ink.', 'Blue ink.');
+    await writeFile(file(), theirs);
+    expect(await ctl.changeFields(PEN, weight)).toEqual({
+      no: expect.stringContaining('changed on disk'),
+    });
+    expect(await onDisk()).toBe(theirs);
+    // It's shown, so the next try is about what's there.
+    expect(await editorText()).toBe(theirs);
+  });
+
+  it('writes nothing over what was typed since', async () => {
+    const ctl = await openBrew();
+    const typed = text.replace('Ink.', 'Red ink.');
+    (await typedEditor()).replaceAll(typed);
+    expect(await ctl.changeFields(PEN, weight)).toEqual({
+      no: expect.stringContaining('changed meanwhile'),
+    });
+    expect(await onDisk()).toBe(text);
+    expect(await editorText()).toBe(typed);
+  });
+
+  it("leaves nothing behind in the editor when it can't be saved", async () => {
+    const ctl = await openBrew();
+    const save = vi.spyOn(ctl, 'save').mockResolvedValue(false);
+    expect(await ctl.changeFields(PEN, weight)).toHaveProperty('no');
+    save.mockRestore();
+    expect(await editorText()).toBe(text);
+    expect(ctl.dirty).toBe(false);
+  });
+});
+
 // The editor the controller last mounted, to type into.
 async function typedEditor(): Promise<{ replaceAll(text: string): void }> {
   const mod =

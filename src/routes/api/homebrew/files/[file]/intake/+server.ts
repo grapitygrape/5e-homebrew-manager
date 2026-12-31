@@ -17,6 +17,7 @@
  *   POST { op: 'plan', calls, state }            → { ok }        a plan's call files and state
  *   POST { op: 'check', results, state, report } → { ok }        checked replies and state
  *   POST { op: 'apply', overlay, state }         → { backup }    Apply, after a backup
+ *   POST { op: 'moved-text', moved }             → { ok }        the app changed an entry's text itself: it stays prepared
  *   POST { op: 'undo' }                          → { restored }  undo the last Apply
  *   POST { op: 'call-size', book?, app? }        → { ok }        the call size (number, or null to clear)
  *   POST { op: 'retire', ids }                   → { ok }        calls a re-plan left behind → calls/superseded/
@@ -47,6 +48,7 @@ import {
   getSavedEdits,
   getSentCopies,
   keepPastedReply,
+  keepPrepared,
   listCalls,
   loadIntakeFiles,
   loadIntakeState,
@@ -80,7 +82,7 @@ import { isChange, type EditsUndo, type SavedEdit } from '#lib/engine/foundry/sa
 import type { CopiesUpdate } from '#lib/engine/foundry/sent-copies.ts';
 import type { UndoUpdate } from '#lib/engine/foundry/entry-undo.ts';
 import type { BuildResult, BuildSourceStored } from '#lib/engine/build/index.ts';
-import type { IntakeOverlay, IntakeResultFile, IntakeState } from '#lib/engine/intake/index.ts';
+import type { IntakeOverlay, IntakeResultFile, IntakeState, MovedRecord } from '#lib/engine/intake/index.ts';
 import type { IntakeCallFile } from '#lib/services/intake-service.ts';
 import { errorText, isObj } from '#lib/util.ts';
 
@@ -152,6 +154,13 @@ export const POST = apiHandler(async ({ params, request }) => {
     case 'apply':
       if (!isObj(body.overlay) || !isState(body.state)) throw badRequest('Expected { overlay, state }.');
       return json(await saveDecision(file, body.overlay as unknown as IntakeOverlay, body.state));
+    case 'moved-text': {
+      const m = body.moved;
+      if (!isObj(m) || ![m.id, m.before, m.after].every((v) => typeof v === 'string') || !isObj(m.texts))
+        throw badRequest('Expected { moved: { id, before, after, texts } }.');
+      await keepPrepared(file, m as unknown as MovedRecord);
+      return json({ ok: true });
+    }
     case 'undo':
       return json(await undoLastDecision(file));
     case 'send-ticked':

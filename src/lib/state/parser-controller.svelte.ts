@@ -21,7 +21,7 @@
  * - Full schema: the 5etools-utils schemas, checked as the homebrew CI checks
  *   them. Until they load, or if they can't, per-type property checks stand in.
  */
-import { Text } from '@codemirror/state';
+import { ChangeSet, Text } from '@codemirror/state';
 import type { Diagnostic } from '@codemirror/lint';
 import {
   parseHomebrewFile,
@@ -75,6 +75,13 @@ import {
 } from '#lib/engine/drafts.ts';
 import { checkDisk, textChange, toLf } from './disk-sync.ts';
 import { iconChange, type IconTarget } from '#lib/engine/foundry/icon-edit.ts';
+import {
+  planFields,
+  turned,
+  type FieldSet,
+  type FieldsPlan,
+  type RecordRef,
+} from '#lib/engine/foundry/json-edit.ts';
 import { mergeReply, recheckNote, type ParserNote } from './parser-llm.ts';
 import { AgentRuns, type BuilderFile } from './parser-agent-runs.svelte.ts';
 import { FixIssues } from './parser-fix.svelte.ts';
@@ -1039,6 +1046,70 @@ export class ParserController implements BuilderFile {
     if (await this.save()) return '';
     return this.note && !this.note.ok ? this.note.text : "The file couldn't be saved.";
   };
+
+  /**
+   * Set fields of one record in the file and save it: Foundry's values, from
+   * "Update in Foundry". It writes only over the text it knows: with nothing
+   * typed since (`saveFirst` goes before it), and with the file on disk as it
+   * was opened, which is read again right here, as the poll may not have seen
+   * it change yet. One undo step in the editor. `no`: why not, and then neither
+   * the file nor the editor changed.
+   */
+  changeFields = async (
+    record: RecordRef,
+    sets: readonly FieldSet[],
+  ): Promise<Pick<FieldsPlan, 'before' | 'after'> | { no: string }> => {
+    const editor = this.#editor;
+    const saved = this.#savedDoc;
+    const name = this.fileName;
+    if (!editor || !saved || !this.canSave || this.isNew)
+      return { no: "This file can't be changed from here." };
+    const whyNot = (): string => {
+      if (this.diskChanged)
+        return `${name} changed on disk. Reload it or keep your edits first.`;
+      if (this.saving) return `${name} is being saved. Try again in a moment.`;
+      if (this.dirty || editor !== this.#editor || saved !== this.#savedDoc)
+        return `${name} was changed meanwhile. Try again.`;
+      return '';
+    };
+    let no = whyNot();
+    if (no) return { no };
+    try {
+      const disk = toLf(await readHomebrewText(this.fileParam));
+      if (disk !== saved.toString()) {
+        // Shows what's there now, as the poll would have.
+        await this.checkDisk();
+        return { no: `${name} changed on disk. Look at it as it is now, then try again.` };
+      }
+    } catch (e) {
+      return { no: `${name} couldn't be read. ${errorText(e)}` };
+    }
+    // Typing or a save can have started while it was read.
+    no = whyNot();
+    if (no) return { no };
+    const text = editor.text();
+    const plan = planFields(text, record, sets);
+    if (!plan)
+      return { no: `${record.name} isn't in ${name} as it was when this was compared.` };
+    this.#applyEdits(plan);
+    if (await this.save()) return { before: plan.before, after: plan.after };
+    const why = this.note && !this.note.ok ? this.note.text : '';
+    // Left in the editor, the next save would write what nobody was told of.
+    const typed = editor.text() !== plan.text;
+    const back = typed && planFields(editor.text(), record, turned(sets));
+    if (back) this.#applyEdits(back);
+    else if (!typed) editor.change(textChange(plan.text, text)!);
+    return { no: `${name} couldn't be saved. ${why}`.trim() };
+  };
+
+  /** All of them as one change, so one Ctrl+Z. */
+  #applyEdits({ edits }: FieldsPlan): void {
+    const editor = this.#editor!;
+    let all = ChangeSet.empty(editor.doc.length);
+    for (const edit of edits)
+      all = all.compose(ChangeSet.of(edit, all.newLength));
+    editor.change(all);
+  }
 
   /** Create the new source's file, then log the runs held for it. Returns warnings. */
   async #create(text: string): Promise<string[]> {

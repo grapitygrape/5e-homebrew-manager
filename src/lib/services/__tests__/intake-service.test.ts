@@ -19,6 +19,7 @@ import {
   intakeDir,
   intakeFolderName,
   intakeOverlayFor,
+  keepPrepared,
   loadIntakeFiles,
   loadIntakeSettings,
   loadIntakeOverlay,
@@ -64,6 +65,7 @@ afterAll(() => {
   if (previous) setConfigProvider(previous);
 });
 
+const AT = '2026-12-14T00:00:00Z';
 const rec: OverlayRecord = {
   id: 'spell|ember lash|testbrew',
   key: { prop: 'spell', name: 'Ember Lash', source: 'TestBrew' },
@@ -117,6 +119,23 @@ describe('intake-service', () => {
     expect(restored).toBe('2026-12-14T02-00-00-000Z');
     expect(Object.keys((await loadIntakeOverlay('B.json')).overlay.records)).toEqual([rec.id]);
     expect(readFileSync(join(intakeDir('B.json'), 'overlay.json'), 'utf8')).toContain('"Ember Lash"');
+  });
+
+  it('keeps an entry prepared whose text the app changed, and only one that was', async () => {
+    const other = { ...rec, id: 'spell|wax|testbrew', key: { ...rec.key, name: 'Wax' } };
+    const old = { ...other, id: 'spell|soot|testbrew', key: { ...rec.key, name: 'Soot' }, hash: 'older' };
+    const run = (r: OverlayRecord) => ({ id: r.id, key: r.key, hash: r.hash, status: 'accepted' as const, at: AT });
+    const all = [rec, other, old];
+    const state = { ...emptyIntakeState(), records: Object.fromEntries(all.map((r) => [r.id, run(r)])) };
+    await saveDecision('Moved.json', withAccepted(emptyOverlay(), all), state);
+    const backups = readdirSync(join(intakeDir('Moved.json'), 'backups'));
+
+    for (const id of [rec.id, old.id]) await keepPrepared('Moved.json', { id, before: 'h', after: 'new', texts: {} });
+    const now = { overlay: (await loadIntakeOverlay('Moved.json')).overlay, state: (await loadIntakeState('Moved.json')).state };
+    for (const { records } of [now.overlay, now.state])
+      expect(all.map((r) => records[r.id].hash)).toEqual(['new', 'h', 'older']);
+    // "Undo last apply" is still about the decision.
+    expect(readdirSync(join(intakeDir('Moved.json'), 'backups'))).toEqual(backups);
   });
 
   it("reads back what the review page needs: a plan's calls, replies, checked results, whether undo can run", async () => {

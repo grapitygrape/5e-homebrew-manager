@@ -23,8 +23,9 @@
  *     whole with its own indent and line endings, and `reformatted` says
  *     so.
  *   - Writing changes the records' text, so the state's hashes (and the
- *     overlay's) for those records move to the new text: the run doesn't
- *     see its own write as an edit.
+ *     overlay's) for those records move to the new text (`movedHashes`): the
+ *     run doesn't see its own write as an edit. "Update in Foundry" moves them
+ *     the same way when it writes a value into the file.
  * Pure: the caller backs up and writes (services/intake-service.ts
  * `writeIntakeToFile`, scripts/intake.ts `apply-to-file`).
  */
@@ -33,7 +34,7 @@ import { ownTextHash } from './families.ts';
 import { fixBaseId } from './fixes.ts';
 import { findRecord, nativeApplies, type IntakeOverlay, type OverlayRecord } from './overlay.ts';
 import { getPath, setPath } from './reply.ts';
-import { recordHash, textHash, valueHash, type IntakeRecordKey, type IntakeState } from './state.ts';
+import { recordHash, recordKeyId, textHash, valueHash, type IntakeRecordKey, type IntakeState } from './state.ts';
 
 /** Props whose records sit inside another record: the overlay sets no native fields on them. */
 const PARTS = new Set(['trait', 'action', 'bonus', 'reaction', 'legendary', 'mythic', 'raceFeature', 'backgroundFeature']);
@@ -215,6 +216,49 @@ function textsIn(prop: string, rec: Obj): string[] {
   return [ownTextHash(prop, rec), ...named(rec.entries)];
 }
 
+/** A brew record whose text the app itself changed: its hashes before and after. */
+export interface MovedRecord {
+  id: string;
+  before: string;
+  after: string;
+  /** Of its own text and each named text in it, by the hash before. */
+  texts: Record<string, string>;
+}
+
+export function movedRecord(key: IntakeRecordKey, before: Obj, after: Obj): MovedRecord {
+  const now = textsIn(key.prop, after);
+  return {
+    id: recordKeyId(key),
+    before: recordHash(before),
+    after: recordHash(after),
+    texts: Object.fromEntries(textsIn(key.prop, before).map((h, i) => [h, now[i]])),
+  };
+}
+
+/** The overlay and state with those records' hashes moved: only those that matched the old text, so one that read as edited still does. */
+export function movedHashes(
+  overlay: IntakeOverlay,
+  state: IntakeState,
+  all: readonly MovedRecord[],
+): { overlay: IntakeOverlay; state: IntakeState } {
+  const moved = new Map(all.map((m) => [m.id, m]));
+  if (!moved.size) return { overlay, state };
+  const recs = { ...state.records };
+  for (const [id, s] of Object.entries(recs)) {
+    const m = moved.get(fixBaseId(s.key));
+    if (m && s.hash === m.before) recs[id] = { ...s, hash: m.after };
+    // The same for the parts an own record's answer was made from: records of their own, or texts in it.
+    const now = (part: string, hash: string) => (moved.get(part)?.before === hash ? moved.get(part)!.after : (m?.texts[hash] ?? hash));
+    if (Object.entries(s.parts ?? {}).some(([part, hash]) => now(part, hash) !== hash))
+      recs[id] = { ...recs[id], parts: Object.fromEntries(Object.entries(s.parts!).map(([part, hash]) => [part, now(part, hash)])) };
+  }
+  const records = Object.entries(overlay.records).map(([id, r]) => {
+    const m = moved.get(fixBaseId(r.key));
+    return [id, m && r.hash === m.before ? { ...r, hash: m.after } : r] as const;
+  });
+  return { state: { ...state, records: recs }, overlay: { ...overlay, records: Object.fromEntries(records) } };
+}
+
 /**
  * What "apply to file" would write: the accepted native edits not yet
  * written (of the overlay records in `ids`, or all), checked against the
@@ -282,7 +326,7 @@ export function planFileWrite(
   const records: FileRecordChange[] = [];
   const diff: string[] = [];
   let marked = 0;
-  const moved = new Map<string, { before: string; after: string; texts: Map<string, string> }>();
+  const moved: MovedRecord[] = [];
   for (const [base, g] of groups) {
     for (const { r, n } of g.marks) {
       r.native![n].written = opts.at;
@@ -313,29 +357,12 @@ export function planFileWrite(
     }
     records.push({ id: base, key: g.key, from: [...new Set(g.edits.map((e) => e.r.id))], edits });
     changedAt.push({ prop: g.key.prop, index: (brew[g.key.prop] as unknown[]).indexOf(g.rec) });
-    const now = textsIn(g.key.prop, g.rec);
-    moved.set(base, { before: recordHash(before), after: recordHash(g.rec), texts: new Map(textsIn(g.key.prop, before).map((h, i) => [h, now[i]])) });
+    moved.push(movedRecord(g.key, before, g.rec));
     diff.push(`@@ ${g.key.name} (${g.key.prop})`, ...lineDiff(serialize(before, { ...style, final: false, eol: '\n' }), serialize(g.rec, { ...style, final: false, eol: '\n' })));
   }
 
   // The run shouldn't see its own write as an edit: hashes that matched the old text move to the new.
-  let nextState = state;
-  if (moved.size) {
-    const recs = { ...state.records };
-    for (const [id, s] of Object.entries(recs)) {
-      const m = moved.get(fixBaseId(s.key));
-      if (m && s.hash === m.before) recs[id] = { ...s, hash: m.after };
-      // The same for the parts an own record's answer was made from: records of their own, or texts in it.
-      const now = (part: string, hash: string) => (moved.get(part)?.before === hash ? moved.get(part)!.after : (m?.texts.get(hash) ?? hash));
-      if (Object.entries(s.parts ?? {}).some(([part, hash]) => now(part, hash) !== hash))
-        recs[id] = { ...recs[id], parts: Object.fromEntries(Object.entries(s.parts!).map(([part, hash]) => [part, now(part, hash)])) };
-    }
-    nextState = { ...state, records: recs };
-    for (const r of Object.values(next.records)) {
-      const m = moved.get(fixBaseId(r.key));
-      if (m && r.hash === m.before) r.hash = m.after;
-    }
-  }
+  const kept = movedHashes(next, state, moved);
   const changed = records.length > 0;
   // Only the changed lines, every other line as the file has it; else the whole file written back.
   const spliced = changed ? spliceRecords(clean, JSON.parse(clean) as Obj, brew, changedAt, style) : null;
@@ -346,8 +373,8 @@ export function planFileWrite(
     already,
     marked,
     skipped,
-    overlay: next,
-    state: nextState,
+    overlay: kept.overlay,
+    state: kept.state,
     diff,
     reformatted: changed && !spliced && reformatted,
   };
