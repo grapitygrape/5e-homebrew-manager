@@ -24,6 +24,7 @@ import {
   mayCast,
   conditionContext,
   creatureContext,
+  creaturesAsked,
   estimateTokens,
   familyContext,
   materialsIn,
@@ -32,6 +33,7 @@ import {
   scaleNames,
   namedConditions,
   ownCreatures,
+  placedIn,
   type BuiltPrompt,
   type OwnCreature,
   type PromptRecord,
@@ -76,6 +78,10 @@ export interface IntakeContext {
   poolParts: Map<string, string>;
   /** The file's creatures, by "name|source" in lower case. */
   creatures: Map<string, OwnCreature>;
+  /** Those asked about themselves, by their own record's id. */
+  creaturesAsked: Set<string>;
+  /** Whether an entry that is asked about summons one. */
+  placed: (c: OwnCreature) => boolean;
   /** Whether the world's compendia were read. */
   world: boolean;
   exporter: Exporter;
@@ -212,6 +218,8 @@ export function prepareIntake(
     const id = slugify(r.key.name);
     if (held && isObj(held.system) && held.system.identifier && !pools.has(id)) poolParts.set(id, String(held.system.identifier));
   }
+  const creatures = ownCreatures(families, reading);
+  const placed = placedIn(families, reading);
   return {
     brew,
     families,
@@ -225,7 +233,9 @@ export function prepareIntake(
     materials,
     pools,
     poolParts,
-    creatures: ownCreatures(families, reading),
+    creatures,
+    creaturesAsked: creaturesAsked(families, reading, creatures, placed),
+    placed,
     world: !!opts.compendium?.length,
     exporter: opts.exporter,
   };
@@ -234,12 +244,12 @@ export function prepareIntake(
 /** The gate over every family. */
 export function gateAll(
   ctx: IntakeContext,
-  opts: Omit<GateOptions, 'sideData'> = {},
+  opts: Omit<GateOptions, 'sideData' | 'numbers'> = {},
 ): Map<string, GateResult[]> {
   const out = new Map<string, GateResult[]>();
   const sideData = new Set(ctx.side.keys());
   for (const f of ctx.families) {
-    const g = gateFamily(f, ctx.reading.byRecord, { ...opts, sideData });
+    const g = gateFamily(f, ctx.reading.byRecord, { ...opts, sideData, numbers: ctx.creaturesAsked });
     if (g.length) out.set(f.id, g);
   }
   return out;
@@ -344,13 +354,14 @@ const partsHeld = (ctx: IntakeContext, id: string): [string, string][] =>
  * answer comes from their text, which isn't in its own as a background's
  * feature or a trait without a document is, and a new one replaces one made
  * from all of them. They aren't split, so a request about a long one can pass
- * the call size: without them its answer would be wrong.
+ * the call size: without them its answer would be wrong. A creature's always
+ * needs them: whose numbers it goes by is often only in them.
  */
 function partsBeside(ctx: IntakeContext, id: string, asked: ReadonlySet<string>, rec?: IntakeRecordState): Pick<PromptRecord, 'beside' | 'alone'> {
   const { prop } = ctx.record.get(id)!.key;
   const family = ctx.family.get(ctx.familyOfRecord.get(id)!)!;
   // A subrace's or a copy's may be asked about with another's, so not all of them come with it even the first time.
-  const elsewhere = family.kind === 'species' && ctx.record.get(id)!.parent && mayShare(family);
+  const elsewhere = ctx.record.get(id)!.parent && (family.kind === 'creature' || (family.kind === 'species' && mayShare(family)));
   if (!rec && !elsewhere) return {};
   const parts = family.records.filter((r) => r.id !== id && !r.within);
   if (!rec) return { beside: parts.filter((r) => !asked.has(r.id) && !r.folded) };
@@ -361,6 +372,16 @@ function partsBeside(ctx: IntakeContext, id: string, asked: ReadonlySet<string>,
   const reads = READS_PARTS.has(prop) && prop !== 'background' && (alone || answered);
   return { ...(alone ? { alone } : {}), ...(reads || elsewhere ? { beside: parts.filter((r) => !asked.has(r.id) && !r.folded) } : {}) };
 }
+
+/** The creature of the file whose own record this is. */
+function creatureOf(ctx: IntakeContext, key: IntakeRecordKey): OwnCreature | undefined {
+  return key.prop === 'monster' ? ctx.creatures.get(`${key.name}|${key.source}`.toLowerCase()) : undefined;
+}
+
+const ofCreature = (ctx: IntakeContext, id: string): Pick<PromptRecord, 'creature'> => {
+  const is = creatureOf(ctx, ctx.record.get(id)!.key);
+  return is ? { creature: { is, placed: ctx.placed(is) } } : {};
+};
 
 /** `asked`: every record its request is about. */
 const promptRecord = (
@@ -380,6 +401,7 @@ const promptRecord = (
   ...(rec?.problems ? { problems: rec.problems } : {}),
   ...(last && (rec?.redo || rec?.problems) ? { last } : {}),
   ...partsBeside(ctx, id, asked, rec),
+  ...ofCreature(ctx, id),
 });
 
 /**
@@ -469,9 +491,9 @@ export function replyInputs(ctx: IntakeContext, call: PlannedCall): ReplyInput[]
   return there.map((pr) => {
     const rec = ctx.record.get(pr.id)!;
     const fam = ctx.family.get(ctx.familyOfRecord.get(pr.id) ?? '');
-    // A species', background's, class's or subclass's native fields quote its traits' text.
+    // A species', background's, class's or subclass's native fields quote its traits' text, and a creature's summon may.
     const quoteText =
-      fam && READS_PARTS.has(rec.key.prop)
+      fam && (READS_PARTS.has(rec.key.prop) || rec.key.prop === 'monster')
         ? fam.records.map((r) => r.text)
         : [rec.text, ...namedConditions(rec.text, ctx.brew)];
     // dnd5e's own classes' too: most subclasses and feats are for one of them.
@@ -485,6 +507,7 @@ export function replyInputs(ctx: IntakeContext, call: PlannedCall): ReplyInput[]
     // An option is for a class, often one of this file.
     if (fam?.kind === 'feat') for (const d of classDocs(ctx.reading)) scaleNames(d).forEach((s) => scales.add(s));
     const raw = findRecord(ctx.brew, rec.key);
+    const creature = creatureOf(ctx, rec.key);
     return {
       id: rec.id,
       key: rec.key,
@@ -496,6 +519,7 @@ export function replyInputs(ctx: IntakeContext, call: PlannedCall): ReplyInput[]
       scales,
       ...(raw && !mayCast(ctx.brew, raw) ? { castsNothing: true } : {}),
       hasSideData: ctx.side.has(rec.id),
+      ...(creature ? { creature, placed: ctx.placed(creature), forNumbers: ctx.creaturesAsked.has(rec.id) } : {}),
       ...(ctx.side.get(rec.id) ? { side: ctx.side.get(rec.id) } : {}),
     };
   });

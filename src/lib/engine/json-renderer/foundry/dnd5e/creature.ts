@@ -198,8 +198,10 @@ export function creatureToFoundry(
     // Proficient or expertise, whichever the bonus reaches; the rest a bonus.
     const value = Math.max(0, Math.min(2, Math.floor(over / r.pb)));
     const extra = over - value * r.pb;
+    // Always with its ability: dnd5e stores a skill that has none as Dexterity's.
     skills[key] = {
       value,
+      ability,
       ...(extra && { bonuses: { check: signed(extra), passive: '' } }),
     };
   }

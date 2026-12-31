@@ -57,6 +57,7 @@ import {
   subItemCount,
 } from './side-data.ts';
 import { applyFolders } from './folders.ts';
+import { summonCount } from './creature-summon.ts';
 import { addPictures } from './pictures.ts';
 import { recordContext, recordRules } from './rules.ts';
 import { addRecordsAndGaps } from './gaps.ts';
@@ -192,6 +193,8 @@ export const FOUNDRY_TYPES: FoundryTypeWriter[] = [
     label: 'Feats',
     documentName: 'Item',
     write: featToFoundry,
+    // Features that summon a creature (`creature-summon.ts`).
+    inside: summonCount,
   },
   {
     // Its feat links to the export's Feats compendium (`ctx.packs.feat`), a

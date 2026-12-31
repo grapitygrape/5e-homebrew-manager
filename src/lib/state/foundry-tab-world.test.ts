@@ -979,6 +979,60 @@ describe('a book whose first source or edition is another now', () => {
   });
 });
 
+describe('a creature that brings a feature which summons it', () => {
+  const HOUND = { prop: 'monster', name: 'Tin Hound', source: 'TTR' };
+  const hound = (): Obj => ({
+    name: HOUND.name,
+    source: 'TTR',
+    size: ['M'],
+    type: 'construct',
+    ac: [13],
+    hp: { special: '5 + five times your chandler level' },
+    speed: { walk: 40 },
+    ...{ str: 14, dex: 14, con: 12, int: 3, wis: 10, cha: 1 },
+    passive: 10,
+    cr: '1',
+  });
+  const feature = () => w.named('Summon Tin Hound');
+  const button = () =>
+    Object.values((feature()[0].system as Obj).activities as Obj)[0] as Obj;
+  const hp = () => (button().bonuses as Obj).hp;
+
+  it('has an edit of that feature saved, and sent again with it', async () => {
+    const summons = {
+      type: 'summon',
+      foundryId: 'call',
+      activation: { type: 'action' },
+      profiles: [{ uuid: '@creature[Tin Hound|TTR]' }],
+      bonuses: { hp: '5 + 5 * @classes.chandler.levels' },
+    };
+    write(HOUND, hound());
+    prepared({ activities: [summons] });
+    await send();
+    expect(hp()).toBe('5 + 5 * @classes.chandler.levels');
+    // The creature it places is the one that was sent.
+    const [{ uuid }] = button().profiles as Obj[];
+    expect(uuid).toContain(String(w.named(HOUND.name)[0]._id));
+
+    w.edit('Summon Tin Hound', (d) => {
+      const [a] = Object.values((d.system as Obj).activities as Obj) as Obj[];
+      (a.bonuses as Obj).hp = '7 + 5 * @classes.chandler.levels';
+    });
+    const tab = await opened();
+    const { differences } = tab.comparison!;
+    expect(differences.map((d) => [d.under, d.pick])).toEqual([
+      ['foundry', 'foundry'],
+    ]);
+    tab.updating.keepInApp(differences[0].id, true);
+    await tab.update();
+    await settle();
+    expect(tab.updating.result).toMatchObject({ error: '', saved: 1 });
+    await send();
+    expect(hp()).toBe('7 + 5 * @classes.chandler.levels');
+    expect(feature()).toHaveLength(1);
+  });
+});
+
 describe('an edit made in Foundry', () => {
   beforeEach(() => write(SPARK, spark('Wax drips on a creature.')));
   const doc = () => w.named(SPARK.name)[0];

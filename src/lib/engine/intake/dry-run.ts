@@ -21,6 +21,7 @@ import { applyIntakeOverlay, emptyOverlay, overlayRecord, withAccepted } from '.
 import {
   markerSideData,
   sideKey,
+  creatureNumbers,
   readExport,
   withSideData,
   type ExportLike,
@@ -73,6 +74,10 @@ export function activityLine(a: Obj, doc: Obj): string {
   if (tgt?.type) bits.push(`${tgt.count ? `${String(tgt.count)} ` : ''}${String(tgt.type)}`);
   if (Array.isArray(a.profiles) && a.profiles.length)
     bits.push(`summons ${a.profiles.filter(isObj).map((p) => String(p.name || p.uuid || '?')).join(', ')}`);
+  const given = Object.entries(isObj(a.bonuses) ? a.bonuses : {}).filter(([, v]) => v);
+  if (given.length) bits.push(`gives it ${given.map(([k, v]) => `${k} ${String(v)}`).join(', ')}`);
+  const matched = Object.entries(isObj(a.match) ? a.match : {}).filter(([, v]) => v === true).map(([k]) => k);
+  if (matched.length) bits.push(`with the user's ${matched.join(', ')}`);
   const spell = isObj(a.spell) ? a.spell : undefined;
   if (spell?.uuid) bits.push(`casts ${String(spell.uuid).split('.').pop()}`);
   const atk = isObj(a.attack) ? a.attack : undefined;
@@ -133,6 +138,11 @@ export function documentLines(doc: RecordDoc | undefined): string[] {
     ? ` uses ${String(s.uses.max)}${(Array.isArray(s.uses.recovery) ? s.uses.recovery.filter(isObj) : []).map((x) => ` per ${String(x.period)}`).join('')}`
     : '';
   const lines = [`${String(d.type)}${t}${u}`];
+  if (d.type === 'npc') {
+    const n = creatureNumbers(d);
+    lines[0] += `: Armor Class ${String(n.armorClass)}, ${String(n.hitPoints)} hit points`;
+  }
+  if (doc.summon) lines.push(`  "${String(doc.summon.name)}"`, ...documentLines({ ...doc, data: doc.summon, summon: undefined }).map((l) => `  ${l}`));
   for (const a of Object.values(isObj(s.activities) ? s.activities : {})) if (isObj(a)) lines.push(`  ${activityLine(a, d)}`);
   for (const e of Array.isArray(d.effects) ? d.effects.filter(isObj) : []) {
     const sys = isObj(e.system) ? e.system : {};
@@ -273,6 +283,8 @@ export function lostParts(before: RecordDoc, after: RecordDoc, r: CheckedRecord)
   );
   const asked = isObj(system) ? { ...system } : {};
   delete asked.properties;
+  // A creature's are named by themselves (reply.ts).
+  if (r.key.prop === 'monster') asked.attributes = { ...(isObj(asked.attributes) ? asked.attributes : {}), hp: true, ac: true };
   // The advancements are written from the record's fields, so a field the reply corrects changes them.
   if (r.native?.length) asked.advancement = true;
   // So do a class's equipment and spell slots.

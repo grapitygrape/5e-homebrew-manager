@@ -55,6 +55,11 @@ export interface ReplyInput {
   doc?: RecordDoc;
   /** `@scale.…` names the CONTEXT gave. */
   scales: ReadonlySet<string>;
+  /** A creature's own record: what its document has and lacks. `placed`: another entry of the file summons it.
+   * `forNumbers`: it is asked about for its numbers alone, not for a note of the creator's. */
+  creature?: OwnCreature;
+  placed?: boolean;
+  forNumbers?: boolean;
   /** The record has the creator's own side data. */
   hasSideData: boolean;
   /** That side data, combined: what a changed activity of theirs is written back beside. */
@@ -641,9 +646,60 @@ function checkPlaced(c: Checker, aw: string, input: ReplyInput, full: Obj, wrote
     }
     if (it) placed.add(it);
   }
+  // A creature's own record may give the numbers itself: `checkCreature` looks at both.
+  if (input.creature) return;
   const bonuses = isObj(full.bonuses) ? full.bonuses : {};
   const explained = explainedIn(leftOut);
   lacking(c, aw, placed, bonuses, explained);
+}
+
+/** The two numbers a creature's own record may give, as a leftOut speaks of them. */
+const OWN_NUMBERS = [
+  ['hp', 'hit points', /hit points?|\bhp\b/i],
+  ['ac', 'Armor Class', /armou?r class|\bac\b/i],
+] as const;
+
+/**
+ * A creature's own record: its hit points and Armor Class as plain numbers,
+ * and the summon for whoever it belongs to. What its document lacks comes from
+ * one of the two, or a leftOut says why not. Returns the numbers as its
+ * document has them.
+ */
+function checkCreature(c: Checker, where: string, input: ReplyInput & { creature: OwnCreature }, r: Obj, system: Obj | undefined, activities: Obj[], leftOut: Obj[]): Obj | undefined {
+  const it = input.creature;
+  for (const k of input.forNumbers ? ['effects', 'native', 'scales'] : [])
+    if (Array.isArray(r[k]) && r[k].length) c.errors.push(`${where}: a creature's own record takes no ${k}: only "system" with "hp" and "ac", a "summon" activity and "leftOut". Its traits and actions have records of their own`);
+  const other = Object.keys(system ?? {}).filter((k) => k !== 'hp' && k !== 'ac');
+  if (other.length && input.forNumbers) c.errors.push(`${where}: "system" of a creature's own record takes only "hp" and "ac", not ${other.map((k) => `"${k}"`).join(', ')}: put what else is missing in leftOut`);
+  for (const a of activities) {
+    if (a.type !== 'summon' || a.drop) {
+      c.errors.push(`${where}: a creature's own record takes only a "summon" activity: what the creature does itself is on its traits' and actions' records`);
+      continue;
+    }
+    if (input.placed) c.errors.push(`${where}: another entry of the file places ${it.tag}, so a summon here would be a second one: leave it out`);
+    const given = Array.isArray(a.profiles) ? a.profiles.filter(isObj) : [];
+    if (given.some((p) => p.cr || (p.uuid && String(p.uuid).toLowerCase() !== it.tag.toLowerCase())))
+      c.errors.push(`${where}: this summon places ${it.tag}, no other (${given.map((p) => String(p.uuid ?? `CR ${String(p.cr)}`)).join(', ')}): leave "profiles" out`);
+    a.profiles = given.length ? given.map((p) => ({ ...p, uuid: it.tag })) : [{ uuid: it.tag }];
+    if (/@item\.level\b/.test(JSON.stringify([a.bonuses, a.tempHP]))) c.errors.push(`${where}: "@item.level" is a spell's slot, and this is a feature: use "@details.level", "@classes.<class>.levels" or "@prof"`);
+  }
+  const at: Obj = isObj(system?.attributes) ? { ...system.attributes } : {};
+  for (const [k, what, said] of OWN_NUMBERS) {
+    const v = system?.[k];
+    if (v !== undefined) {
+      const n = Number(v);
+      if (!it[k]) c.errors.push(`${where}: its document already has the ${what} its stat block gives: leave "${k}" out`);
+      else if (!Number.isInteger(n) || n < 1) c.errors.push(`${where}: "${k}" is a plain number, not ${JSON.stringify(v)}; what goes by its owner is a summon's "bonuses"`);
+      else if (!c.hasNumber(n) && !new RegExp(`(?<!\\d)${n}(?!\\d)`).test(it[k].replace(/,(?=\d{3})/g, ''))) c.errors.push(`${where}: ${n} ${what} isn't in the record's text (one worked out from it is assumed: name ${n} in a leftOut with "assumed": true)`);
+      else at[k] = k === 'hp' ? { value: n, max: n } : { calc: 'flat', flat: n };
+      continue;
+    }
+    if (input.placed || !it[k] || activities.some((a) => isObj(a.bonuses) && a.bonuses[k]) || explainedIn(leftOut)(said)) continue;
+    const now = k === 'hp' ? `${it.hpNow} hit points` : `Armor Class ${it.acNow}`;
+    c.errors.push(`${where}: its document has ${now}, and its stat block says "${it[k]}": give the number ("system": {"${k}": …}), or what its owner adds (a summon with "bonuses": {"${k}": "formula"}), or a leftOut that says what to set by hand and names its ${what}`);
+  }
+  const rest = Object.fromEntries(other.map((k) => [k, system![k]]));
+  return other.length || Object.keys(at).length ? { ...rest, ...(Object.keys(at).length ? { attributes: at } : {}) } : undefined;
 }
 
 /** Says what the creatures' documents lack that no bonus of the summon makes up for. */
@@ -843,7 +899,7 @@ export function checkReply(
     const nativeIn = Array.isArray(r.native) ? r.native.filter(isObj) : [];
     const scalesIn = Array.isArray(r.scales) ? r.scales.filter(isObj) : [];
     const leftOut = Array.isArray(r.leftOut) ? r.leftOut.filter(isObj) : [];
-    const system = isObj(r.system) ? r.system : undefined;
+    let system = isObj(r.system) ? r.system : undefined;
     const docType = typeof r.type === 'string' ? r.type : undefined;
     const sideData = r.sideData === 'keep' || r.sideData === 'remove' ? r.sideData : undefined;
     if (asked !== 'keep' && asked !== 'change') c.errors.push(`${where}: verdict "${String(asked)}" (keep or change)`);
@@ -918,6 +974,7 @@ export function checkReply(
       const mine = `${input.key.name}|${input.key.source}`.toLowerCase();
       lacking(c, `${where}: no summon`, [...opts.creatures.values()].filter((x) => x.spell === mine), {}, explainedIn(leftOut));
     }
+    if (input.creature) system = checkCreature(c, where, { ...input, creature: input.creature }, r, system, activitiesIn, leftOut);
     if (verdict !== 'change') return finish();
 
     // Scales first: activities may use them.
@@ -1268,6 +1325,7 @@ export function checkReply(
         const wanting = Array.isArray(rest.profiles) ? rest.profiles.filter((p) => isObj(p) && !p.uuid && !p.cr) : [];
         if (wanting.length) c.errors.push(`${aw}: a creature to summon with neither "uuid" ("@creature[Name|Source]") nor "cr" places nothing: name the creature the text means`);
         if (opts.creatures?.size) checkPlaced(c, aw, input, full, Array.isArray(rest.profiles), opts.creatures, leftOut);
+        if (isObj(full.match)) c.enumIs(`${aw} match ability`, full.match.ability, ABL);
         for (const [k, v] of Object.entries(isObj(full.bonuses) ? full.bonuses : {})) c.formula(`${aw} bonus ${k}`, v);
         c.formula(`${aw} temporary hit points`, full.tempHP);
       }

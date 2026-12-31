@@ -373,9 +373,13 @@ export function ownCreatures(families: IntakeFamily[], reading: ExportReading): 
     const doc = reading.byRecord.get(parent.id)?.data;
     const at = doc && isObj(doc.system) && isObj(doc.system.attributes) ? doc.system.attributes : {};
     const { name, source } = parent.key;
-    const ac = (Array.isArray(t.ac) ? t.ac : []).map((x) => (isObj(x) ? words(x.special) : undefined)).find(Boolean);
-    const hp = isObj(t.hp) ? words(t.hp.special) : undefined;
+    // The converter reads the first; a second is for some of the time ("15 with mage armor").
+    const first = Array.isArray(t.ac) ? t.ac[0] : undefined;
     const dex = Number(t.dex);
+    const acNow = (isObj(at.ac) && Number(at.ac.flat)) || 10 + Math.floor(((Number.isFinite(dex) ? dex : 10) - 10) / 2);
+    const hpNow = (isObj(at.hp) && Number(at.hp.max)) || 0;
+    const ac = isObj(first) ? words(first.special) : undefined;
+    const hp = isObj(t.hp) ? words(t.hp.special) : undefined;
     out.set(`${name}|${source}`.toLowerCase(), {
       name,
       tag: `@creature[${name}|${source}]`,
@@ -383,8 +387,8 @@ export function ownCreatures(families: IntakeFamily[], reading: ExportReading): 
       ...(by(t.summonedByClass) ? { cls: by(t.summonedByClass) } : {}),
       ...(ac ? { ac } : {}),
       ...(hp ? { hp } : {}),
-      acNow: (isObj(at.ac) && Number(at.ac.flat)) || 10 + Math.floor(((Number.isFinite(dex) ? dex : 10) - 10) / 2),
-      hpNow: (isObj(at.hp) && Number(at.hp.max)) || 0,
+      acNow,
+      hpNow,
     });
   }
   return out;
@@ -396,21 +400,59 @@ export const lacksOf = (c: OwnCreature): string[] => [
   ...(c.hp ? [`${c.hpNow} hit points, its stat block says "${c.hp}"`] : []),
 ];
 
-/** The file's creatures a call's records place: tagged, named in the text, or
- * said by their own record to be summoned by it. */
+/** Tells of each creature whether a record places it: tagged, named in the text, or said by its own record to be summoned by it. */
+function placesOf(r: IntakeRecord): (c: OwnCreature) => boolean {
+  const raw = JSON.stringify([r.text.entries, r.text.entriesHigherLevel]).toLowerCase();
+  const said = plain([r.text.entries, r.text.entriesHigherLevel]).toLowerCase();
+  const cls = r.key.className ? `${r.key.className}|${String(r.key.classSource ?? '')}`.toLowerCase() : '';
+  return (c) => {
+    const low = c.name.toLowerCase();
+    const tagged = raw.includes(`{@creature ${c.tag.slice(10, -1).toLowerCase()}`);
+    // One word ("guard") is a creature's name only where it is linked.
+    const named = low.includes(' ') && said.includes(low);
+    return tagged || named || c.spell === `${r.key.name}|${r.key.source}`.toLowerCase() || !!(cls && c.cls === cls && said.includes(low));
+  };
+}
+
+/** Rolls and texts that take a number of whoever the creature belongs to. It only decides who is asked about: the model reads what they mean. */
+const OWNERS =
+  /@hitYourSpellAttack|@dcYourSpellSave|summon(?:Spell|Class)Level|\byour (?:spell attack|spell save|proficiency|level|\w+ (?:modifier|level))|(?:owner|master|summoner|creator|companion|ranger)(?:'s|’s) (?:spell|proficiency|level|\w+ (?:modifier|level))/i;
+
+/** Tells whether an entry that is asked about places a creature of the file. */
+export function placedIn(families: IntakeFamily[], reading: ExportReading): (c: OwnCreature) => boolean {
+  const placers = families
+    .filter((f) => f.kind !== 'creature')
+    .flatMap((f) => f.records.filter((r) => reading.byRecord.get(r.id)).map(placesOf));
+  return (c) => placers.some((places) => places(c));
+}
+
+/**
+ * The creatures (by their own record's id) that are asked about themselves:
+ * words stand where their Armor Class or hit points belong, or they go by
+ * numbers of whoever they belong to, and no entry that is asked about places
+ * them. One that an entry does place gets its numbers from that summon.
+ */
+export function creaturesAsked(families: IntakeFamily[], reading: ExportReading, creatures: ReadonlyMap<string, OwnCreature>, placed: (c: OwnCreature) => boolean): Set<string> {
+  const out = new Set<string>();
+  for (const f of families) {
+    const own = f.kind === 'creature' ? f.records.find((r) => r.parent) : undefined;
+    const id = own && `${own.key.name}|${own.key.source}`.toLowerCase();
+    const c = id && creatures.get(id);
+    if (!own || !c || !reading.byRecord.get(own.id)) continue;
+    if (!c.ac && !c.hp && !OWNERS.test(JSON.stringify(f.records.map((r) => r.text)))) continue;
+    if (!placed(c)) out.add(own.id);
+  }
+  return out;
+}
+
+/** The file's creatures a call's records place. */
 export function creatureContext(records: IntakeRecord[], creatures: ReadonlyMap<string, OwnCreature>): string {
   const lines = new Set<string>();
   for (const r of records) {
-    if (r.key.monsterName) continue;
-    const raw = JSON.stringify([r.text.entries, r.text.entriesHigherLevel]).toLowerCase();
-    const said = plain([r.text.entries, r.text.entriesHigherLevel]).toLowerCase();
-    const cls = r.key.className ? `${r.key.className}|${String(r.key.classSource ?? '')}`.toLowerCase() : '';
-    for (const [id, c] of creatures) {
-      const low = c.name.toLowerCase();
-      const tagged = raw.includes(`{@creature ${id}`);
-      // One word ("guard") is a creature's name only where it is linked.
-      const named = low.includes(' ') && said.includes(low);
-      if (!tagged && !named && c.spell !== `${r.key.name}|${r.key.source}`.toLowerCase() && !(cls && c.cls === cls && said.includes(low))) continue;
+    if (r.key.monsterName || r.key.prop === 'monster') continue;
+    const places = placesOf(r);
+    for (const c of creatures.values()) {
+      if (!places(c)) continue;
       const lacks = lacksOf(c);
       lines.add(`${c.tag}${lacks.length ? `: its document has ${lacks.join('; and ')}` : ''}`);
     }
@@ -480,6 +522,7 @@ const REASON_WORDS: Record<GateReason, string> = {
   retry: 'your last answer failed the checks',
   all: 'every record is checked against its text',
   parent: 'its traits are asked about; propose native fields here only',
+  numbers: 'words stand where its Armor Class or hit points belong, or it goes by numbers of whoever it belongs to',
 };
 
 export interface PromptRecord {
@@ -500,6 +543,8 @@ export interface PromptRecord {
   beside?: IntakeRecord[];
   /** Nothing else of its family is in the request. */
   alone?: boolean;
+  /** On a creature's own record: what its document has, and whether another entry places it. */
+  creature?: { is: OwnCreature; placed: boolean };
 }
 
 /** One record's part of the prompt. */
@@ -515,7 +560,7 @@ export function recordBundle(
   const why = (r: GateReason) =>
     r === 'gap' && work.length && !gaps.length
       ? 'nobody has read its text yet'
-      : r === 'parent' && p.alone
+      : r === 'parent' && (p.alone || p.creature)
         ? `it is asked about again${NATIVE_FIELDS[p.record.key.prop] ? '; propose native fields here only' : ''}`
         : REASON_WORDS[r];
   const lines = [
@@ -537,6 +582,14 @@ export function recordBundle(
       `creator's existing side data (the import tool's; it replaces the converter's activities): ${JSON.stringify(p.side)}`,
       '  Say in "why" whether it should stay, and set "sideData": "keep" or "remove" on this record.',
     );
+  if (p.creature) {
+    const lacks = lacksOf(p.creature.is);
+    lines.push(
+      `its numbers: ${lacks.length ? `its document has ${lacks.join('; and ')}` : 'its document has the Armor Class and hit points of its stat block'}; ${
+        p.creature.placed ? 'another entry of the file places it, so it needs no summon of its own' : 'no entry of the file that is asked about places it'
+      }`,
+    );
+  }
   const uncast = spellsNotCast(p.record.text, p.side);
   if (uncast.length) lines.push(`attached spells the creator's side data doesn't cast: ${uncast.join(', ')}`);
   if (p.pools?.length) lines.push(`features its text names (an "itemUses" target, when it spends one's uses): ${p.pools.join(', ')}`);

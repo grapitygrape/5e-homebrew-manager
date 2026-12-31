@@ -781,7 +781,7 @@ function changeSpells(
 
 const ABILITIES = ['str', 'dex', 'con', 'int', 'wis', 'cha'];
 const SIZES = ['T', 'S', 'M', 'L', 'H', 'G', 'V'];
-const SKILL_ABILITY: Record<string, string> = {
+export const SKILL_ABILITY: Record<string, string> = {
   athletics: 'str',
   acrobatics: 'dex',
   'sleight of hand': 'dex',

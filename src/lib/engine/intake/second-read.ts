@@ -19,7 +19,7 @@
 import { isObj, type Obj } from '../../util.ts';
 import { overlayExport } from './dry-run.ts';
 import { currentOverlay, overlayRecord, withAccepted } from './overlay.ts';
-import { grantedSpells, namedSpell, type RecordDoc } from './reading.ts';
+import { creatureNumbers, grantedSpells, namedSpell, type RecordDoc } from './reading.ts';
 import { parseJsonReply } from './reply.ts';
 import { buildReview, recordParagraphs, type IntakeFiles, type ReviewItem } from './review.ts';
 import type { IntakeRecord } from './families.ts';
@@ -39,6 +39,8 @@ export interface SecondReadRecord {
   features?: string[];
   /** Of a subrace: what its race says, which its document has too. */
   race?: string;
+  /** On a creature's own record: what its answer tells the creator to do by hand. */
+  told?: string[];
 }
 
 /** About this much of records in one request, and no more than this many. */
@@ -53,6 +55,7 @@ How to read a document:
 - \`uses\` are its charges. \`consumption.targets\` is what a button spends; a negative value gives charges back.
 - A \`cast\` activity casts the named spell. Without \`activation.override\` it keeps the spell's own casting time, and without \`target.override\`, \`range.override\` or \`duration.override\` the spell's own values. \`spell.properties\` lists the parts of the spell that are ignored here (vocal, somatic, material, concentration).
 - A \`summon\` names its creature in \`profiles\`; one without a \`uuid\` is linked when the book is sent, so that is no fault. \`match\` gives the creature the user's proficiency bonus, spell attack bonus or save DC, \`bonuses\` add to its Armor Class, hit points and damage, and effects on that button land on the creature.
+- A document with \`type: "npc"\` is a creature's own entry. Check only its Armor Class and hit points here, and whether it goes by numbers of a character it belongs to: everything else of its stat block, its traits, actions, rolls and save DCs, is checked elsewhere, so it is no fault here. \`summon\` on it is a feature a player puts on that character: its activity places the creature, and what its \`bonuses\` add to the document's own Armor Class and hit points has to come to what the text says, in the character's numbers. A stat block that adds hit points for each player or by the creature's own level has only its printed number in the document, and the rest is told to the creator.
 - A Bardic Inspiration die, a Martial Arts die and \`@attributes.hd.largest\` hold a die without a number ("d8"), so \`1@scale.bard.inspiration\` rolls one of it, and so does \`@scale.bard.inspiration\` alone.
 - An \`ItemGrant\` whose configuration is \`optional\` lists everything ticked, and the player unticks what they don't take: right for features the text offers as a choice.
 - A \`transform\` with \`settings\` keeps of the user only what \`keep\` lists; the preset "wildshape" keeps bio, proficiency bonus, features, hit points, languages, mental abilities and creature type, "polymorph" keeps hit points and creature type.
@@ -110,6 +113,7 @@ function trimmed(v: unknown): unknown {
 
 /** A document as the reader sees it: what it says, without the empty fields. */
 export function documentToRead(doc: Obj): Obj {
+  if (doc.type === 'npc') return { type: 'npc', ...creatureNumbers(doc), ...(isObj(doc.summon) ? { summon: documentToRead(doc.summon) } : {}) };
   const system = isObj(doc.system) ? doc.system : {};
   const out: Obj = { type: doc.type, system: trimmed(system), effects: trimmed(doc.effects ?? []) };
   const acts = isObj(system.activities) ? system.activities : {};
@@ -144,6 +148,7 @@ const entryText = (n: number, r: SecondReadRecord): string =>
           ...r.features,
         ]
       : []),
+    ...(r.told?.length ? ['--- Told to the creator, to do by hand: no fault when the text bears it out', ...r.told] : []),
     '--- The Foundry document',
     JSON.stringify(documentToRead(r.doc)),
   ].join('\n');
@@ -169,7 +174,7 @@ export function finishedDocuments(ctx: IntakeContext, files: RunFiles): Map<stri
   const accepted = currentOverlay(files.overlay, files.state);
   const { reading } = overlayExport(ctx.brew, withAccepted(accepted, proposals), ctx.families, ctx.exporter);
   const sides = new Map([...Object.entries(accepted.records), ...proposals.map((p) => [p.id, p] as const)].map(([id, r]) => [id, r.side?.entry]));
-  return new Map([...reading.byRecord].map(([id, d]) => [id, withSpellNames(d.data, castNames(sides.get(id)), ctx.reading.names)]));
+  return new Map([...reading.byRecord].map(([id, d]) => [id, withSpellNames(d.summon ? { ...d.data, summon: d.summon } : d.data, castNames(sides.get(id)), ctx.reading.names)]));
 }
 
 /** The spells side data casts, by activity id: a document names none until it is in a world. */
@@ -233,6 +238,7 @@ export function unreadDocuments(ctx: IntakeContext, files: RunFiles, accepted?: 
     const holder = parent && parent.id !== i.id ? docs.get(parent.id) : undefined;
     const spells = holder ? grantedSpells({ data: holder } as RecordDoc, ctx.reading.names) : [];
     if (!doc || !text) return [];
+    if (i.key.prop === 'monster') return [{ id: i.id, name: i.key.name, text, doc, told: i.result.leftOut.filter((l) => !l.assumed).map((l) => String(l.reason ?? '')).filter(Boolean) }];
     if (parent?.id === i.id)
       return [{ id: i.id, name: i.key.name, text, doc: withItemNames(doc, ctx.reading.names) as Obj, features: fam!.records.filter((r) => !r.parent).map((r) => featureLine(r, fam!.records)) }];
     return [{ id: i.id, name: i.key.name, text, doc, ...(spells.length ? { spells } : {}), ...(fam?.base ? { race: raceText(fam.base) } : {}) }];

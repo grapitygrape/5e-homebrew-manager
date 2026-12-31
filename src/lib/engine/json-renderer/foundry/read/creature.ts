@@ -17,6 +17,7 @@
  */
 import { alignmentListToFull } from '../../core/alignment.ts';
 import { toTitleCase } from '../../core/case.ts';
+import { SKILL_ABILITY } from '../../core/copy.ts';
 import { crToNumber, crToPb, CR_UNKNOWN } from '../../core/number.ts';
 import type { Entity } from '../entity.ts';
 import type { Ability } from './spell.ts';
@@ -99,6 +100,26 @@ const num = (v: unknown): number | null => {
 
 const abilityMod = (score: number) => Math.floor((score - 10) / 2);
 
+/** A number alone where words go (`special: "63"`). */
+const alone = (v: unknown): number | null =>
+  /^\s*\d+\s*$/.test(String(v ?? '')) ? Number(v) : null;
+
+/** "+4 plus PB", "4+PB", "PB+4", "+PB", "+2 plus PB × 2". */
+const WITH_PB =
+  /^\s*(?:([+−–-]?\s*\d+)?\s*(?:\+|plus)?\s*PB(?:\s*[×x]\s*(\d))?|PB\s*(?:\+|plus)\s*(\d+))\s*,?\s*$/i;
+
+/**
+ * A save's or skill's printed bonus as one number. A companion's has its
+ * owner's proficiency bonus beside it, which is the creature's own here:
+ * the number for it is what makes it proficient. "+PB" alone adds to `mod`.
+ */
+function printedBonus(v: unknown, mod: number, pb: number): number | null {
+  const m = typeof v === 'string' ? WITH_PB.exec(v) : null;
+  if (!m) return num(String(v).replace(/^\+/, ''));
+  const given = (m[1] ?? m[3])?.replace(/\s+/g, '').replace(/^[−–]/, '-');
+  return (given == null ? mod : Number(given)) + pb * Number(m[2] ?? 1);
+}
+
 function readType(t: unknown): CreatureReading['type'] {
   if (typeof t === 'string') return { value: t, choose: [], tags: [] };
   const o = (t ?? {}) as Record<string, unknown>;
@@ -129,7 +150,7 @@ function readAc(ac: unknown): CreatureReading['ac'] {
   const o = (first ?? {}) as Record<string, unknown>;
   const from = ((o.from as unknown[]) ?? []).map((f) => untag(String(f)));
   return {
-    value: num(o.ac),
+    value: num(o.ac) ?? alone(o.special),
     natural: from.some((f) => /natural armor/i.test(f)),
     text: from.join(', '),
   };
@@ -305,6 +326,9 @@ function readLanguages(list: unknown) {
  * `special` keeps the rest.
  */
 function readHp(hp: Record<string, unknown>): CreatureReading['hp'] {
+  const bare = hp.average == null ? alone(hp.special) : null;
+  if (bare != null)
+    return { average: bare, formula: String(hp.formula ?? ''), special: '' };
   const special = hp.special != null ? untag(String(hp.special)) : '';
   const scaled =
     /^\s*(\d+)\s*\((\d+d\d+(?:\s*[+-]\s*\d+)?)\)\s+(?:plus\b|\+)[^.]*\bper\b/i.exec(
@@ -379,16 +403,20 @@ export function readCreature(rec: Entity): CreatureReading {
   for (const [k, v] of Object.entries(
     (rec.save ?? {}) as Record<string, unknown>,
   )) {
-    const n = num(String(v).replace(/^\+/, ''));
-    if (n != null && (ABILITIES as string[]).includes(k))
-      saves[k as Ability] = n;
+    const n = (ABILITIES as string[]).includes(k)
+      ? printedBonus(v, abilityMod(abilities[k as Ability]), pb)
+      : null;
+    if (n != null) saves[k as Ability] = n;
     else notes.push(`save ${k} ${String(v)}`);
   }
   const skills: Record<string, number> = {};
   for (const [k, v] of Object.entries(
     (rec.skill ?? {}) as Record<string, unknown>,
   )) {
-    const n = num(String(v).replace(/^\+/, ''));
+    const ability = SKILL_ABILITY[
+      k.toLowerCase() as keyof typeof SKILL_ABILITY
+    ] as Ability | undefined;
+    const n = printedBonus(v, ability ? abilityMod(abilities[ability]) : 0, pb);
     if (n != null) skills[k.toLowerCase()] = n;
     else notes.push(`skill ${k} ${typeof v === 'string' ? v : 'with choices'}`);
   }

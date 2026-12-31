@@ -17,8 +17,11 @@
  *   4. `redo`: the creator asked for it again;
  *   4a. `retry`: its last answer failed the checks, asked again once;
  *   5. `all`: none of these, but every record is asked about.
+ *   6. `numbers`: a creature's own record, whose Armor Class or hit points
+ *      stand in words, or that goes by numbers of whoever it belongs to, and
+ *      that nothing asked about summons (`creaturesAsked`, prompt.ts).
  * The family's own record (a class, subclass, species, creature) never goes
- * for these reasons alone, except a class whose multiclassing is only prose;
+ * for the first five alone, except a class whose multiclassing is only prose;
  * a species or background record goes along when any of its traits does
  * (its native fields are proposed on it), a class's or subclass's when every
  * record is asked about, and a background with no feature goes by itself. An
@@ -31,7 +34,7 @@ import { MODEL_GAP_KINDS as EXPORTER_MODEL_GAPS } from '../json-renderer/foundry
 import type { IntakeFamily, IntakeRecord } from './families.ts';
 import type { RecordDoc } from './reading.ts';
 
-export type GateReason = 'gap' | 'no-activity' | 'side-data' | 'redo' | 'retry' | 'all' | 'parent';
+export type GateReason = 'gap' | 'no-activity' | 'side-data' | 'redo' | 'retry' | 'all' | 'parent' | 'numbers';
 
 /** What a note (or a structured gap) is about. Only `model` gaps are the model's work. */
 export type GapKind = 'model' | 'world' | 'limit' | 'side' | 'other';
@@ -141,6 +144,8 @@ export interface GateOptions {
   retry?: ReadonlySet<string>;
   /** Record ids with an answer that may hold something for Foundry (state.ts `mayHoldSomething`). */
   held?: ReadonlySet<string>;
+  /** Creatures' own records to ask about by themselves. */
+  numbers?: ReadonlySet<string>;
   /** Family ids whose every record goes, gap or not. */
   all?: ReadonlySet<string>;
 }
@@ -175,6 +180,7 @@ export function gateFamily(
       // background's own fields): native-field work on the record itself.
       const native = (doc?.gaps ?? []).filter((g) => g.kind === 'advancement-prose').map((g) => g.text);
       if (native.length && !reasons.includes('gap')) reasons.push('gap');
+      if (opts.numbers?.has(r.id)) reasons.push('numbers');
       if (opts.redo?.has(r.id)) reasons.push('redo');
       if (!reasons.length && opts.retry?.has(r.id)) reasons.push('retry');
       if (reasons.length)

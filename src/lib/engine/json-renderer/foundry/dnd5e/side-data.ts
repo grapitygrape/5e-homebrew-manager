@@ -119,6 +119,10 @@
  *     grants its items too. An item's (one item's other forms) are only
  *     written; anything else's too, noted. An item the export already
  *     writes (same name and source) is granted, not written twice.
+ *   - A summon in a creature's own side data (`foundryMonster`): an actor
+ *     holds no activities, so it is a feature's for a player, "Summon
+ *     <creature>", written into the Feats compendium
+ *     (`creature-summon.ts`; ours).
  *   - Noted, not read: `entryData` (5etools fields for the import tool to
  *     read), `subEntities` on a creature's trait or action, `advice`,
  *     `chooseSystem`, `actorTokenMod`. Nothing to do:
@@ -168,6 +172,11 @@ import { itemToFoundry, retypeLoot } from './item.ts';
 import { readItem } from '../read/item.ts';
 import { recordContext } from './rules.ts';
 import { compendiumUuid, stableId, UNLINKED_PACK } from './ids.ts';
+import {
+  describeSummon,
+  splitSummons,
+  summonFeature,
+} from './creature-summon.ts';
 import { findInCompendium, renamed } from './links.ts';
 import { type LinkedSpell, linkSpell, withoutSpell } from './feature-spells.ts';
 import { flagRiders } from './magic-variant.ts';
@@ -2873,6 +2882,8 @@ export function applySideDataToExport(
   const ignored = new Map<ExportedPack, Set<string>>();
   // Summons the old action type made, with their documents.
   const made = new Map<Raw, ExportedDocument>();
+  // Features that summon a creature of the file (`creature-summon.ts`).
+  const features: ExportedDocument[] = [];
   for (const pack of packs)
     for (const doc of pack.documents) {
       const origin = doc.origin;
@@ -2882,9 +2893,13 @@ export function applySideDataToExport(
         // On a copy, so side data that can't be read leaves the document
         // as the writer made it.
         const data = clone(doc.data);
+        const { summons, rest } =
+          origin.prop === 'monster'
+            ? splitSummons(found.data)
+            : { summons: [], rest: found.data };
         let res: SideDataResult;
         try {
-          res = applySideData(data, found.data, {
+          res = applySideData(data, rest, {
             ctx,
             prop: origin.prop,
             record: origin.record,
@@ -2892,6 +2907,18 @@ export function applySideDataToExport(
             summons: summonsOf(origin.prop, origin.record),
             madeSummon: (a) => made.set(a, doc),
           });
+          if (summons.length && !res.ignored) {
+            const feature = summonFeature(doc, origin.record, ctx);
+            const got = applySideData(
+              feature.data,
+              { activities: summons } as SideData,
+              { ctx, prop: 'feat', record: origin.record, resolve },
+            );
+            feature.notes.push(...got.notes);
+            feature.record = recordKey(origin);
+            describeSummon(feature, doc, ctx);
+            features.push(feature);
+          }
         } catch (err) {
           doc.notes.push(
             `side data not applied: ${err instanceof Error ? err.message : String(err)}`,
@@ -2935,6 +2962,21 @@ export function applySideDataToExport(
       // A creature's traits and actions, found on its actor by name.
       if (origin.prop === 'monster') creatureItems(doc, ctx, index, resolve);
     }
+
+  if (features.length) {
+    let pack = packs.find((p) => p.key === 'feat');
+    if (!pack) {
+      // The feat writer's compendium, as `FOUNDRY_TYPES` names it.
+      pack = {
+        key: 'feat',
+        label: 'Feats',
+        documentName: 'Item',
+        documents: [],
+      };
+      packs.push(pack);
+    }
+    pack.documents.push(...features);
+  }
 
   // Ignored features leave their pack, and whatever granted them lets go.
   for (const [pack, ids] of ignored) {

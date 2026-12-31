@@ -119,6 +119,8 @@ export interface RecordDoc {
   gaps?: { kind: string; text: string }[];
   /** For a creature's part: the actor. */
   actor?: Obj;
+  /** For a creature: the "Summon" feature its own record gives. */
+  summon?: Obj;
 }
 
 export interface ExportReading {
@@ -178,6 +180,9 @@ export function readExport(exp: ExportLike): ExportReading {
             ? recordKeyId(doc.record as IntakeRecordKey)
             : undefined);
       const notes = cleanNotes(doc.notes);
+      // A creature's "Summon" feature has its creature's key, and comes after it.
+      const creature = own && data.type === 'feat' ? byRecord.get(own) : undefined;
+      if (creature?.data.type === 'npc') creature.summon = data;
       // A table in a record's text is a document of its own, not the record's.
       if (own && !byRecord.has(own) && pack.key !== 'table')
         byRecord.set(own, { pack: pack.key, data, notes, gaps: doc.gaps });
@@ -271,12 +276,25 @@ export function namedSpell(spell: Obj, names: ReadonlyMap<string, string>): Obj 
   return { name, ...spell, uuid: own ? "this book's own spell, linked when it is sent" : uuid };
 }
 
+/** A creature's document in short: what its own record is asked about. */
+export function creatureNumbers(doc: Obj): Obj {
+  const s = isObj(doc.system) ? doc.system : {};
+  const at = isObj(s.attributes) ? s.attributes : {};
+  const cr = isObj(s.details) ? s.details.cr : undefined;
+  return {
+    armorClass: (isObj(at.ac) && at.ac.flat) || '10 + its Dexterity modifier',
+    hitPoints: (isObj(at.hp) && at.hp.max) || 0,
+    ...(cr == null ? {} : { challengeRating: cr }),
+  };
+}
+
 /** The exporter's reading of a document, compact: activities with their
  * ids, effects, uses, advancement by item name. */
 export function readingOf(doc: RecordDoc, names: ReadonlyMap<string, string>): Obj {
   const d = doc.data;
   const s = isObj(d.system) ? d.system : {};
   const out: Obj = { type: d.type };
+  if (d.type === 'npc') return { ...out, ...creatureNumbers(d) };
   if (isObj(s.type)) {
     const t = pruneDefaults(s.type);
     if (!empty(t)) out.subtype = t;

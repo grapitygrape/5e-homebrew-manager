@@ -715,6 +715,12 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
         from: 'skill',
       },
       {
+        path: 'system.skills.<skill>.ability',
+        type: 'string',
+        description:
+          "The skill's own ability. Always written: dnd5e stores a skill without one as Dexterity's.",
+      },
+      {
         path: 'system.skills.<skill>.bonuses.check',
         type: 'string',
         description: 'What the printed bonus adds beyond that, when anything.',

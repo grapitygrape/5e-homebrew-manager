@@ -6,6 +6,7 @@
  * helpers. Pure.
  */
 import { isObj, type Obj } from '../../util.ts';
+import { creatureNumbers } from './reading.ts';
 
 export interface PlainPart {
   label: string;
@@ -163,10 +164,19 @@ export function button(a: Obj): string {
   const roll = obj(a.roll);
   if (roll.formula) bits.push(`rolls ${shown(str(roll.formula))}`);
   if (a.type === 'enchant') bits.push('changes the item you pick');
+  if (a.type === 'summon') {
+    const gives = Object.entries(obj(a.bonuses)).flatMap(([k, v]) => (v && GIVES[k] ? [shown(str(v)) === 'by formula' ? `${GIVES[k]} by formula` : `${signed(shown(str(v)))} to its ${GIVES[k]}`] : []));
+    const matches = Object.entries(obj(a.match)).flatMap(([k, v]) => (v === true && MATCHES[k] ? [MATCHES[k]] : []));
+    bits.push(gives.join(' and '), matches.length ? `it uses your ${matches.join(' and ')}` : '');
+  }
   bits.push(reach(a), duration(obj(a.duration)));
   if (obj(a.duration).concentration) bits.push('needs concentration');
   return upper(bits.filter(Boolean).join(', '));
 }
+
+/** What a summon adds to the creature it places, and what of the user's it goes by. */
+const GIVES: Record<string, string> = { hp: 'hit points', ac: 'Armor Class', attackDamage: 'attack damage', saveDamage: 'damage on a save', healing: 'healing' };
+const MATCHES: Record<string, string> = { proficiency: 'proficiency bonus', attacks: 'spell attack bonus', saves: 'spell save DC' };
 
 const signed = (v: string): string => (/^[+-]/.test(v) ? v : `+${v}`);
 
@@ -331,6 +341,13 @@ export const buttonName = (a: Obj): string => str(a.name) || BUTTON[str(a.type)]
 export function plainParts(doc: Obj): PlainPart[] {
   const s = obj(doc.system);
   const out: PlainPart[] = [];
+  if (doc.type === 'npc') {
+    const { armorClass, hitPoints } = creatureNumbers(doc);
+    out.push({ label: 'Armor Class', value: str(armorClass) }, { label: 'Hit points', value: str(hitPoints) });
+    const feature = obj(doc.summon);
+    for (const a of Object.values(obj(obj(feature.system).activities)).filter(isObj)) out.push({ label: str(feature.name), value: button(a) || 'A button that places it' });
+    return out;
+  }
   if (s.attunement === 'required') out.push({ label: 'Attunement', value: 'Required' });
   if (s.magicalBonus) out.push({ label: 'Bonus', value: `${signed(str(s.magicalBonus))} ${doc.type === 'weapon' ? 'to attack and damage' : ''}`.trim() });
   const armor = obj(s.armor);
