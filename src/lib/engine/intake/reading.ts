@@ -22,7 +22,8 @@
  */
 import { isObj, type Obj } from '../../util.ts';
 import { recordKeyId, type IntakeRecordKey } from './state.ts';
-import type { IntakeFamily } from './families.ts';
+import { subraceName } from '../json-renderer/race/resolve.ts';
+import { leadsOf, ownersFirst, type IntakeFamily } from './families.ts';
 import { UNLINKED_PACK } from '../json-renderer/foundry/dnd5e/ids.ts';
 
 /** The flag scope the markers use. */
@@ -44,19 +45,29 @@ const MATCH_FIELDS = [
   'backgroundSource',
 ] as const;
 
-/** A side-data entry's keys for a record (everything in its key but `prop`). */
-export function sideEntryKeys(key: IntakeRecordKey): Obj {
+/** The record a side-data entry is keyed to: a subrace's is its species', "Elf (Sun)". */
+export const sideKey = (key: IntakeRecordKey): IntakeRecordKey =>
+  key.prop === 'subrace'
+    ? { prop: 'race', name: subraceName(key.raceName ?? '', key.name), source: key.source || (key.raceSource ?? '') }
+    : key;
+
+/** A side-data entry's keys for a record (everything in `sideKey` but `prop`). */
+export const sideEntryKeys = (key: IntakeRecordKey): Obj => keyFields(sideKey(key));
+
+/** What a record's key says of it, beside `prop`. */
+export function keyFields(key: IntakeRecordKey): Obj {
   const out: Obj = {};
   for (const f of MATCH_FIELDS) if (key[f] !== undefined && key[f] !== '') out[f] = key[f];
   return out;
 }
 
-/** One flag-only side-data entry per record, by array. */
+/** One flag-only side-data entry per record, by array. None for one that shares an earlier one's text: their document is that one's. */
 export function markerSideData(families: IntakeFamily[]): Record<string, Obj[]> {
   const out: Record<string, Obj[]> = {};
-  for (const f of families)
+  const leads = leadsOf(families);
+  for (const f of ownersFirst(families))
     for (const r of f.records) {
-      if (!r.sideKey) continue;
+      if (!r.sideKey || leads.has(r.id)) continue;
       (out[r.sideKey] ??= []).push({
         ...sideEntryKeys(r.key),
         flags: { [INTAKE_FLAG]: { record: r.id } },

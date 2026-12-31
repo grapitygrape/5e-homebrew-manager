@@ -16,7 +16,7 @@
  */
 import { isObj, type Obj } from '../../util.ts';
 import { isBuildKind } from '../build/types.ts';
-import { appliedHash, currentOverlay, overlayRecord, withAccepted, type IntakeOverlay } from './overlay.ts';
+import { appliedHash, currentOverlay, overlayRecord, withAccepted, type IntakeOverlay, type OverlayRecord } from './overlay.ts';
 import { untag, type CheckedRecord, type ReviewFlag } from './reply.ts';
 import {
   decide,
@@ -199,6 +199,19 @@ export function buildReview(files: Pick<IntakeFiles, 'state' | 'calls' | 'result
     }
   }
   return { families: [...families.values()], items, waiting, unchecked };
+}
+
+/**
+ * The answers waiting for a decision, as overlay records: one checked now is
+ * accepted beside them. Among them is the one a correction under way is for, as
+ * it comes back when that fails.
+ */
+export function standingAnswers(files: Pick<IntakeFiles, 'state' | 'results'>): OverlayRecord[] {
+  return Object.entries(files.state.records).flatMap(([id, s]) => {
+    const call = s.status === 'proposed' ? s.call : s.first?.status === 'proposed' ? s.first.call : undefined;
+    const r = call ? files.results[call]?.records.find((x) => x.id === id) : undefined;
+    return call && r?.verdict === 'change' ? [overlayRecord(r, { hash: '', call, dnd5e: '', at: '' })] : [];
+  });
 }
 
 /**

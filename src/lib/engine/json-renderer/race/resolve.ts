@@ -50,7 +50,13 @@ export interface RaceResolveOptions {
   audit?: Audit;
 }
 
+/** A subrace that can't be merged into its race, and why. */
+export type OnUnmerged = (subrace: Rec, race: Rec, err: unknown) => void;
+
 export interface BrewRaceOptions extends RaceResolveOptions {
+  /** Told of each subrace of the file that can't be merged into its race,
+   * which is then left out. Unset, the merge throws, as upstream's does. */
+  onUnmerged?: OnUnmerged;
   /** The site's file (data/races.json): subraces may attach to its races,
    * and `_copy` bases are looked for there. */
   site?: RaceFile;
@@ -84,6 +90,7 @@ export function resolveBrewRaces(
     site = {},
     dependencies = [],
     audit,
+    onUnmerged,
   }: BrewRaceOptions = {},
 ): ResolvedRace[] {
   const siteFile = copied(site, undefined, 'throw', audit);
@@ -102,8 +109,8 @@ export function resolveBrewRaces(
   const used = attach(subraces, [siteRaces, races], audit, siteRaces);
   return finish(
     [
-      ...mergeSubraces(races, { baseRaces }),
-      ...mergeSubraces(used, { baseRaces: false }),
+      ...mergeSubraces(races, { baseRaces, onUnmerged }),
+      ...mergeSubraces(used, { baseRaces: false, onUnmerged }),
     ],
     audit,
   );
@@ -187,10 +194,14 @@ export function subraceName(raceName: string, name?: string): string {
 }
 
 /** Renderer.race.mergeSubraces: one record per subrace, plus (with
- * `baseRaces`) one per base race. The inputs are not changed. */
+ * `baseRaces`) one per base race. The inputs are not changed. With
+ * `onUnmerged`, a race left without subraces is one that has none. */
 export function mergeSubraces(
   races: Rec[],
-  { baseRaces = false }: { baseRaces?: boolean } = {},
+  {
+    baseRaces = false,
+    onUnmerged,
+  }: { baseRaces?: boolean; onUnmerged?: OnUnmerged } = {},
 ): Rec[] {
   const out: Rec[] = [];
   for (let race of races) {
@@ -220,8 +231,27 @@ export function mergeSubraces(
           ),
       );
     }
-    if (baseRaces && subs) out.push(baseRace(race, subs));
-    out.push(...(subs ? subs.map((sr) => mergedSubrace(race, sr)) : [race]));
+    if (!subs) {
+      out.push(race);
+      continue;
+    }
+    const kept: Rec[] = [];
+    const merged: Rec[] = [];
+    for (const sr of subs) {
+      try {
+        merged.push(mergedSubrace(race, sr));
+        kept.push(sr);
+      } catch (err) {
+        if (!onUnmerged) throw err;
+        onUnmerged(sr, race, err);
+      }
+    }
+    if (baseRaces && kept.length) out.push(baseRace(race, kept));
+    else if (baseRaces) {
+      delete race.subraces;
+      out.push(race);
+    }
+    out.push(...merged);
   }
   return out;
 }

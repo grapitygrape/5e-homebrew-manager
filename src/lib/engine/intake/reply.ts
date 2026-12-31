@@ -971,7 +971,7 @@ export function checkReply(
       }
       if (x.value === undefined || x.value === null) c.errors.push(`${w}: no value`);
       // 5etools' "other" names no language, so nothing reaches the sheet.
-      if (field === 'languageProficiencies' && ['race', 'background'].includes(input.key.prop) && Array.isArray(x.value) && x.value.some((v) => isObj(v) && v.other === true))
+      if (field === 'languageProficiencies' && ['race', 'subrace', 'background'].includes(input.key.prop) && Array.isArray(x.value) && x.value.some((v) => isObj(v) && v.other === true))
         c.errors.push(`${w}: "other" puts no language on the sheet; name it ("its name in lower case|SOURCE": true), or "any": 1 for one the player picks`);
       if (input.raw && getPath(input.raw, field) !== undefined)
         c.warnings.push(`${w}: the record already has it; the proposal replaces it`);

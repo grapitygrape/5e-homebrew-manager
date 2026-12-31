@@ -93,6 +93,15 @@ export interface TypeContext {
   others?: Rec[];
   /** The site files alone (`siteFiles`). */
   siteFiles?: Rec[];
+  /** Records of the file its resolver had to leave out, for the resolver to
+   * add to. */
+  failed?: FailedRecord[];
+}
+
+/** A record that can't be resolved, by the name it would have had. */
+export interface FailedRecord {
+  name: string;
+  error: string;
 }
 
 /** Where a `_copy` looks after the file: its dependencies, then the site
@@ -438,11 +447,25 @@ export const TYPES: TypeDef[] = [
         race: siteFiles.flatMap((f) => list(f, 'race')),
         subrace: siteFiles.flatMap((f) => list(f, 'subrace')),
       } as never;
+      // One that can't be merged costs the file that subrace alone.
+      const resolve = (files: race.BrewRaceOptions) => {
+        const failed: FailedRecord[] = [];
+        const all = race.resolveBrewRaces(arrays, {
+          ...files,
+          onUnmerged: (sr, base, err) =>
+            failed.push({
+              name: race.subraceName(String(base.name), sr.name as string),
+              error: `its fields can't be put together with its race, ${String(base.name)}: ${err instanceof Error ? err.message : String(err)}`,
+            }),
+        });
+        ctx.failed?.push(...failed);
+        return all as Rec[];
+      };
       try {
-        return race.resolveBrewRaces(arrays, { site, dependencies }) as Rec[];
+        return resolve({ site, dependencies });
       } catch {
         // Site files that don't resolve alone: look in them as written.
-        return race.resolveBrewRaces(arrays, copyFrom(ctx) as never) as Rec[];
+        return resolve(copyFrom(ctx) as never);
       }
     },
   },

@@ -202,6 +202,7 @@ const PARTS: Readonly<Record<string, [string, string]>> = {
   subclass: ['feature', 'features'],
   background: ['feature', 'features'],
   race: ['trait', 'traits'],
+  subrace: ['trait', 'traits'],
   monster: ['trait or action', 'traits and actions'],
 };
 
@@ -251,9 +252,10 @@ interface Looked {
   problem: string;
 }
 
-/** A part that is the entry itself: a creature's own record beside its traits. */
+/** A part that is the entry itself: a creature's own record beside its traits. A subrace has its race's too. */
 const isWhole = (row: SendRow, part: RowPart): boolean =>
-  part.id.startsWith(`${row.prop.toLowerCase()}|`);
+  part.id.startsWith(`${row.prop.toLowerCase()}|`) ||
+  (row.prop === 'subrace' && part.id.startsWith('race|'));
 
 const GONE = "This entry isn't in the saved file any more.";
 /** Prepare's line while the last save isn't read. */

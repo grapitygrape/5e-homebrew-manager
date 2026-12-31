@@ -20,6 +20,7 @@ import type { IntakeFamily } from './families.ts';
 import { applyIntakeOverlay, emptyOverlay, overlayRecord, withAccepted } from './overlay.ts';
 import {
   markerSideData,
+  sideKey,
   readExport,
   withSideData,
   type ExportLike,
@@ -325,7 +326,7 @@ export function dryRun(
   /** The species a trait belongs to, when it was answered too: the spells of its fields sit on the trait that names them. */
   const fieldsOf = (r: CheckedRecord) =>
     r.key.prop === 'raceFeature'
-      ? records.find((x) => x.key.prop === 'race' && x.key.name === r.key.raceName && x.key.source === r.key.raceSource)
+      ? records.map((x) => ({ key: sideKey(x.key), native: x.native })).find(({ key }) => key.prop === 'race' && key.name === r.key.raceName && key.source === r.key.raceSource)
       : undefined;
   for (const r of records) {
     const b = before.byRecord.get(r.id);

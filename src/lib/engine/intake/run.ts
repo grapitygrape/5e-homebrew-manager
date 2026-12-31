@@ -12,10 +12,10 @@ import { brewRules } from '../json-renderer/foundry/dnd5e/index.ts';
 import type { Entity } from '../json-renderer/foundry/entity.ts';
 import { featureIndex, slugify } from '../json-renderer/foundry/read/class.ts';
 import { readSideData } from '../json-renderer/foundry/read/side-data.ts';
-import { brewFamilies, OWN_TEXT, READS_PARTS, type IntakeFamily, type IntakeRecord, type ResolvedRecords } from './families.ts';
+import { brewFamilies, leadsOf, mayShare, OWN_TEXT, ownersFirst, READS_PARTS, type IntakeFamily, type IntakeRecord, type ResolvedRecords } from './families.ts';
 import { gateFamily, type GateOptions, type GateResult } from './gate.ts';
 import { dryRun, markedExport, type DryRunRecord, type Exporter } from './dry-run.ts';
-import { findRecord, inlineHash, type IntakeOverlay } from './overlay.ts';
+import { applyIntakeOverlay, emptyOverlay, findRecord, inlineHash, overlayRecord, withAccepted, type IntakeOverlay, type OverlayRecord } from './overlay.ts';
 import { planCalls, type PlannedCall, type PlanOptions, type TwinRecord } from './plan.ts';
 import {
   buildPrompt,
@@ -36,7 +36,7 @@ import {
   type OwnCreature,
   type PromptRecord,
 } from './prompt.ts';
-import { sideEntryKeys, type ExportLike, type ExportReading, type RecordDoc } from './reading.ts';
+import { sideEntryKeys, sideKey, type ExportLike, type ExportReading, type RecordDoc } from './reading.ts';
 import { checkReply, parseReplyText, type CheckedRecord, type CheckOptions, type ReplyInput } from './reply.ts';
 import {
   freshOf,
@@ -122,6 +122,30 @@ function foldParts(families: IntakeFamily[], reading: ExportReading): void {
 }
 
 /**
+ * A trait two subraces share, or one a copy has unchanged, is one document:
+ * the exporter links both to it. It is asked about once, and its answer is
+ * there for both. So is a copied background's own record, when it says no more
+ * than its original.
+ */
+function shareTexts(families: IntakeFamily[], reading: ExportReading): void {
+  const leads = leadsOf(families);
+  const byId = new Map(families.map((f) => [f.id, f]));
+  for (const f of families) {
+    if (!mayShare(f)) continue;
+    const own = f.records.find((r) => r.parent);
+    const links = JSON.stringify(reading.byRecord.get(own?.id ?? '')?.data ?? {});
+    for (const r of f.records) {
+      const lead = reading.byRecord.get(r.id) ? undefined : leads.get(r.id);
+      const doc = lead && reading.byRecord.get(lead.id);
+      if (doc && links.includes(`.${String(doc.data._id)}"`)) r.sharedWith = lead.id;
+    }
+    const original = byId.get(f.copied ?? '')?.records.find((r) => r.parent);
+    if (own && f.kind === 'background' && original && original.ownText === own.ownText && f.records.every((r) => r.parent || r.sharedWith))
+      own.sharedWith = original.sharedWith ?? original.id;
+  }
+}
+
+/**
  * A species' trait that only says what the species' own fields hold (its size,
  * its languages, a skill) has no document of its own. Its text goes back into
  * the species' record, the one that can put a wrong or missing field right.
@@ -130,7 +154,7 @@ function foldTraits(families: IntakeFamily[], reading: ExportReading): void {
   for (const f of families) {
     const species = f.kind === 'species' ? f.records.find((r) => r.parent) : undefined;
     if (!species || !Array.isArray(species.text.entries)) continue;
-    const folded = new Map(f.records.filter((r) => !r.parent && !reading.byRecord.get(r.id)).map((r) => [`(trait: ${r.key.name}, below)`, r]));
+    const folded = new Map(f.records.filter((r) => !r.parent && !r.sharedWith && !reading.byRecord.get(r.id)).map((r) => [`(trait: ${r.key.name}, below)`, r]));
     if (!folded.size) continue;
     const entries = species.text.entries.map((e) => {
       const r = typeof e === 'string' ? folded.get(e) : undefined;
@@ -154,6 +178,7 @@ export function prepareIntake(
   const families = brewFamilies(brew, opts.resolved, opts.shown);
   const { exp, reading } = markedExport(brew, families, opts.exporter);
   foldParts(families, reading);
+  shareTexts(families, reading);
   foldTraits(families, reading);
   for (const x of opts.compendium ?? []) if (x.type === 'spell') reading.names.set(x.uuid, x.name);
   const index = readSideData(brew, opts.dependencies);
@@ -164,7 +189,7 @@ export function prepareIntake(
     for (const r of f.records) {
       record.set(r.id, r);
       familyOfRecord.set(r.id, f.id);
-      const found = index.find(r.key.prop, { ...sideEntryKeys(r.key), ...(r.inline ?? {}) });
+      const found = index.find(sideKey(r.key).prop, { ...sideEntryKeys(r.key), ...(r.inline ?? {}) });
       if (found) side.set(r.id, found.data);
     }
   const rules = brewRules(brew);
@@ -322,15 +347,19 @@ const partsHeld = (ctx: IntakeContext, id: string): [string, string][] =>
  * the call size: without them its answer would be wrong.
  */
 function partsBeside(ctx: IntakeContext, id: string, asked: ReadonlySet<string>, rec?: IntakeRecordState): Pick<PromptRecord, 'beside' | 'alone'> {
-  if (!rec) return {};
   const { prop } = ctx.record.get(id)!.key;
-  const parts = ctx.family.get(ctx.familyOfRecord.get(id)!)!.records.filter((r) => r.id !== id && !r.within);
+  const family = ctx.family.get(ctx.familyOfRecord.get(id)!)!;
+  // A subrace's or a copy's may be asked about with another's, so not all of them come with it even the first time.
+  const elsewhere = family.kind === 'species' && ctx.record.get(id)!.parent && mayShare(family);
+  if (!rec && !elsewhere) return {};
+  const parts = family.records.filter((r) => r.id !== id && !r.within);
+  if (!rec) return { beside: parts.filter((r) => !asked.has(r.id) && !r.folded) };
   const alone = !parts.some((r) => asked.has(r.id));
   // One sent again and planned once more before its answer still counts: the same request needs the same text.
   const again = rec.last ?? rec.first ?? freshOf(rec, gatedRecord(ctx, ctx.record.get(id)!));
   const answered = !!rec.applied || !!again || (rec.status !== 'queued' && rec.status !== 'sent');
   const reads = READS_PARTS.has(prop) && prop !== 'background' && (alone || answered);
-  return { ...(alone ? { alone } : {}), ...(reads ? { beside: parts.filter((r) => !asked.has(r.id) && !r.folded) } : {}) };
+  return { ...(alone ? { alone } : {}), ...(reads || elsewhere ? { beside: parts.filter((r) => !asked.has(r.id) && !r.folded) } : {}) };
 }
 
 /** `asked`: every record its request is about. */
@@ -356,21 +385,22 @@ const promptRecord = (
 /**
  * The same creature part, word for word, on several creatures (a shared
  * trait): the first is asked, and the rest take a copy of its answer, taken
- * out of `send`. One with its own redo note, failure or side data is asked
+ * out of `send`. So with a subrace's or a copy's trait that has a document of
+ * its own (from another source than the one it's like). One with its own redo note, failure or side data is asked
  * by itself, as its answer may differ.
  */
 function sharedParts(ctx: IntakeContext, state: IntakeState, send: Set<string>): Map<string, TwinRecord[]> {
   const out = new Map<string, TwinRecord[]>();
   const first = new Map<string, string>();
-  for (const f of ctx.families) {
-    if (f.kind !== 'creature') continue;
+  for (const f of ownersFirst(ctx.families)) {
+    if (!['creature', 'species', 'background'].includes(f.kind)) continue;
     for (const r of f.records) {
       const s = state.records[r.id];
       if (r.parent || !send.has(r.id) || s?.redo || s?.problems || ctx.side.has(r.id)) continue;
       const same = `${r.key.prop}|${valueHash(r.text)}`;
       const lead = first.get(same);
       if (!lead) first.set(same, r.id);
-      else if (lead !== r.id) {
+      else if (lead !== r.id && (f.kind === 'creature' || mayShare(f))) {
         out.set(lead, [...(out.get(lead) ?? []), { id: r.id, key: r.key, hash: r.hash, family: f.id, label: f.label }]);
         send.delete(r.id);
       }
@@ -460,7 +490,7 @@ export function replyInputs(ctx: IntakeContext, call: PlannedCall): ReplyInput[]
       key: rec.key,
       sideKey: rec.sideKey,
       quoteText,
-      ...(fam && rec.key.prop === 'raceFeature' ? { besideText: fam.records.filter((r) => r.id !== rec.id).map((r) => r.text) } : {}),
+      ...(fam && rec.key.prop === 'raceFeature' ? { besideText: [...fam.records.filter((r) => r.id !== rec.id).map((r) => r.text), ...(fam.base ? [fam.base] : [])] } : {}),
       ...(raw ? { raw } : {}),
       ...(ctx.reading.byRecord.get(rec.id) ? { doc: ctx.reading.byRecord.get(rec.id) } : {}),
       scales,
@@ -511,6 +541,50 @@ function withTwinAnswers(ctx: IntakeContext, call: PlannedCall, reply: Obj): Obj
   return copies.length ? { ...reply, records: [...(reply.records as unknown[]), ...copies] } : reply;
 }
 
+/** The record of a race or a subrace, whose fields are merged. */
+const mergedKey = (key: IntakeRecordKey): boolean => sideKey(key).prop === 'race';
+
+/** The subraces that can't be merged with their races, by name, with why: the exporter leaves them out. */
+function unmerged(ctx: IntakeContext, overlay: IntakeOverlay): Map<string, string> {
+  const { _meta, race, subrace } = ctx.brew;
+  const records = Object.fromEntries(Object.entries(overlay.records).filter(([, r]) => r.native?.length && mergedKey(r.key)));
+  const { brew } = applyIntakeOverlay({ _meta, race: race ?? [], subrace: subrace ?? [] }, { ...overlay, records }, { side: false });
+  return new Map(ctx.exporter(brew).failed.filter((f) => f.key === 'race').map((f) => [f.name, f.error]));
+}
+
+/**
+ * Refuse a race's or a subrace's fields that can't be merged with the other's,
+ * as the file, what's accepted or an answer that waits for a decision has them
+ * (`beside`): each may be right alone, and the later one gives way.
+ */
+function refuseUnmerged(ctx: IntakeContext, records: CheckedRecord[], beside: IntakeOverlay): void {
+  const own = records.filter((r) => r.verdict === 'change' && r.native?.length && mergedKey(r.key));
+  if (!own.length) return;
+  let was = unmerged(ctx, beside);
+  for (const r of own) {
+    const next = withAccepted(beside, [overlayRecord(r, { hash: '', call: '', dnd5e: '', at: '' })]);
+    const now = unmerged(ctx, next);
+    const broken = [...now].filter(([name]) => !was.has(name));
+    if (!broken.length) {
+      beside = next;
+      was = now;
+      continue;
+    }
+    r.verdict = 'invalid';
+    for (const [name, why] of broken) {
+      const other = Object.values(beside.records).find(
+        ({ id, key, native }) =>
+          id !== r.id &&
+          native?.length &&
+          (r.key.prop === 'subrace' ? key.prop === 'race' && key.name === r.key.raceName && key.source === r.key.raceSource : key.prop === 'subrace' && sideKey(key).name === name),
+      );
+      // The file doesn't show what another answer gives.
+      const has = other ? ` (the answer for ${other.key.name} has ${other.native!.map((n) => `${n.field} ${JSON.stringify(n.value)}`).join(', ')})` : '';
+      r.errors.push(`with these fields ${name} can't be written: ${why}${has}`);
+    }
+  }
+}
+
 export interface CallCheck {
   /** Errors about the reply as a whole (unparseable, unknown keys). */
   errors: string[];
@@ -522,12 +596,14 @@ export interface CallCheck {
  * Stages 1-4 on one call's reply text. `before` is the export with `base`
  * applied, read by record (`overlayExport(…).reading`): checking many
  * replies against one overlay can pass it in, so it is exported once.
+ * `standing`: answers not decided on yet (`standingAnswers`), which these have
+ * to go together with.
  */
 export function checkCall(
   ctx: IntakeContext,
   call: PlannedCall,
   replyText: string,
-  opts: CheckOptions & { base?: IntakeOverlay; before?: ExportReading } = {},
+  opts: CheckOptions & { base?: IntakeOverlay; before?: ExportReading; standing?: OverlayRecord[] } = {},
 ): CallCheck {
   const inputs = replyInputs(ctx, call);
   const parsed = parseReplyText(replyText);
@@ -560,6 +636,7 @@ export function checkCall(
     const own = raw && inlineHash(raw);
     if (own) r.inline = own;
   }
+  refuseUnmerged(ctx, records, withAccepted(opts.base ?? emptyOverlay(), opts.standing ?? []));
   const dry = dryRun(ctx.brew, ctx.families, records, ctx.exporter, {
     base: opts.base,
     ...(opts.before ? { before: opts.before } : {}),

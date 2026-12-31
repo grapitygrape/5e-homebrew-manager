@@ -7,7 +7,10 @@ import { describe, it, expect } from 'vitest';
 import {
   failedNote,
   looseNote,
+  partOwner,
   pickableRecords,
+  rowKey,
+  rowNotes,
   summaryGroups,
 } from '#lib/engine/build/index.ts';
 
@@ -91,5 +94,44 @@ describe('loose notes', () => {
     ).toBe('spell');
     expect(looseNote('The book has no table of contents.').prop).toBe('book');
     expect(looseNote('Something odd.')).toEqual({ text: 'Something odd.' });
+  });
+});
+
+describe('a Foundry failure', () => {
+  it("goes on the subrace's own row, for its trait and for itself", () => {
+    const of = {
+      source: 'FenBook',
+      raceName: 'Mossling',
+      raceSource: 'FenBook',
+    };
+    const brew = {
+      race: [{ name: 'Mossling', source: 'FenBook' }],
+      subrace: [{ ...of, name: 'Fen' }],
+    };
+    const failed = (key: { prop: string; name: string; raceName: string }) => {
+      const owner = partOwner(key);
+      const { byRow } = rowNotes({
+        brew,
+        foundryFailed: [
+          {
+            name: key.name,
+            reason: 'no',
+            prop: key.prop,
+            ...(owner && { owner }),
+          },
+        ],
+      });
+      return [...byRow.keys()];
+    };
+    expect(
+      failed({
+        prop: 'raceFeature',
+        name: 'Bog Sting',
+        raceName: 'Mossling (Fen)',
+      }),
+    ).toEqual([rowKey('subrace', 'Fen')]);
+    expect(failed({ ...of, prop: 'subrace', name: 'Fen' })).toEqual([
+      rowKey('subrace', 'Fen'),
+    ]);
   });
 });

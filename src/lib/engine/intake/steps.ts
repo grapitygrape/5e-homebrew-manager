@@ -10,7 +10,7 @@
 import { isObj, type Obj } from '../../util.ts';
 import { isBuildKind } from '../build/types.ts';
 import { taggedSpell, type ExportReading } from './reading.ts';
-import type { IntakeOverlay } from './overlay.ts';
+import type { IntakeOverlay, OverlayRecord } from './overlay.ts';
 import { callSizeOptions, type PlannedCall } from './plan.ts';
 import type { CheckOptions } from './reply.ts';
 import { intakeGaps, type IntakeCallMeta, type IntakeFiles, type IntakeGaps, type IntakeResultFile, type IntakeResultRecord } from './review.ts';
@@ -40,7 +40,9 @@ export function withCreatorNotes(ctx: IntakeContext, state: IntakeState, notes: 
     for (const fam of ctx.families)
       for (const r of fam.records) {
         if (r.key.prop !== n.prop || r.key.name?.toLowerCase() !== name) continue;
-        for (const each of r.parent ? fam.records : [r]) {
+        for (const own of r.parent ? fam.records : [r]) {
+          // What another record is asked about for it, that one has to hear.
+          const each = ctx.record.get(own.sharedWith ?? '') ?? own;
           const got = byId.get(each.id) ?? { key: each.key, notes: [] };
           if (!got.notes.includes(note)) got.notes.push(note);
           byId.set(each.id, got);
@@ -166,7 +168,7 @@ export function checkStep(
   ctx: IntakeContext,
   call: IntakeCallMeta,
   replyText: string,
-  opts: CheckOptions & { now: string; base?: IntakeOverlay; before?: ExportReading },
+  opts: CheckOptions & { now: string; base?: IntakeOverlay; before?: ExportReading; standing?: OverlayRecord[] },
 ): { result: IntakeResultFile; outcomes: ReplyOutcome[] } {
   const res = checkCall(ctx, plannedCall(call), replyText, opts);
   const records: IntakeResultRecord[] = res.records.map((r) => {

@@ -260,12 +260,17 @@ export function familyContext(
     if (spells.length)
       lines.push(`spells its own document already puts on the sheet, prepared (a feature that only teaches them needs nothing for them, and a second way to cast one goes on the feature only when its text gives a use or a cost these lack): ${spells.join('; ')}`);
   } else if (family.kind === 'species') {
-    const traits = family.records.filter((r) => !r.parent && reading.byRecord.get(r.id)).map((r) => r.key.name);
+    const traits = family.records.filter((r) => !r.parent && reading.byRecord.get(r.sharedWith ?? r.id)).map((r) => r.key.name);
     lines.push(`species: ${family.meta.raceName ?? '?'}; traits and lineages (each its own item): ${traits.join(', ')}`);
     if (parentDoc) {
       const r = readingOf(parentDoc, reading.names);
       if (Array.isArray(r.advancement)) lines.push(`its advancement: ${(r.advancement as string[]).join(' | ')}`);
     }
+    if (family.base)
+      lines.push(
+        `it is a subrace of ${str(family.base.name)}, whose traits and fields it has too. Its own record (prop "subrace") is the species record here and takes the fields of "race": its skills and languages come on top of the race's, any other field takes the place of the race's, and one the race has already isn't missing`,
+        `the race, to read with it (this request isn't about it: give no record for it or its traits): ${JSON.stringify(family.base)}`,
+      );
   } else if (family.kind === 'creature') {
     const t = parent?.text ?? {};
     const abl = ['str', 'dex', 'con', 'int', 'wis', 'cha'].map((a) => `${a} ${mod(t[a])}`).join(', ');

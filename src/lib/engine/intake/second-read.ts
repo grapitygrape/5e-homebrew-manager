@@ -37,6 +37,8 @@ export interface SecondReadRecord {
   spells?: string[];
   /** On a class or subclass: what its features say, a line of text each. */
   features?: string[];
+  /** Of a subrace: what its race says, which its document has too. */
+  race?: string;
 }
 
 /** About this much of records in one request, and no more than this many. */
@@ -135,6 +137,7 @@ const entryText = (n: number, r: SecondReadRecord): string =>
     '--- Its own fields',
     JSON.stringify(ownFields(r.text)),
     ...(r.spells?.length ? ['--- Spells its class or subclass already puts on the sheet, prepared: no fault that this document lacks them', r.spells.join('; ')] : []),
+    ...(r.race ? ["--- The race it is a subrace of. What its document has from there is no fault", r.race] : []),
     ...(r.features?.length
       ? [
           "--- Its features' text. Each has a document of its own, which you don't see: its buttons, uses, effects and proficiencies are no fault here, nor is a choice written out in its text. One that is part of another comes with that one. One listed again at a later level is granted once when its text says the later step too: it isn't missing. The multiclass requirement has no field here. This document has to hold the features by level, the spell slots, the choices whose options are records of their own, the starting things, and the spells a subclass gives",
@@ -216,6 +219,9 @@ function withItemNames(v: unknown, names: ReadonlyMap<string, string>): unknown 
 const featureLine = (r: IntakeRecord, all: IntakeRecord[]): string =>
   `**${r.key.name}** (level ${String(r.key.level ?? '?')}${r.within ? `, part of ${all.find((x) => x.id === r.within)?.key.name ?? 'another'}` : ''}): ${recordParagraphs(r.text).map((p) => p.text).join(' ')}`;
 
+/** A subrace's race as the reader gets it: a number in the race's table may be what the subrace's trait goes by. */
+const raceText = (race: Obj): string => [...recordParagraphs(race).map((p) => (p.heading ? `**${p.text}**` : p.text)), JSON.stringify(ownFields(race))].join('\n');
+
 /** Those with their text and their document, as the reader gets them. */
 export function unreadDocuments(ctx: IntakeContext, files: RunFiles, accepted?: ReadonlySet<string>): SecondReadRecord[] {
   const docs = finishedDocuments(ctx, files);
@@ -229,7 +235,7 @@ export function unreadDocuments(ctx: IntakeContext, files: RunFiles, accepted?: 
     if (!doc || !text) return [];
     if (parent?.id === i.id)
       return [{ id: i.id, name: i.key.name, text, doc: withItemNames(doc, ctx.reading.names) as Obj, features: fam!.records.filter((r) => !r.parent).map((r) => featureLine(r, fam!.records)) }];
-    return [{ id: i.id, name: i.key.name, text, doc, ...(spells.length ? { spells } : {}) }];
+    return [{ id: i.id, name: i.key.name, text, doc, ...(spells.length ? { spells } : {}), ...(fam?.base ? { race: raceText(fam.base) } : {}) }];
   });
 }
 

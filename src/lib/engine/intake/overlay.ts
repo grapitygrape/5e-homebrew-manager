@@ -31,7 +31,7 @@
  */
 import { isObj, type Obj } from '../../util.ts';
 import { SIDE_ARRAY, sourceOf } from './families.ts';
-import { sideEntryKeys, withSideData } from './reading.ts';
+import { keyFields, sideEntryKeys, sideKey, withSideData } from './reading.ts';
 import type { CheckedRecord, NativeEdit } from './reply.ts';
 import { getPath, setPath } from './reply.ts';
 import { recordKeyId, valueHash, type IntakeRecordKey, type IntakeState } from './state.ts';
@@ -144,9 +144,9 @@ const lower = (v: unknown) => String(v ?? '').toLowerCase();
 /** Brew arrays whose records are named by `id`, not `name` (an adventure's or book's text). */
 export const ID_NAMED = new Set(['adventureData', 'bookData']);
 
-/** Whether a brew record (or side-data entry) is the one `key` names. */
+/** Whether a brew record is the one `key` names (a side-data entry: the one `sideKey(key)` names). */
 export function sameRecord(key: IntakeRecordKey, rec: Obj): boolean {
-  const keys = sideEntryKeys(key);
+  const keys = keyFields(key);
   const named: Obj = {
     ...rec,
     source: sourceOf(rec),
@@ -245,7 +245,7 @@ export function applyIntakeOverlay(
       const arrays = r.key.prop === 'baseitem' ? ['foundryBaseitem', 'foundryItem'] : [SIDE_ARRAY[r.key.prop]];
       for (const [k, list] of Object.entries(out)) {
         if (!arrays.includes(k) || !Array.isArray(list)) continue;
-        const kept = list.filter((e) => !(isObj(e) && sameRecord(r.key, e)));
+        const kept = list.filter((e) => !(isObj(e) && sameRecord(sideKey(r.key), e)));
         report.removed += list.length - kept.length;
         out[k] = kept;
       }

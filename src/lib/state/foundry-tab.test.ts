@@ -220,6 +220,16 @@ describe('what the tab is about', () => {
     expect(tab.heading).toEqual({ name: 'Ember Lash', about: 'Spell' });
   });
 
+  it("a subrace has its own traits and its race's, neither species counted as one", async () => {
+    const entity = { name: 'Fen', source: S, raceName: 'Mossling', raceSource: S };
+    const id = 'subrace|fen|ttr|mossling|ttr';
+    const trait = (name: string, race: string) => `racefeature|${name}|ttr|${race}|ttr`;
+    const records = [id, trait('bog sting', 'mossling (fen)'), 'race|mossling|ttr', trait('damp breath', 'mossling')];
+    rows = [row({ id: 'fen', group: 'species', name: 'Fen Mossling', prop: 'subrace', entity, records })];
+    const tab = await at('subrace', entity);
+    expect(tab.heading).toEqual({ name: 'Fen Mossling', about: 'Species, with its 2 traits' });
+  });
+
   it('asks for the cursor when nothing is under it', () => {
     expect(tabOf().nothing).toBe('Put the cursor in an entry.');
   });

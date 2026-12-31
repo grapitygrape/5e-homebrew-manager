@@ -10,7 +10,9 @@
  *
  * WHICH ROW A DOCUMENT IS IN
  *   Its record's family (engine/intake/families.ts), else the class, subclass,
- *   species or background its record names, else a row of its own. The
+ *   species or background its record names, else a row of its own. A trait
+ *   that several species have, as a race's in each of its subraces, is in no
+ *   row, so it goes with whichever of them goes. The
  *   conditions of a book are one journal, so one row, and so are a book's
  *   chapters, and so are the tables nobody rolls on. A document that names no entry (a spell choice's helper, a
  *   deck's cards, an item another entry brings) is in no row: it goes when
@@ -33,8 +35,9 @@ import { isObj, type Obj } from '../../util.ts';
 import type { SavedEdit } from './saved-edits.ts';
 import { plainTables } from '../json-renderer/foundry/index.ts';
 import { subraceName } from '../json-renderer/race/resolve.ts';
-import { CREATURE_PARTS, SIDE_ARRAY, sourceOf, type IntakeFamily } from '../intake/families.ts';
+import { CREATURE_PARTS, leadsOf, mayShare, SIDE_ARRAY, sourceOf, type IntakeFamily } from '../intake/families.ts';
 import { appliedHash, sameRecord, type IntakeOverlay } from '../intake/overlay.ts';
+import { sideKey } from '../intake/reading.ts';
 import { recordKeyId, valueHash, type IntakeRecordKey } from '../intake/state.ts';
 
 export type SendGroup =
@@ -202,8 +205,24 @@ export function sendRows(brew: Obj, families: IntakeFamily[], packs: BuiltPack[]
       const at = `${prop}|${low(e.name)}`;
       side.set(at, [...(side.get(at) ?? []), e]);
     }
-  const sideOf = (key: IntakeRecordKey): Obj[] =>
-    (side.get(`${SIDE_ARRAY[key.prop]}|${low(key.name)}`) ?? []).filter((e) => sameRecord(key, e));
+  const sideOf = (of: IntakeRecordKey): Obj[] => {
+    const key = sideKey(of);
+    return (side.get(`${SIDE_ARRAY[key.prop]}|${low(key.name)}`) ?? []).filter((e) => sameRecord(key, e));
+  };
+
+  const leads = leadsOf(families);
+  /** A subrace's race, when the file has it: its traits are translated there. */
+  const raceOf = (f: IntakeFamily): IntakeFamily | undefined => (f.base ? byId.get(`species:${low(f.base.name)}|${low(f.base.source)}`) : undefined);
+  /** What the translation asks about for it: a subrace has its race's traits too, and what it shares is asked about where it stands first. */
+  const asked = (f: IntakeFamily): string[] => {
+    const race = raceOf(f);
+    return [...new Set([...f.records.flatMap((r) => [r.id, ...(leads.has(r.id) ? [leads.get(r.id)!.id] : [])]), ...(race && race !== f ? asked(race) : [])])];
+  };
+  const textOf = (f: IntakeFamily): unknown[] => {
+    const race = raceOf(f);
+    // A copy says what it copies, too.
+    return [...f.records.map((r) => [r.hash, r.inline ?? null, sideOf(r.key), ...(mayShare(f) && r.ownText ? [r.ownText] : [])]), ...(race && race !== f ? textOf(race) : [])];
+  };
 
   const familyPlace = (f: IntakeFamily): Place => {
     const { key } = f.records[0];
@@ -212,36 +231,51 @@ export function sendRows(brew: Obj, families: IntakeFamily[], packs: BuiltPack[]
       group: f.kind,
       name: key.prop === 'subclass' ? `${key.name} (${key.className})` : key.name,
       prop: key.prop,
-      entity: entity(key.prop, key.name, key.source),
-      records: f.records.map((r) => r.id),
-      text: f.records.map((r) => [r.hash, r.inline ?? null, sideOf(r.key)]),
+      // Two races can have a subrace of one name.
+      entity: key.prop === 'subrace' ? list(brew, 'subrace').find((s) => sameRecord(key, s)) : entity(key.prop, key.name, key.source),
+      records: asked(f),
+      text: textOf(f),
     };
   };
 
-  /** The species a subrace is merged into, when the file has it: its traits are translated there. */
-  const baseOf = (name: string): IntakeFamily | undefined => {
-    // Named as the exporter merges them: "Elf (Sun)" and "Old" make "Elf (Sun; Old)".
-    const sub = list(brew, 'subrace').find((s) => low(subraceName(String(s.raceName), s.name as string | undefined)) === low(name));
-    return sub && byId.get(`species:${low(sub.raceName)}|${low(sub.raceSource)}`);
-  };
+  /** A race that is only sent as its subraces, by its family → the first of them, which has what isn't any one's. */
+  const firstOf = new Map<string, IntakeFamily>();
+  for (const f of families) {
+    const race = raceOf(f);
+    if (race && race !== f && !firstOf.has(race.id)) firstOf.set(race.id, f);
+  }
+
+  /**
+   * The species and backgrounds that bring each trait or feature: their own
+   * document links to it, or to one that does. Only for those a subrace or a
+   * copy is among: any other has its traits to itself.
+   */
+  const holders = new Map<string, IntakeFamily[]>();
+  const all = new Map(packs.flatMap((p) => p.documents.map((d) => [idOf(d), d] as const)));
+  const propOf = (d: BuiltPack['documents'][number]): unknown => (d.record as IntakeRecordKey | undefined)?.prop;
+  for (const d of all.values()) {
+    if (propOf(d) !== 'race' && propOf(d) !== 'background') continue;
+    const r = d.record as IntakeRecordKey;
+    const f = byId.get(`${propOf(d) === 'race' ? 'species' : 'background'}:${low(r.name)}|${low(r.source)}`);
+    if (!f) continue;
+    const reached = new Set([idOf(d)]);
+    // A set takes what is added while it's walked.
+    for (const id of reached)
+      for (const to of linksOf(all.get(id)!)) if (all.has(to) && /^(race|background)Feature$/.test(String(propOf(all.get(to)!)))) reached.add(to);
+    reached.delete(idOf(d));
+    for (const id of reached) holders.set(id, [...(holders.get(id) ?? []), f]);
+  }
 
   const place = (pack: string, d: BuiltPack['documents'][number]): Place | null => {
     const group = PACK_GROUP[pack];
     const r = d.record as IntakeRecordKey | undefined;
     if (r) {
-      const own = familyOf.get(recordKeyId(r));
-      if (own) return familyPlace(own);
+      const by = holders.get(idOf(d)) ?? [];
+      if (by.some(mayShare)) return by.length > 1 ? null : familyPlace(by[0]);
       const owner = ownerOf(r);
-      const family = owner && byId.get(owner.id);
-      if (family) return familyPlace(family);
-      if (owner) {
-        const base = owner.group === 'species' ? baseOf(owner.name) : undefined;
-        return {
-          ...owner,
-          entity: entity(owner.prop, owner.name, r.source),
-          ...(base && { records: base.records.map((x) => x.id) }),
-        };
-      }
+      const family = familyOf.get(recordKeyId(r)) ?? (owner && byId.get(owner.id));
+      if (family) return familyPlace(firstOf.get(family.id) ?? family);
+      if (owner) return { ...owner, entity: entity(owner.prop, owner.name, r.source) };
       if ((r.prop === 'item' || r.prop === 'optionalfeature') && pack !== 'table' && linked.has(idOf(d))) return null;
       if (!group) return null;
       // A table group's tables are one entry; a table inside a record that has no row goes by its own name.
@@ -301,9 +335,9 @@ export function sendRows(brew: Obj, families: IntakeFamily[], packs: BuiltPack[]
       const row = rows.get(at.id) ?? { at, docs: [] };
       if (!rows.has(at.id)) rows.set(at.id, row);
       const r = d.record as IntakeRecordKey | undefined;
-      const own = p.key !== 'table' && !!r && r.prop === at.prop;
+      const own = p.key !== 'table' && !!r && r.prop === sideKey({ prop: at.prop, name: '', source: '' }).prop;
       // The entry's document names it better than a part's record does ("Beeswax Waxborn").
-      if (own && !at.text) row.at = { ...row.at, name: d.name };
+      if (own && (!at.text || at.prop === 'subrace')) row.at = { ...row.at, name: d.name };
       row.docs.push({ key: docKey(p.key, idOf(d)), own, data: d.data });
     }
   const order = SEND_GROUPS.map((g) => g.id);
@@ -333,6 +367,7 @@ const NAMED_BY: Readonly<Record<string, readonly (keyof IntakeRecordKey)[]>> = {
   subclass: ['className', 'classSource'],
   subclassFeature: ['className', 'classSource', 'level', 'subclassShortName', 'subclassSource'],
   raceFeature: ['raceName', 'raceSource'],
+  subrace: ['raceName', 'raceSource'],
   backgroundFeature: ['backgroundName', 'backgroundSource'],
   ...Object.fromEntries(CREATURE_PARTS.map((p) => [p, ['monsterName', 'monsterSource']])),
 };
@@ -349,6 +384,8 @@ export function rowAt(rows: SendRow[], prop: string, entity: Obj): SendRow | und
   const own = rows.find(
     (r) =>
       r.prop === prop &&
+      // A subrace is told by its race too, which its record has.
+      prop !== 'subrace' &&
       r.entity &&
       low(entity.name) === low(r.entity.name) &&
       low(sourceOf(entity)) === low(sourceOf(r.entity)) &&

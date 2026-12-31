@@ -205,7 +205,8 @@ export function gateFamily(
   const whole = family.kind === 'feature' && !!opts.all?.has(family.id);
   const lists = family.kind === 'feature' && family.records.some((r) => !r.parent && tagsSpells(r.text));
   // A background may have no feature of its own (the 2024 rules' have a feat): its record goes by itself.
-  const alone = family.kind === 'background' && !!opts.all?.has(family.id) && family.records.every((r) => r.parent);
+  // So does a copy's whose feature is its original's, unless it says nothing its original doesn't.
+  const alone = family.kind === 'background' && !!opts.all?.has(family.id) && family.records.every((r) => (r.parent ? !r.sharedWith : r.sharedWith));
   const own = family.records.find((r) => r.parent);
   const goes =
     family.kind === 'species' || family.kind === 'background' || whole || (lists && own?.key.prop === 'subclass' && !own.text.additionalSpells);

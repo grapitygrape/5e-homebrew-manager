@@ -7,6 +7,7 @@
  */
 import { describe, it, expect, vi } from 'vitest';
 import {
+  applyIntakeOverlay,
   buildReview,
   emptyIntakeState,
   emptyOverlay,
@@ -336,5 +337,93 @@ describe('answers from before the reading showed casts', () => {
     await planIntakeRun('f', { io: wands });
     answered();
     expect(await redoUnseenCastsIn('f', { io: wands })).toBe(false);
+  });
+});
+
+describe("a race's and its subrace's answers that can't stand together", () => {
+  const S = 'TestBrew';
+  // A trait of its own to go along with: the race has no document without its subraces.
+  const told = (name: string, text: string) => ({ name, source: S, entries: [text, { type: 'entries', name: `${name} Step`, entries: ['As an action, you hop.'] }] });
+  const book = {
+    _meta: brew._meta,
+    race: [
+      { ...told('Mossling', 'You have proficiency in the Nature or the Survival skill.'), size: ['M'], speed: 30 },
+      { ...told('Mothkin', 'You flutter.'), size: ['S'], speed: 30 },
+    ],
+    subrace: [
+      { ...told('Fen', 'You have proficiency in the Stealth skill.'), raceName: 'Mossling', raceSource: S },
+      { ...told('Peat', 'You like mud.'), raceName: 'Mossling', raceSource: S },
+    ],
+  };
+  const RACE = 'race|mossling|testbrew';
+  const FEN = 'subrace|fen|testbrew|mossling|testbrew';
+  const skills: Record<string, object> = {
+    // The merge takes no list of choices beside another list.
+    [RACE]: { field: 'skillProficiencies', value: [{ nature: true }, { survival: true }], quote: 'proficiency in the Nature or the Survival skill' },
+    [FEN]: { field: 'skillProficiencies', value: [{ stealth: true }], quote: 'proficiency in the Stealth skill' },
+  };
+  const setUp = async () => {
+    const { disk, io } = fakeIo();
+    const files = { ...io, read: async () => structuredClone(book) };
+    const ctx = await readIntakeContext('Test.json', files);
+    await planIntakeRun('Test.json', { ctx, io: files });
+    const callOf = (id: string) => disk.calls.find((c) => c.records.some((r) => r.id === id))!;
+    const answer = (id: string) => {
+      const call = callOf(id);
+      disk.replies[call.id] = JSON.stringify({
+        records: call.records.map((r) => (r.id === id ? { key: r.key, verdict: 'change', why: 'Its skills.', native: [skills[id]] } : { key: r.key, verdict: 'keep', why: 'x' })),
+      });
+    };
+    const species = () => {
+      const { packs, failed } = ctx.exporter(applyIntakeOverlay(book, disk.overlay).brew);
+      return { written: packs.flatMap((p) => p.documents).filter((d) => d.data.type === 'race').map((d) => d.name).sort(), failed };
+    };
+    return { disk, io: files, ctx, callOf, answer, species };
+  };
+  const ALL = { written: ['Fen Mossling', 'Mothkin', 'Peat Mossling'], failed: [] };
+
+  it('refuses the later one of two that come back together, and accepts the first', async () => {
+    const { disk, io, ctx, callOf, answer, species } = await setUp();
+    answer(RACE);
+    answer(FEN);
+    // The race's is checked first, as it was asked first.
+    disk.calls.sort((a, b) => Number(b.id === callOf(RACE).id) - Number(a.id === callOf(RACE).id));
+    await checkIntakeReplies('Test.json', { ctx, io });
+    expect([disk.state.records[RACE].status, disk.state.records[FEN].status]).toEqual(['proposed', 'invalid']);
+    const why = disk.state.records[FEN].problems!;
+    expect(why).toMatch(/Mossling \(Fen\).*put together with its race, Mossling/);
+    // What the file doesn't show: the other answer's fields.
+    expect(why).toContain('"survival":true');
+    expect(why).not.toContain('Peat');
+    await acceptReady('Test.json', { io });
+    expect(Object.keys(disk.overlay.records)).toEqual([RACE]);
+    expect(species()).toEqual(ALL);
+    // Asked again, with why.
+    await askFailedAgain('Test.json', { ctx, io });
+    expect(disk.prompts[disk.state.records[FEN].call!]).toContain('put together with its race');
+  });
+
+  it("refuses the race's when the subrace's waits for a decision since an earlier check", async () => {
+    const { disk, io, ctx, callOf, answer, species } = await setUp();
+    answer(FEN);
+    await checkIntakeReplies('Test.json', { ctx, io });
+    expect(disk.state.records[FEN].status).toBe('proposed');
+    answer(RACE);
+    await checkIntakeReplies('Test.json', { ctx, io, call: callOf(RACE).id });
+    expect(disk.state.records[RACE].status).toBe('invalid');
+    expect(disk.state.records[RACE].problems).toContain('Mossling (Fen)');
+    await acceptReady('Test.json', { io });
+    expect(species()).toEqual(ALL);
+  });
+
+  it('refuses the same one when all replies are checked again', async () => {
+    const { disk, io, ctx, callOf, answer } = await setUp();
+    answer(RACE);
+    answer(FEN);
+    disk.calls.sort((a, b) => Number(b.id === callOf(RACE).id) - Number(a.id === callOf(RACE).id));
+    await checkIntakeReplies('Test.json', { ctx, io });
+    await checkIntakeReplies('Test.json', { ctx, io, again: true });
+    const verdict = (id: string) => disk.results[callOf(id).id].records.find((r) => r.id === id)!.verdict;
+    expect([verdict(RACE), verdict(FEN)]).toEqual(['change', 'invalid']);
   });
 });

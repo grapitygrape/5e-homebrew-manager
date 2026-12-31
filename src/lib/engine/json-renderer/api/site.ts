@@ -274,6 +274,21 @@ export function siteDataPaths(
       if (copy?.name && !own.has(key(copy))) add(tag, copy);
     }
   }
+  // So does a subrace whose race is in the file; any other's is the site's.
+  const races = (file as Rec | null)?.race;
+  const ownRaces = new Set(
+    Array.isArray(races) ? races.map((r) => key(r as Rec)) : [],
+  );
+  const subraces = (file as Rec | null)?.subrace;
+  if (
+    Array.isArray(subraces) &&
+    subraces.some(
+      (s) =>
+        s?.raceName &&
+        !ownRaces.has(key({ name: s.raceName, source: s.raceSource })),
+    )
+  )
+    add('race', {});
   // A creature's legendary group not in the file is the site's, as a
   // homebrew dragon using the official one's.
   const fileGroups = (file as Rec | null)?.legendaryGroup;

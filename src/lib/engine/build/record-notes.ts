@@ -11,6 +11,7 @@
  */
 import type { Obj } from '../../util.ts';
 import type { RecordNote } from '../convert/report.ts';
+import { subraceName } from '../json-renderer/race/resolve.ts';
 import { isBookProp, noteRecord, pickableRecords, recordNamed } from './change.ts';
 
 export interface RowNote {
@@ -152,7 +153,9 @@ const NOTE_NOUNS: [RegExp, string][] = [
  * or trait, a species' or background's trait. Class and subclass features
  * are records of their own.
  */
-export function partOwner(key: { monsterName?: string; raceName?: string; backgroundName?: string } | undefined): { prop: string; name: string } | undefined {
+export function partOwner(key: { prop?: string; monsterName?: string; raceName?: string; backgroundName?: string } | undefined): { prop: string; name: string } | undefined {
+  // A subrace is a row of its own; the race in its key only tells it apart.
+  if (key?.prop === 'subrace') return undefined;
   if (key?.monsterName) return { prop: 'monster', name: key.monsterName };
   if (key?.raceName) return { prop: 'race', name: key.raceName };
   if (key?.backgroundName) return { prop: 'background', name: key.backgroundName };
@@ -178,6 +181,9 @@ function findRecord(brew: Obj, prop: string, name: string): { prop: string; name
     );
     if (hit) return { prop, name: String(hit.name) };
   }
+  // A subrace's trait names the species it is merged into: "Elf (Sun)".
+  const sub = prop === 'race' && Array.isArray(brew.subrace) ? (brew.subrace as Obj[]).find((s) => !!s?.name && subraceName(String(s.raceName), String(s.name)).toLowerCase() === key) : undefined;
+  if (sub) return { prop: 'subrace', name: String(sub.name) };
   const r = recordNamed(brew, name);
   return r ? { prop: r.prop, name: r.name } : null;
 }

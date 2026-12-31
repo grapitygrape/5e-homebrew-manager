@@ -15,6 +15,11 @@
  *   it, so a `_copy` hashes as written), and the text the prompt shows (the
  *   resolved record, so a copy shows what it copies).
  *
+ *   A subrace is a species of its own in Foundry, so it's a family too, of its
+ *   own record and its own traits. Its race's traits stay with the race's
+ *   family, and are only shown to read with it (`base`): an answer about one
+ *   reaches every subrace, whose copy of it the exporter keys to the race.
+ *
  * REUSE NOTES
  *   - Pure. The caller resolves the file (`resolveFile`, with its site files)
  *     and passes the resolved records in; nothing here reads files.
@@ -23,6 +28,7 @@
  *     whose multiclassing is only prose (ADVANCEMENT-CLASSES.md section 3).
  */
 import { isObj, type Obj } from '../../util.ts';
+import { subraceName } from '../json-renderer/race/resolve.ts';
 import {
   recordHash,
   recordKeyId,
@@ -46,6 +52,8 @@ export interface IntakeRecord {
   within?: string;
   /** A species' trait whose text is in the species' own (run.ts `foldTraits`). */
   folded?: true;
+  /** The record that is asked about in its place: the same text in the same document, or a copy's that adds nothing (run.ts `shareTexts`). */
+  sharedWith?: string;
   /** An own record's hash of the text it has beside its parts (`ownTextHash`). */
   ownText?: string;
   id: string;
@@ -70,6 +78,10 @@ export interface IntakeFamily {
   records: IntakeRecord[];
   /** Independent records the planner may put in one call with others of the kind. */
   batchable: boolean;
+  /** A subrace's: the race it belongs to, to read with it. Its `entries` are those the subrace keeps. */
+  base?: Obj;
+  /** A species' or background's that is a copy: the id of the family it copies, '' for one from elsewhere. */
+  copied?: string;
   /** What the prompt's CONTEXT is built from. */
   meta: {
     className?: string;
@@ -101,6 +113,8 @@ export const SIDE_ARRAY: Readonly<Record<string, string>> = {
   subclassFeature: 'foundrySubclassFeature',
   feat: 'foundryFeat',
   optionalfeature: 'foundryOptionalfeature',
+  // A subrace's document is a species'. (Before `race`, which the array is named for.)
+  subrace: 'foundryRace',
   race: 'foundryRace',
   raceFeature: 'foundryRaceFeature',
   background: 'foundryBackground',
@@ -118,7 +132,7 @@ export const CREATURE_PARTS = [
 ] as const;
 
 /** The own records whose answers are made from the text of the family's parts too, not only from their own. */
-export const READS_PARTS: ReadonlySet<string> = new Set(['race', 'background', 'class', 'subclass']);
+export const READS_PARTS: ReadonlySet<string> = new Set(['race', 'subrace', 'background', 'class', 'subclass']);
 
 /** Keys that are noise in a prompt: page numbers, reprint links, class
  * lists, fluff flags, the record's own Foundry fields (shown apart). */
@@ -179,7 +193,7 @@ export const OWN_TEXT = 'own text';
  */
 export function ownTextHash(prop: string, rec: Obj): string {
   const isPart = (e: unknown, top: boolean) =>
-    isObj(e) && typeof e.name === 'string' && (prop === 'race' ? top && !!e.name : prop === 'background' && /^Feature:/i.test(e.name));
+    isObj(e) && typeof e.name === 'string' && (prop === 'race' || prop === 'subrace' ? top && !!e.name : prop === 'background' && /^Feature:/i.test(e.name));
   const left = (v: unknown, top = false): unknown =>
     Array.isArray(v)
       ? v.filter((e) => !isPart(e, top)).map((e) => left(e))
@@ -246,10 +260,29 @@ type Shown = (rec: Obj) => Obj;
 
 function shownIn(brew: Obj, shown: Obj): Shown {
   const by = new Map<Obj, Obj>();
-  for (const prop of ['race', 'background', 'classFeature', 'subclassFeature'])
+  for (const prop of ['race', 'subrace', 'background', 'classFeature', 'subclassFeature'])
     list(brew, prop).forEach((r, i) => by.set(r, list(shown, prop)[i] ?? r));
   return (rec) => by.get(rec) ?? rec;
 }
+
+/** A copy with what it copies in it, without the fields the resolver keeps for itself; undefined for a record that copies nothing, or something that can't be found. */
+function copyOf(brew: Obj, resolved: ResolvedRecords | undefined, prop: string, rec: Obj): Obj | undefined {
+  if (!rec._copy || !resolved) return undefined;
+  // Of two with one name and source there's no telling which was resolved.
+  if (list(brew, prop).some((r) => r !== rec && lower(r.name) === lower(rec.name) && lower(r.source) === lower(rec.source))) return undefined;
+  // A race with subraces goes by "… (Base)" when one of them has no name.
+  const named = (r: Obj) => (r._rawName && r.name === `${str(r._rawName)} (Base)` ? r._rawName : r.name);
+  const found = resolved(prop).find((r) => lower(named(r)) === lower(rec.name) && lower(r.source) === lower(rec.source));
+  if (!found || found._copy) return undefined;
+  return { ...Object.fromEntries(Object.entries(found).filter(([k]) => !k.startsWith('_'))), name: rec.name };
+}
+
+/** The family a copy's original is in, when the file has it. */
+const originalId = (kind: IntakeKind, brew: Obj, prop: string, rec: Obj): string => {
+  const from = isObj(rec._copy) ? rec._copy : {};
+  const own = list(brew, prop).some((r) => lower(r.name) === lower(from.name) && lower(r.source) === lower(from.source));
+  return own ? `${kind}:${lower(from.name)}|${lower(from.source)}` : '';
+};
 
 /** A trait or feature with a table shown in it: other rows are an edit to it, too. */
 function makePart(key: IntakeRecordKey, raw: Obj, shown: Obj): IntakeRecord {
@@ -379,70 +412,134 @@ function classFamilies(brew: Obj, shown: Shown): IntakeFamily[] {
   return out;
 }
 
-/** A species' named trait entries, and its lineages (`_versions`). */
-function speciesFamilies(brew: Obj, shownOf: Shown): IntakeFamily[] {
+const entriesOf = (r: Obj): unknown[] => (Array.isArray(r.entries) ? r.entries : []);
+/** An entry that is a trait: told by the text as shown, as a table there by its name is none. */
+const isTrait = (e: unknown): e is Obj => isObj(e) && typeof e.name === 'string' && !!e.name;
+
+/** The records of a species' (or subrace's) named trait entries, and its lineages (`_versions`). `full`: `raw` as shown. */
+function traitRecords(raceName: string, source: string, raw: Obj, full: Obj): IntakeRecord[] {
+  const trait = (n: string): IntakeRecordKey => ({ prop: 'raceFeature', name: n, source, raceName, raceSource: source });
+  const versionsOf = (r: Obj): unknown[] => (Array.isArray(r._versions) ? r._versions : []);
+  const records: IntakeRecord[] = [];
+  entriesOf(raw).forEach((e, i) => {
+    const text = entriesOf(full)[i];
+    if (isObj(e) && isTrait(text)) records.push(makePart(trait(str(e.name)), e, text));
+  });
+  for (const [i, v] of versionsOf(raw).entries()) {
+    if (!isObj(v) || typeof v.name !== 'string') continue;
+    // "Elf; Drow Lineage" → the lineage document is named "Drow".
+    const lineage = v.name.split('; ')[1]?.replace(/\s+Lineage$/i, '') ?? v.name;
+    const text = versionsOf(full)[i] as Obj;
+    const r = makePart(trait(lineage), v, text);
+    records.push({ ...r, text: { name: lineage, ...promptText(text) } });
+  }
+  return records;
+}
+
+/** A species with its traits, which are records of their own, only named. */
+const traitsNamed = (full: Obj): Obj => ({
+  ...full,
+  entries: entriesOf(full).map((e) => (isTrait(e) ? `(trait: ${str(e.name)}, below)` : e)),
+});
+
+function speciesFamilies(brew: Obj, shownOf: Shown, resolved?: ResolvedRecords): IntakeFamily[] {
   const out: IntakeFamily[] = [];
   for (const race of list(brew, 'race')) {
     const name = str(race.name);
     const source = str(race.source);
-    const trait = (n: string): IntakeRecordKey => ({
-      prop: 'raceFeature',
-      name: n,
-      source,
-      raceName: name,
-      raceSource: source,
-    });
-    const full = shownOf(race);
-    const entriesOf = (r: Obj): unknown[] => (Array.isArray(r.entries) ? r.entries : []);
-    const versionsOf = (r: Obj): unknown[] => (Array.isArray(r._versions) ? r._versions : []);
-    // Told by the text as shown: a table there by its name is no trait.
-    const isTrait = (e: unknown): e is Obj => isObj(e) && typeof e.name === 'string' && !!e.name;
-    const shown: Obj = {
-      ...full,
-      entries: entriesOf(full).map((e) => (isTrait(e) ? `(trait: ${str(e.name)}, below)` : e)),
-    };
-    const records: IntakeRecord[] = [
-      makeRecord({ prop: 'race', name, source }, race, shown, { parent: true }),
-    ];
-    entriesOf(race).forEach((e, i) => {
-      const text = entriesOf(full)[i];
-      if (isObj(e) && isTrait(text)) records.push(makePart(trait(str(e.name)), e, text));
-    });
-    for (const [i, v] of versionsOf(race).entries()) {
-      if (!isObj(v) || typeof v.name !== 'string') continue;
-      // "Elf; Drow Lineage" → the lineage document is named "Drow".
-      const lineage = v.name.split('; ')[1]?.replace(/\s+Lineage$/i, '') ?? v.name;
-      const text = versionsOf(full)[i] as Obj;
-      const r = makePart(trait(lineage), v, text);
-      records.push({ ...r, text: { name: lineage, ...promptText(text) } });
-    }
+    const copy = copyOf(brew, resolved, 'race', race);
+    const full = copy ?? shownOf(race);
     out.push({
       id: `species:${lower(name)}|${lower(source)}`,
       kind: 'species',
       label: `${name} (species)`,
-      records,
+      records: [
+        makeRecord({ prop: 'race', name, source }, race, traitsNamed(full), { parent: true, ...(copy && { ownText: ownTextHash('race', copy) }) }),
+        // What a copy's traits say is as resolved: an edit to what it copies is one to them.
+        ...traitRecords(name, source, copy ? { ...copy, _versions: race._versions } : race, copy ? { ...copy, _versions: shownOf(race)._versions } : full),
+      ],
       batchable: false,
+      ...(copy && { copied: originalId('species', brew, 'race', race) }),
       meta: { raceName: name },
     });
   }
   return out;
 }
 
+/**
+ * A family per subrace, of what it adds to its race: "Elf (Sun)". A trait it
+ * has word for word from its race is the race's. One whose race can't be found
+ * has none, as it has no document.
+ */
+function subraceFamilies(brew: Obj, shownOf: Shown, resolved?: ResolvedRecords): IntakeFamily[] {
+  const out: IntakeFamily[] = [];
+  const races = resolved?.('race') ?? [];
+  const is = (r: Obj, name: unknown, source: unknown) => lower(r.name) === lower(name) && lower(r.source) === lower(source);
+  for (const sub of list(brew, 'subrace')) {
+    const raceName = str(sub.raceName);
+    const raceSource = str(sub.raceSource);
+    if (!raceName) continue;
+    const name = str(sub.name);
+    const source = str(sub.source) || raceSource;
+    const species = subraceName(raceName, name);
+    const merged = races.find((r) => r._baseName !== undefined && is(r, species, source));
+    if (resolved && !merged) continue;
+    const race = list(brew, 'race').find((r) => is(r, raceName, raceSource));
+    const inFile = race && (copyOf(brew, resolved, 'race', race) ?? shownOf(race));
+    const from = isObj(sub._copy) ? sub._copy : undefined;
+    const copied = from && list(brew, 'subrace').find((s) => is(s, from.name, from.source) && lower(s.raceName) === lower(from.raceName ?? raceName));
+
+    // The race's traits as the subrace has them: all it has, but its own.
+    const left = entriesOf(merged ?? inFile ?? {}).map((e) => ({ e, id: valueHash(e) }));
+    const has = (e: unknown, all: { id: string }[]) => all.some((x) => x.id === valueHash(e));
+    let raw = sub;
+    let full = shownOf(sub);
+    if (from) {
+      // What a copy adds isn't in it as written.
+      const races = entriesOf(inFile ?? {}).map((e) => ({ id: valueHash(e) }));
+      raw = full = { ...copied, _versions: undefined, ...sub, entries: left.filter(({ e }) => !has(e, races)).map(({ e }) => e) };
+    }
+    for (const e of merged ? entriesOf(full) : []) {
+      const at = left.findLastIndex((x) => x.id === valueHash(e));
+      if (at >= 0) left.splice(at, 1);
+    }
+    const own = entriesOf(full).map((e) => !has(e, left));
+    const mine = (r: Obj): Obj => (own.every(Boolean) ? r : { ...r, entries: entriesOf(r).filter((_, i) => own[i]) });
+
+    const key: IntakeRecordKey = { prop: 'subrace', name, source: str(sub.source), raceName, raceSource };
+    out.push({
+      id: `species:${lower(species)}|${lower(source)}`,
+      kind: 'species',
+      label: `${species} (species)`,
+      records: [
+        makeRecord(key, sub, traitsNamed(mine(full)), { parent: true, ...(from && { ownText: ownTextHash('subrace', full) }) }),
+        ...traitRecords(species, source, mine(raw), mine(full)),
+      ],
+      batchable: false,
+      base: { ...promptText(inFile ?? { name: raceName, source: raceSource }), entries: left.map(({ e }) => e) },
+      meta: { raceName: species },
+    });
+  }
+  return out;
+}
+
 /** A background, and its "Feature: …" entry as the exporter writes it. */
-function backgroundFamilies(brew: Obj, shown: Shown): IntakeFamily[] {
+function backgroundFamilies(brew: Obj, shownOf: Shown, resolved?: ResolvedRecords): IntakeFamily[] {
   const out: IntakeFamily[] = [];
   for (const bg of list(brew, 'background')) {
     const name = str(bg.name);
     const source = str(bg.source);
+    const copy = copyOf(brew, resolved, 'background', bg);
+    const full = copy ?? shownOf(bg);
     // The background's own record goes along with its feature (gate.ts);
     // its text holds the feature's, so on its own it would always look bare.
     const records: IntakeRecord[] = [
-      makeRecord({ prop: 'background', name, source }, bg, shown(bg), { parent: true }),
+      makeRecord({ prop: 'background', name, source }, bg, full, { parent: true, ...(copy && { ownText: ownTextHash('background', copy) }) }),
     ];
-    /** `full`: the same place with its tables shown. */
-    const walk = (v: unknown, full: unknown): void => {
-      if (Array.isArray(v)) return v.forEach((x, i) => walk(x, (full as unknown[])[i]));
-      if (!isObj(v) || !isObj(full)) return;
+    /** `shown`: the same place with its tables shown. */
+    const walk = (v: unknown, shown: unknown): void => {
+      if (Array.isArray(v)) return v.forEach((x, i) => walk(x, (shown as unknown[])[i]));
+      if (!isObj(v) || !isObj(shown)) return;
       if (typeof v.name === 'string' && /^Feature:/i.test(v.name)) {
         records.push(
           makePart(
@@ -455,20 +552,21 @@ function backgroundFamilies(brew: Obj, shown: Shown): IntakeFamily[] {
               backgroundSource: source,
             },
             v,
-            full,
+            shown,
           ),
         );
         return;
       }
-      walk(v.entries, full.entries);
+      walk(v.entries, shown.entries);
     };
-    walk(bg.entries, shown(bg).entries);
+    walk((copy ?? bg).entries, full.entries);
     out.push({
       id: `background:${lower(name)}|${lower(source)}`,
       kind: 'background',
       label: `${name} (background)`,
       records,
       batchable: true,
+      ...(copy && { copied: originalId('background', brew, 'background', bg) }),
       meta: {},
     });
   }
@@ -533,10 +631,11 @@ function summaryOf(mon: Obj): Obj {
 export function brewFamilies(brew: Obj, resolved?: ResolvedRecords, shown: Obj = brew): IntakeFamily[] {
   const of = shownIn(brew, shown);
   return apart([
-    ...speciesFamilies(brew, of),
+    ...speciesFamilies(brew, of, resolved),
+    ...subraceFamilies(brew, of, resolved),
     ...classFamilies(brew, of),
     ...single(brew, ['feat'], 'feat', 'feat', resolved),
-    ...backgroundFamilies(brew, of),
+    ...backgroundFamilies(brew, of, resolved),
     ...single(brew, ['optionalfeature'], 'feat', 'optional feature', resolved),
     ...single(brew, ['spell'], 'spell', 'spell', resolved),
     ...single(brew, ['item', 'baseitem', 'magicvariant'], 'item', 'item', resolved),
@@ -566,6 +665,33 @@ function apart(families: IntakeFamily[]): IntakeFamily[] {
     for (const r of records) had.add(r.id);
     return { ...f, id, records };
   });
+}
+
+/** A subrace's family, or a copy's: what it says may be another's too. */
+export const mayShare = (f: IntakeFamily): boolean => !!f.base || f.copied !== undefined;
+
+/** The families, with those that may share a text after those it may be from. */
+export const ownersFirst = (families: IntakeFamily[]): IntakeFamily[] => [...families.filter((f) => !mayShare(f)), ...families.filter(mayShare)];
+
+/**
+ * The parts of subraces and copies that say what an earlier record says, by id,
+ * with that record: two subraces with one trait, a copy's trait as it was.
+ */
+export function leadsOf(families: IntakeFamily[]): Map<string, IntakeRecord> {
+  const first = new Map<string, IntakeRecord>();
+  const out = new Map<string, IntakeRecord>();
+  for (const f of ownersFirst(families)) {
+    if (f.kind !== 'species' && f.kind !== 'background') continue;
+    for (const r of f.records) {
+      if (r.parent) continue;
+      // Species of two sources each have a document; a background's copy has its original's.
+      const same = `${r.key.prop}|${f.kind === 'species' ? lower(r.key.source) : ''}|${valueHash(r.text)}`;
+      const lead = first.get(same);
+      if (!lead) first.set(same, r);
+      else if (mayShare(f) && lead.id !== r.id) out.set(r.id, lead);
+    }
+  }
+  return out;
 }
 
 /** Every record of every family, by id. */

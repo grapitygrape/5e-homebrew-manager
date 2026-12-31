@@ -210,6 +210,8 @@ export const FOUNDRY_TYPES: FoundryTypeWriter[] = [
     writeAll: racesToFoundry,
     covers: ['subrace'],
     counts: ['race'],
+    // A file may only add subraces to the site's races.
+    inside: (brew) => (count(brew, 'race') ? 0 : count(brew, 'subrace')),
   },
   {
     key: 'optionalfeature',

@@ -97,6 +97,7 @@ import {
   callSizeOptions,
   DEFAULT_CALL_TOKENS,
   staleCalls,
+  standingAnswers,
   withoutCalls,
   readExport,
   requestRedo,
@@ -371,25 +372,31 @@ async function check() {
   const calls = await listCalls(brewFile);
   const only = opt('call');
   let next = state;
+  const { results } = await loadIntakeFiles(brewFile);
+  const due = new Set<string>();
+  for (const c of calls) {
+    if ((only && c.id !== only) || c.kind === FIX_KIND) continue;
+    if (!results[c.id] || flag('again') || only || !state.calls[c.id]?.repliedAt) due.add(c.id);
+  }
+  // Those checked now count from their own turn on.
+  for (const id of due) delete results[id];
   const report: string[] = [`# Intake check: ${brewFile}`, '', `Checked ${now()}.`, ''];
   let n = 0;
   const totals = { change: 0, keep: 0, invalid: 0 };
   for (const c of calls) {
-    if (only && c.id !== only) continue;
-    // A fix call's reply is the manager's own, checked when plan made it.
-    if (c.kind === FIX_KIND) continue;
+    if (!due.has(c.id)) continue;
     const text = await readReply(brewFile, c.id);
     if (text == null) continue;
-    const prev = await readResult<ResultFile>(brewFile, c.id);
-    if (prev && !flag('again') && !only && state.calls[c.id]?.repliedAt) continue;
     n++;
     const call = callOf(c);
-    const res: CallCheck = checkCall(ctx, call, text, { validate, base: overlay });
+    const res: CallCheck = checkCall(ctx, call, text, { validate, base: overlay, standing: standingAnswers({ state: next, results }) });
     const records = res.records.map((r) => {
       const d = res.dry.get(r.id);
       return { ...r, ...(d ? { before: d.before, after: d.after, sideNotes: d.notes } : {}) };
     });
-    await writeResult(brewFile, c.id, { call: c.id, checkedAt: now(), errors: res.errors, records } satisfies ResultFile);
+    const result = { call: c.id, checkedAt: now(), errors: res.errors, records } satisfies ResultFile;
+    await writeResult(brewFile, c.id, result);
+    results[c.id] = result;
     next = markReplied(
       next,
       c.id,

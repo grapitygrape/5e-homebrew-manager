@@ -100,6 +100,7 @@ import {
   spellSetOptions,
 } from './feature-spells.ts';
 import { sentences, strings, untag } from '../read/text.ts';
+import { filesFinder } from '../../core/page-records.ts';
 import { readRace, type RaceReading, type RaceTrait } from '../read/race.ts';
 import { featureData } from './feature-activities.ts';
 import { featChoices, featUuid } from './background.ts';
@@ -191,6 +192,10 @@ function proficiencyOnly(t: RaceTrait): Set<'prof' | 'lang'> | null {
 
 /** A trait's identity: the same name and text is one document. */
 const traitKey = (t: RaceTrait) => `${t.name}|${JSON.stringify(t.entries)}`;
+
+/** The same trait (a base race's, in each of its subraces) is one document. */
+const traitId = (source: string, t: RaceTrait) =>
+  stableId(`race-trait:${source}:${t.name}:${JSON.stringify(t.entries)}`);
 
 /** "Dragonborn (Silver)", "Elf; Drow Lineage" → the species' own name. */
 const baseName = (name: string) =>
@@ -697,10 +702,7 @@ export function raceToFoundry(
       : -1;
 
   const traits: ExportedDocument[] = r.traits.map((t, i) => {
-    // The same trait (a base race's, in each of its subraces) is one document.
-    const tid = stableId(
-      `race-trait:${r.source}:${t.name}:${JSON.stringify(t.entries)}`,
-    );
+    const tid = traitId(r.source, t);
     const text = withoutLevelTrigger(readings[i]);
     const resists = modern
       ? text.changes.flatMap((c) => (c.kind === 'resist' ? c.types : []))
@@ -1129,18 +1131,28 @@ export function raceToFoundry(
 
 /** Which record a species document came from, for side data: the species,
  * one of its traits (under its base race's name too, for a subrace), or one
- * of its lineages or a trait's options, keyed as its traits are. */
+ * of its lineages or a trait's options, keyed as its traits are.
+ *
+ * A subrace may have a trait of the same name as one of its race's, with
+ * other text: each is then found only under the name of the one it belongs
+ * to, so an answer about the race's trait isn't given to the subrace's. */
 function raceOrigin(
   d: ExportedDocument,
   race: Entity,
+  /** The race a subrace belongs to, when it's known. */
+  baseRace?: Entity,
 ): ExportedDocument['origin'] {
   const flag = (d.data.flags as Record<string, Record<string, unknown>>)?.[
     FLAG_SCOPE
   ];
   if (flag?.exporter === 'race@1') return { prop: 'race', record: race };
-  const trait = (raceName: unknown, raceSource: unknown) => ({
+  const trait = (
+    raceName: unknown,
+    raceSource: unknown,
+    source: Entity['source'] = race.source,
+  ): Entity => ({
     name: d.name,
-    source: race.source,
+    source,
     raceName,
     raceSource,
   });
@@ -1149,13 +1161,41 @@ function raceOrigin(
   if (flag?.exporter === 'race-lineage@1' || flag?.exporter === 'race-option@1')
     return { prop: 'raceFeature', record: trait(race.name, race.source) };
   if (flag?.exporter !== 'race-trait@1') return undefined;
-  return {
-    prop: 'raceFeature',
-    record: trait(race.name, race.source),
-    ...(race._baseName
-      ? { also: [trait(race._baseName, race._baseSource ?? race.source)] }
-      : {}),
-  };
+  const own = trait(race.name, race.source);
+  if (!race._baseName) return { prop: 'raceFeature', record: own };
+  const baseSource = String(race._baseSource ?? race.source);
+  const base = trait(race._baseName, baseSource);
+  // The race's own answers carry the race's source, which may be another
+  // than the subrace's.
+  const inBase =
+    baseSource === race.source
+      ? [base]
+      : [base, trait(race._baseName, baseSource, baseSource)];
+  const [record, ...also] = baseRace
+    ? traitKeys(d, race, baseRace, own, inBase)
+    : [own, ...inBase];
+  return { prop: 'raceFeature', record, ...(also.length ? { also } : {}) };
+}
+
+/** The keys a subrace's trait is found under, given its race. */
+function traitKeys(
+  d: ExportedDocument,
+  race: Entity,
+  baseRace: Entity,
+  own: Entity,
+  inBase: Entity[],
+): Entity[] {
+  const source = readRace(race).source;
+  const same = (t: RaceTrait) => t.name.toLowerCase() === d.name.toLowerCase();
+  const isDoc = (t: RaceTrait) => traitId(source, t) === d.data._id;
+  const baseTraits = readRace(baseRace).traits.filter(same);
+  // None of that name in the race: a trait only the subrace has. Its side
+  // data may be keyed to the race, as some books write it.
+  if (!baseTraits.length) return [own, ...inBase];
+  if (!baseTraits.some(isDoc)) return [own];
+  return readRace(race).traits.some((t) => same(t) && !isDoc(t))
+    ? inBase
+    : [own, ...inBase];
 }
 
 /** Every species in a file, as `resolveFile` gives them, with their traits. */
@@ -1167,12 +1207,12 @@ export function racesToFoundry(
   const documents: ExportedDocument[] = [];
   const failed: FoundryExport['failed'] = [];
   const seen = new Map<string, ExportedDocument>();
-  const all = resolveFile(brew, files as never)
-    .records('race')
-    .map((rec) => {
-      const { __prop: _, ...race } = rec as Entity;
-      return race;
-    });
+  const lib = resolveFile(brew, files as never);
+  const all = lib.records('race').map((rec) => {
+    const { __prop: _, ...race } = rec as Entity;
+    return race;
+  });
+  for (const f of lib.failed('race')) failed.push({ key: 'race', ...f });
   // A version ("Elf; Drow Lineage") goes with its base, as a lineage.
   const baseOf = (r: Entity) =>
     `${String(r._versionBase_name ?? '').toLowerCase()}|${String(r._versionBase_source ?? r.source).toLowerCase()}`;
@@ -1198,8 +1238,28 @@ export function racesToFoundry(
         r,
       ]),
   );
+  // The site's own race, for a subrace the file adds to it.
+  const siteRace = filesFinder('race', (files.siteFiles as object[]) ?? []);
+  const siteBase = (r: Entity) =>
+    typeof r._subraceName === 'string' && r._baseName
+      ? siteRace(String(r._baseName), String(r._baseSource ?? ''), 'race', {})
+      : undefined;
+  // A copy of a site's race with subraces has its mark too, and so do the
+  // copy's subraces: only a race with subraces here is their overview.
+  const key = (name: unknown, source: unknown) =>
+    `${String(name ?? '').toLowerCase()}|${String(source ?? '').toLowerCase()}`;
+  const withSubraces = new Set(
+    all.filter((r) => r._baseName).map((r) => key(r._baseName, r._baseSource)),
+  );
+  // One of its subraces has no name: "Stonekin (Base)".
+  const written = (r: Entity) =>
+    r.name === `${String(r._rawName)} (Base)` ? r._rawName : r.name;
   for (const race of all) {
-    if (race._isBaseRace === true) continue;
+    if (
+      race._isBaseRace === true &&
+      withSubraces.has(key(written(race), race.source))
+    )
+      continue;
     if (isVersion(race) && bases.has(baseOf(race))) continue;
     try {
       if (race._copy)
@@ -1217,7 +1277,7 @@ export function racesToFoundry(
       // The species' own rules, else the file's (`rules.ts`).
       const own = recordContext(ctx, race);
       for (const d of raceToFoundry(race, own, versions, baseRace)) {
-        d.origin ??= raceOrigin(d, race);
+        d.origin ??= raceOrigin(d, race, baseRace ?? siteBase(race));
         const prev = seen.get(d.data._id);
         if (!prev) {
           seen.set(d.data._id, d);

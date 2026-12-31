@@ -87,6 +87,31 @@ describe('rows of a send', () => {
     expect(species[0].records.join()).toContain('slow melt');
   });
 
+  it("gives each subrace its own row, records and hash, and the race's shared traits with each", () => {
+    const two = copy();
+    const smoke = { name: 'Paraffin', source: S, raceName: 'Waxborn', raceSource: S, entries: [{ type: 'entries', name: 'Clean Burn', entries: ['As an action, you glow.'] }] };
+    (two.subrace as Obj[]).push(smoke);
+    const packs = build(two);
+    const rows = rowsOf(two, packs);
+    expect(rows.filter((r) => r.group === 'species').map((r) => r.name).sort()).toEqual(['Beeswax Waxborn', 'Paraffin Waxborn']);
+    const [bee, par] = [named(rows, 'Beeswax Waxborn'), named(rows, 'Paraffin Waxborn')];
+    expect([bee.prop, bee.entity?.name, par.entity?.name]).toEqual(['subrace', 'Beeswax', 'Paraffin']);
+    expect(par.records.join()).toContain('clean burn');
+    expect(par.records.join()).toContain('slow melt');
+    expect(bee.records.join()).not.toContain('clean burn');
+    expect(rowAt(rows, 'subrace', smoke)?.name).toBe('Paraffin Waxborn');
+    const sent = goingDocuments(rows, new Set([par.id]), packs);
+    expect(packs.flatMap((p) => p.documents.filter((d) => sent.has(docKey(p.key, String(d.data._id)))).map((d) => d.name)).sort()).toEqual(['Clean Burn', 'Paraffin Waxborn', 'Slow Melt']);
+    // An edit to one is a change to it; one to the race, to both.
+    const names = (edit: (b: Obj) => void) => {
+      const b = structuredClone(two);
+      edit(b);
+      return rowsOf(b).filter((r) => rows.find((x) => x.id === r.id)?.hash !== r.hash).map((r) => r.name).sort();
+    };
+    expect(names((b) => ((b.subrace as Obj[])[1].entries = ['You glow.']))).toEqual(['Paraffin Waxborn']);
+    expect(names((b) => ((b.race as Obj[])[0].entries = [{ type: 'entries', name: 'Slow Melt', entries: ['You have resistance to fire damage.'] }]))).toEqual(['Beeswax Waxborn', 'Paraffin Waxborn']);
+  });
+
   it("sends an item's table with the item", () => {
     const sent = goes(['Cinder Box']);
     expect(sent).toHaveLength(2);

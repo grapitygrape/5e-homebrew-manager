@@ -63,6 +63,7 @@ import {
   unreadDocuments,
   unreadItems,
   staleCalls,
+  standingAnswers,
   textMoved,
   withCreatorNotes,
   withoutCalls,
@@ -311,6 +312,9 @@ export async function checkIntakeReplies(
   // The export with what's accepted so far, once for every call.
   const before = overlayExport(ctx.brew, files.overlay, ctx.families, ctx.exporter).reading;
   let state = files.state;
+  // Without those of the calls checked now, which count from their own turn on.
+  const results = { ...files.results };
+  for (const c of todo) delete results[c.id];
   const checks: { call: IntakeCallMeta; result: IntakeResultFile }[] = [];
   for (const [i, call] of todo.entries()) {
     opts.onProgress?.(i, todo.length);
@@ -322,10 +326,12 @@ export async function checkIntakeReplies(
       now,
       base: files.overlay,
       before,
+      standing: standingAnswers({ state, results }),
       ...(validate ? { validate } : {}),
     });
     checks.push({ call, result });
     state = markReplied(state, call.id, outcomes, now);
+    results[call.id] = result;
     out.checked++;
     for (const r of result.records) out[r.verdict]++;
   }

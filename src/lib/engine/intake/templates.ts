@@ -135,15 +135,17 @@ enchant  effects: [ { foundryId: "<an ENCHANTMENT's>", riders: { effect: [ { fou
   A weapon that attacks and deals damage with the user's spellcasting ability: { key: "activities[attack].attack.ability", mode: "override", value: "spellcasting" }. What its bearer gets (a speed, an Armor Class) is no change of the item: a rider.
 ENCHANTMENT  { foundryId, name, type: "enchantment", changes: [ { key: ITEM KEY, mode, value } ], duration }   // goes in "effects"; no transfer, no statuses`;
 
+const SPECIES_FIELDS = [
+  'size', 'speed', 'darkvision', 'blindsight', 'creatureTypes',
+  'skillProficiencies', 'toolProficiencies', 'weaponProficiencies',
+  'armorProficiencies', 'languageProficiencies', 'resist', 'immune',
+  'vulnerable', 'conditionImmune', 'feats', 'additionalSpells',
+];
 /** The native 5etools fields a kind may propose (ADVANCEMENT-SPECIES.md
  * section 7, ADVANCEMENT-CLASSES.md section 6), by the record's prop. */
 export const NATIVE_FIELDS: Readonly<Record<string, readonly string[]>> = {
-  race: [
-    'size', 'speed', 'darkvision', 'blindsight', 'creatureTypes',
-    'skillProficiencies', 'toolProficiencies', 'weaponProficiencies',
-    'armorProficiencies', 'languageProficiencies', 'resist', 'immune',
-    'vulnerable', 'conditionImmune', 'feats', 'additionalSpells',
-  ],
+  race: SPECIES_FIELDS,
+  subrace: SPECIES_FIELDS,
   background: [
     'skillProficiencies', 'toolProficiencies', 'languageProficiencies',
     'weaponProficiencies', 'armorProficiencies', 'expertise',

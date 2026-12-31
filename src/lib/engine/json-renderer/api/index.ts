@@ -52,6 +52,7 @@ import {
   entryOutputs,
   list,
   plain,
+  type FailedRecord,
   type Outputs,
   type Rec,
   type Style,
@@ -60,7 +61,7 @@ import {
 
 export { TYPES, TYPE_OF } from './types.ts';
 export { SITE_INDEX_PATHS, embedRefs, siteDataPaths } from './site.ts';
-export type { Rec, Style } from './types.ts';
+export type { FailedRecord, Rec, Style } from './types.ts';
 
 /** Brew arrays the API has a card for. */
 export const RECORD_PROPS: ReadonlySet<string> = new Set(TYPE_OF.keys());
@@ -92,6 +93,9 @@ export interface ResolvedFile {
   /** The record of `prop`'s type with this name and source (the first of
    * equals), as `renderRecord` takes it. */
   find(prop: string, ref: { name: string; source?: string }): Rec | undefined;
+  /** The records of `prop`'s type that couldn't be resolved, so aren't among
+   * `records`: a subrace whose fields can't be merged with its race's. */
+  failed(prop: string): FailedRecord[];
   /** What `statblock` entries show: the file's own records, then its
    * dependencies' and the site files'. */
   embed: EmbedResolver;
@@ -136,13 +140,16 @@ export function resolveFile(
   };
   const embed = fileEmbeds([doc, ...others], { style, itemData, excluded });
   const byType = new Map<object, Rec[]>();
+  const left = new Map<object, FailedRecord[]>();
   const records = (prop: string): Rec[] => {
     const def = TYPE_OF.get(prop);
     if (!def) return [];
     let all = byType.get(def);
     if (!all) {
       try {
-        all = def.resolve(ctx);
+        const failed: FailedRecord[] = [];
+        all = def.resolve({ ...ctx, failed });
+        left.set(def, failed);
       } catch {
         all = []; // a file this type's resolver can't read
       }
@@ -164,6 +171,10 @@ export function resolveFile(
       records(prop).find(
         (r) => r.name === name && (source == null || r.source === source),
       ),
+    failed: (prop) => {
+      records(prop);
+      return left.get(TYPE_OF.get(prop) ?? {}) ?? [];
+    },
     embed,
   };
 }
