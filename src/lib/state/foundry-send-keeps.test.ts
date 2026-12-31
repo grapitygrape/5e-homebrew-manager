@@ -1942,6 +1942,38 @@ describe('what a Replace takes with it, on the card and by the count of the page
     await nextUpdate();
   });
 
+  it("an entry's Update card promises no Undo that only another entry has", async () => {
+    await closing(
+      () => send(['Chandler'], { existing: 'replace' }),
+      (pack) => pack === 'world.spellList',
+    );
+    (w.file.brew.feat as Obj[]).push({
+      name: 'Tallow',
+      source: S,
+      entries: ['You are greasy.'],
+    });
+    await send(['Tallow']);
+    // That update takes the journal along in its undo.
+    reword('You glow anew.');
+    await update();
+    const tab = new FoundryTab({ page: newPage(), saveFirst: async () => '' });
+    await tab.page!.checkWorld(client);
+    await tab.read(1);
+    tab.follow({
+      prop: 'feat',
+      entity: inFile('feat', 'Tallow'),
+      dirty: false,
+    });
+    tab.open = 'update';
+    await tab.updating.compareOnce();
+    await tab.updating.readUndo();
+    const lost = tab.comparison!.lost;
+    const { body } = render(UpdateCard, { props: { tab, onopen: () => {} } });
+    expect(lost.filter((l) => l.undo)).toEqual([]);
+    expect(body).not.toMatch(/Undo puts/);
+    expect(hasAction(body, 'undo-update')).toBe(false);
+  });
+
   it('nor is one an update took along passed over when a send since lost another', async () => {
     await closing(() => send(['Chandler'], { existing: 'replace' }));
     (w.file.brew.spell as Obj[]).push(spell('Flare', 'It is hot.'));

@@ -1060,7 +1060,7 @@ export async function lookRows(
       return { undo: undo.firstStuck ? 'stuck' : 'can' };
     if (undo && hasIt(undo.own, key))
       return { undo: undo.stuck ? 'stuck' : 'can' };
-    return (await keeperOf(key)) ? { undo: 'can' } : {};
+    return {};
   };
   /** Lost ones with edits that an Undo keeps, by `docKey`: the entry whose it is. */
   const keptBy = new Map<string, string>();

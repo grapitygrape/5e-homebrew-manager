@@ -120,7 +120,7 @@ function othersIn(
   io: ExportIo,
   log: WorldLog | undefined,
   /** Told why it can't be sure. */
-  noteUnread: (why: string) => void = () => undefined,
+  noteUnread: (why: string) => void,
 ) {
   const { file, world, row } = t;
   let losses: WorldLosses | undefined;
