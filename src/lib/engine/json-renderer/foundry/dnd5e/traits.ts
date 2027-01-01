@@ -122,6 +122,7 @@ const RANGED = [
   'heavy crossbow',
   'longbow',
   'musket',
+  'net',
   'pistol',
 ];
 const weaponId = (name: string) => name.replace(/[^a-z]/g, '');
@@ -213,6 +214,31 @@ const ARMOR_IDS: Record<string, string> = {
   shield: 'shield',
 };
 
+/** The SRD's armor by weight, named without " armor". */
+const ARMOR_WEIGHT: Record<string, string> = {
+  padded: 'light',
+  leather: 'light',
+  'studded leather': 'light',
+  hide: 'medium',
+  'chain shirt': 'medium',
+  'scale mail': 'medium',
+  breastplate: 'medium',
+  'half plate': 'medium',
+  'ring mail': 'heavy',
+  'chain mail': 'heavy',
+  splint: 'heavy',
+  plate: 'heavy',
+};
+
+/** "light", "medium" or "heavy", for an armor of the SRD's. */
+export const armorWeight = (name: string): string | undefined =>
+  ARMOR_WEIGHT[
+    name
+      .toLowerCase()
+      .trim()
+      .replace(/ armor$/, '')
+  ];
+
 /** A base weapon's category, when dnd5e knows the weapon: "simple", "martial" or ''. */
 export const baseWeaponCategory = (name: string): 'simple' | 'martial' | '' => {
   const n = name.toLowerCase().trim();
@@ -301,6 +327,14 @@ const GENERIC: Partial<Record<ProficiencyKind, Record<string, string>>> = {
   },
 };
 
+/** A category of armor, or one armor of it ("breastplate"). */
+function armorKey(name: string): string[] | null {
+  if (ARMOR[name]) return [`armor:${ARMOR[name]}`];
+  const id = baseItemId('armor', name);
+  const weight = armorWeight(name);
+  return id && weight ? [`armor:${ARMOR[weight]}:${id}`] : null;
+}
+
 /** One name as its trait keys, or null when dnd5e has no key for it. */
 export function traitKeys(
   kind: ProficiencyKind,
@@ -310,7 +344,7 @@ export function traitKeys(
     case 'skills':
       return SKILLS[name] ? [`skills:${SKILLS[name]}`] : null;
     case 'armor':
-      return ARMOR[name] ? [`armor:${ARMOR[name]}`] : null;
+      return armorKey(name);
     case 'weapons':
       return weaponKey(name);
     case 'tools':

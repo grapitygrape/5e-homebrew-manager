@@ -136,6 +136,14 @@ export type LevelStep =
   | { level: number; type: 'asi'; name: string }
   | { level: number; type: 'subclass'; title: string };
 
+/** One of dnd5e's slot counts, and what the class's table has for it. */
+export interface SlotOverride {
+  /** "pact", or "spell1" to "spell9". */
+  slot: string;
+  /** The scale that holds the count by level; null for never any. */
+  scale: string | null;
+}
+
 export interface ClassReading {
   name: string;
   source: string;
@@ -151,6 +159,8 @@ export interface ClassReading {
   multiclass: ProficiencyReading | null;
   spellcasting: Spellcasting;
   scales: ScaleReading[];
+  /** The class's own spell slots where dnd5e's progression gives others. */
+  slots?: SlotOverride[];
   steps: LevelStep[];
   subclassTitle: string;
   choices: ChoiceReading[];
@@ -213,7 +223,8 @@ function spellcasting(rec: Entity, scales: ScaleReading[]): Spellcasting {
   const out: Spellcasting = {
     progression: progression ?? 'none',
     ability: ABILITIES.has(ability) ? (ability as Ability) : '',
-    ...(rec.casterProgression === 'artificer' && { roundUp: true }),
+    ...((rec.casterProgression === 'artificer' ||
+      (progression === 'half' && startsAtFirst(rec))) && { roundUp: true }),
   };
   if (scales.some((s) => s.identifier === 'max-prepared'))
     out.prepared = { scale: 'max-prepared' };
@@ -458,8 +469,14 @@ function dnd5eSlots(p: CasterProgression, level: number): SlotRow[] {
   return [...levels].map((l) => (l > 0 ? FULL_SLOTS[l - 1] : []));
 }
 
+/** A slot cell's number, "—" as 0; NaN for anything else ("2+1"). */
+const slotCell = (cell: unknown): number => {
+  const text = untag(String(cell ?? '')).trim();
+  return /^[-–—]*$/.test(text) ? 0 : /^\d+$/.test(text) ? Number(text) : NaN;
+};
+
 /** The class table's slots by level: "Spell Slots" and "Slot Level"
- * columns (pact-style), or a spell progression's columns (1st…9th). */
+ * columns (pact-style), or a column for each spell level (1st…9th). */
 function tableSlots(
   rec: Entity,
 ): { rows: SlotRow[]; columns: { label: string; i: number }[] } | null {
@@ -470,12 +487,20 @@ function tableSlots(
     const labels = ((g.colLabels as unknown[]) ?? []).map((c) =>
       untag(String(c)).trim().toLowerCase(),
     );
-    if (Array.isArray(g.rowsSpellProgression)) {
-      const rows = (g.rowsSpellProgression as unknown[][]).map((r) => {
-        const out = (r ?? []).map((x) => Number(untag(String(x))) || 0);
-        while (out.length && !out[out.length - 1]) out.pop();
+    // "1st", "2nd"… as plain columns are slots too.
+    const bySpellLevel =
+      g.rowsSpellProgression ??
+      (labels.length && labels.every((l, i) => l === ordinal(String(i + 1)))
+        ? g.rows
+        : undefined);
+    if (Array.isArray(bySpellLevel)) {
+      const rows = (bySpellLevel as unknown[][]).map((r) => {
+        const out = (r ?? []).map(slotCell);
+        while (out.length && out[out.length - 1] === 0) out.pop();
         return out;
       });
+      // Numbers it can't read are no reason to take dnd5e's away.
+      if (rows.flat().some(Number.isNaN)) return null;
       return {
         rows,
         columns: labels.map((label, i) => ({ label, i })),
@@ -485,9 +510,10 @@ function tableSlots(
     const level = labels.indexOf('slot level');
     if (slots >= 0 && level >= 0 && Array.isArray(g.rows)) {
       const rows = (g.rows as unknown[][]).map((r) => ({
-        slots: Number(untag(String(r?.[slots] ?? ''))) || 0,
+        slots: slotCell(r?.[slots]),
         level: Number(/\d+/.exec(untag(String(r?.[level] ?? '')))?.[0] ?? 0),
       }));
+      if (rows.some((r) => Number.isNaN(r.slots))) return null;
       return {
         rows,
         columns: [
@@ -500,24 +526,45 @@ function tableSlots(
   return null;
 }
 
+/** Whether a half caster's table starts at 1st level, as no 2014 half
+ * caster of dnd5e's does. */
+function startsAtFirst(rec: Entity): boolean {
+  const rows = tableSlots(rec)?.rows;
+  return (
+    rows?.length === 20 &&
+    rows.every((r, i) => sameSlots(FULL_SLOTS[Math.ceil((i + 1) / 2) - 1], r))
+  );
+}
+
 const sameSlots = (a: SlotRow, b: SlotRow): boolean =>
   JSON.stringify(Array.isArray(a) ? a : [a.slots, a.level]) ===
   JSON.stringify(Array.isArray(b) ? b : [b.slots, b.level]);
 
 /**
  * When the class's own table of spell slots isn't what dnd5e's progression
- * gives (a pact caster with 3 slots at 5th level, where dnd5e gives 2): a
- * note, and the table's slot columns as scales, so what it says isn't
- * lost. Null when they agree, or the table has no slot columns.
+ * gives (a pact caster with 3 slots at 5th level, where dnd5e gives 2): the
+ * table's slot columns as scales, which of dnd5e's counts each replaces, and
+ * a note. A table of slots of one level on a class that isn't a pact caster
+ * is read as that level's slots, which come back on a Long Rest. Null when
+ * they agree, or the table has no slot columns.
  */
 function slotMismatch(
   rec: Entity,
   progression: CasterProgression,
-): { note: string; scales: ScaleReading[] } | null {
+): { note: string; scales: ScaleReading[]; slots: SlotOverride[] } | null {
   if (progression === 'none') return null;
   const table = tableSlots(rec);
   if (!table) return null;
-  const pact = !Array.isArray(table.rows[0]);
+  const pact = progression === 'pact';
+  if (pact && Array.isArray(table.rows[0])) return null;
+  if (!pact)
+    table.rows = table.rows.map((r) =>
+      Array.isArray(r)
+        ? r
+        : r.slots && r.level
+          ? [...Array<number>(r.level - 1).fill(0), r.slots]
+          : [],
+    );
   const differ: string[] = [];
   table.rows.forEach((row, i) => {
     const want = dnd5eSlots(progression, i + 1);
@@ -528,32 +575,61 @@ function slotMismatch(
   });
   if (!differ.length) return null;
   const scales: ScaleReading[] = [];
+  const slots: SlotOverride[] = [];
+  // From 1st level on: a formula has to find a value at every level.
+  const counted = (slot: string, s: ScaleReading | null) => {
+    const any = !!s && Object.values(s.values).some((v) => v !== 0);
+    if (any) scales.push({ ...s, values: { 1: 0, ...s.values } });
+    slots.push({ slot, scale: any ? s.identifier : null });
+  };
+  let level = '';
   if (pact) {
     const rows = table.rows as { slots: number; level: number }[];
-    const slots = fromArray(
-      'Spell Slots',
-      'spell-slots',
-      rows.map((r) => r.slots),
+    counted(
+      'pact',
+      fromArray(
+        'Spell Slots',
+        'spell-slots',
+        rows.map((r) => r.slots),
+      ),
     );
-    const level = fromArray(
+    const levels = fromArray(
       'Slot Level',
       'slot-level',
       rows.map((r) => r.level),
     );
-    if (slots) scales.push(slots);
-    if (level) scales.push(level);
+    if (levels) scales.push(levels);
+    // dnd5e sets the level of the slots itself.
+    if (
+      rows.some((r, i) => {
+        const [want] = dnd5eSlots(progression, i + 1);
+        return r.slots && !Array.isArray(want) && want.level !== r.level;
+      })
+    )
+      level =
+        ', but their level stays dnd5e\'s: where the "Slot Level" column has another, set it by hand';
   } else
     for (let l = 1; l <= 9; l++) {
-      const s = fromArray(
-        `${ordinal(String(l))}-Level Slots`,
-        `slots-${l}`,
-        (table.rows as number[][]).map((r) => r[l - 1] ?? 0),
+      const has = (r: SlotRow | undefined) =>
+        Array.isArray(r) && (r[l - 1] ?? 0) > 0;
+      if (
+        !table.rows.some(has) &&
+        !has(dnd5eSlots(progression, table.rows.length)[0])
+      )
+        continue;
+      counted(
+        `spell${l}`,
+        fromArray(
+          `${ordinal(String(l))}-Level Slots`,
+          `slots-${l}`,
+          (table.rows as number[][]).map((r) => r[l - 1] ?? 0),
+        ),
       );
-      if (s) scales.push(s);
     }
   return {
-    note: `spellcasting: the class's own table of spell slots isn't dnd5e's "${progression}" progression (${differ.slice(0, 3).join('; ')}${differ.length > 3 ? `; ${differ.length - 3} more levels` : ''}). dnd5e can't take a class's own slot table, so the class uses dnd5e's and its slot columns are kept as scale values`,
+    note: `spellcasting: the class's own table of spell slots isn't dnd5e's "${progression}" progression (${differ.slice(0, 3).join('; ')}${differ.length > 3 ? `; ${differ.length - 3} more levels` : ''}). An effect on the class puts the table's numbers in their place${level}. A character with a second spellcasting class turns it off and sets the slots by hand`,
     scales,
+    slots,
   };
 }
 
@@ -1288,6 +1364,7 @@ export function readClass(
     multiclass,
     spellcasting: spellcasting(rec, tableScales),
     scales: tableScales,
+    ...(slots && { slots: slots.slots }),
     steps,
     subclassTitle: String(rec.subclassTitle ?? ''),
     choices,

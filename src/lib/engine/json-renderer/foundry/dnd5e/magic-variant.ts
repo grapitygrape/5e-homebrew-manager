@@ -78,7 +78,7 @@ import {
   itemUses,
   WEAPON_PROPERTY,
 } from './item.ts';
-import { baseWeaponCategory, traitKeys } from './traits.ts';
+import { armorWeight, baseWeaponCategory, traitKeys } from './traits.ts';
 import { FLAG_SCOPE } from './spell.ts';
 import type { ExportedDocument, FoundryExportContext } from './types.ts';
 
@@ -121,22 +121,6 @@ const RANGED = new Set([
   'net',
   'pistol',
 ]);
-
-/** The SRD's armor by weight, named without " armor". */
-const ARMOR_WEIGHT: Record<string, string> = {
-  padded: 'light',
-  leather: 'light',
-  'studded leather': 'light',
-  hide: 'medium',
-  'chain shirt': 'medium',
-  'scale mail': 'medium',
-  breastplate: 'medium',
-  'half plate': 'medium',
-  'ring mail': 'heavy',
-  'chain mail': 'heavy',
-  splint: 'heavy',
-  plate: 'heavy',
-};
 
 const AMMO_NAMES = new Set([
   'arrow',
@@ -191,7 +175,7 @@ function namedBase(name: string): Restriction | null {
   const n = name.split('|')[0].toLowerCase().trim();
   const cat = baseWeaponCategory(n);
   if (cat) return out('weapon', [`${cat}${RANGED.has(n) ? 'R' : 'M'}`]);
-  const weight = ARMOR_WEIGHT[n.replace(/ armor$/, '')];
+  const weight = armorWeight(n);
   if (weight) return out('equipment', [weight]);
   if (n === 'shield') return out('equipment', ['shield']);
   if (AMMO_NAMES.has(n)) return out('consumable', ['ammo']);

@@ -159,8 +159,8 @@ const mod = (n: unknown) => {
   return Number.isFinite(m) ? (m >= 0 ? `+${m}` : String(m)) : '?';
 };
 
-/** `@scale.<owner>.<id>` for each ScaleValue on a class or subclass document. */
-function scaleValues(doc: RecordDoc | undefined): string[] {
+/** `@scale.<owner>.<id>` with its steps, for each ScaleValue on a document. */
+export function scaleValues(doc: RecordDoc | undefined): string[] {
   const s = doc && isObj(doc.data.system) ? doc.data.system : undefined;
   if (!s) return [];
   const owner = str(s.identifier);

@@ -13,8 +13,9 @@
  *   pieces, or a class's starting gold formula.
  *
  * LINKS
- *   An item links to the world's compendia (`world.compendium`, by name);
- *   one the world lacks, and words ("sticks of incense"), are left out with
+ *   An item the file defines links to its own document (unless the GM
+ *   replaced it); any other links to the world's compendia
+ *   (`world.compendium`, by name). One the world lacks, and words ("sticks of incense"), are left out with
  *   a note: an entry can only point at an item. A holy symbol, arcane focus
  *   or druidic focus is the focus category, as the compendium writes it.
  *
@@ -22,11 +23,13 @@
  *   - Pure. Entry ids come from the owner's id and the entry's place, so a
  *     second export keeps them.
  */
+import type { Entity } from '../entity.ts';
 import type {
   EquipmentNode,
   StartingEquipmentReading,
 } from '../read/equipment.ts';
-import { stableId } from './ids.ts';
+import { compendiumUuid, stableId, UNLINKED_PACK } from './ids.ts';
+import { itemExported, itemId } from './item.ts';
 import { findGear } from './links.ts';
 import type { FoundryExportContext } from './types.ts';
 
@@ -74,6 +77,21 @@ function coin(cp: number): { count: number; key: string } {
 }
 
 const n = (c: number) => (c > 1 ? c : null);
+
+/** The file's own item a reference names (refs are case-insensitive). */
+function ownItem(
+  ctx: FoundryExportContext,
+  name: string,
+  source = '',
+): Entity | undefined {
+  const same = (a: unknown, b: string) =>
+    String(a).toLowerCase() === b.toLowerCase();
+  return ['item', 'baseitem']
+    .flatMap((prop) => ctx.records?.(prop) ?? [])
+    .find(
+      (r) => same(r.name, name) && same(r.source, source) && itemExported(r),
+    );
+}
 
 export function startingEquipment(
   ownerId: string,
@@ -128,8 +146,21 @@ export function startingEquipment(
           return;
         }
         // Read without a world, everything counts as there, linked by its tag.
+        const found = findGear(ctx, node.name, node.source);
+        const own = found?.replaces
+          ? undefined
+          : ownItem(ctx, node.name, node.source);
+        if (own && !ctx.packs?.item)
+          notes.push(
+            `startingEquipment: the export's item compendium isn't known, so the link to "${node.name}" points at ${UNLINKED_PACK}`,
+          );
         const uuid =
-          findGear(ctx, node.name, node.source)?.uuid ??
+          (own
+            ? compendiumUuid(
+                ctx.packs?.item,
+                itemId(String(own.source), String(own.name)),
+              )
+            : found?.uuid) ??
           (ctx.world?.everySpell
             ? `@item[${node.name}${node.source ? `|${node.source}` : ''}]`
             : undefined);

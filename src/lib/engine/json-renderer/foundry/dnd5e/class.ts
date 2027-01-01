@@ -77,6 +77,7 @@ import {
   type ClassReading,
   type FeatureRef,
   type ScaleReading,
+  type SlotOverride,
   type Spellcasting,
   type SubclassReading,
 } from '../read/class.ts';
@@ -131,6 +132,7 @@ import {
   placeOfficial,
   type OfficialRecords,
 } from './official-features.ts';
+import { itemEffect } from './item-effects.ts';
 import { recordContext, recordRules } from './rules.ts';
 import { FLAG_SCOPE } from './spell.ts';
 import { SKILLS, traitConfig, type TraitConfig } from './traits.ts';
@@ -600,6 +602,8 @@ interface ChoicePools {
   used?: Set<Entity>;
   /** The site's records of the official features the file lists. */
   official?: OfficialRecords;
+  /** The classes that learn spells into a spellbook, by identifier. */
+  spellbooks?: Set<string>;
 }
 
 /** The UUID a choice offers an optional feature by: the export's Optional
@@ -752,6 +756,22 @@ function onlyListsOptions(
   );
 }
 
+/** The class's own number of spell slots, in place of dnd5e's. */
+const ownSlots = (id: string, identifier: string, slots: SlotOverride[]) => ({
+  ...itemEffect(
+    id,
+    'Spell Slots',
+    slots.map(({ slot, scale }) => ({
+      key: `system.spells.${slot}.override`,
+      type: 'override' as const,
+      value: scale ? `@scale.${identifier}.${scale}` : '0',
+    })),
+    true,
+  ),
+  description:
+    "<p>The spell slots of this class's own table. With levels in a second spellcasting class, turn this off and set the slots by hand.</p>",
+});
+
 /** Whether a feature's text lets the player swap what it chose ("replace
  * it with another"). */
 const saysReplace = (f: FeatureRef): boolean =>
@@ -793,7 +813,8 @@ function choiceAdvancement(
           optionalFeatureId(String(r.source), String(r.name)),
         ),
   );
-  if (!subtype && !uuids.length)
+  // No type named: any feat will do, and nothing is missing.
+  if (!subtype && !uuids.length && c.types.length)
     notes.push(
       `"${c.name}": dnd5e has no subtype for ${c.types.join(', ')} and the file has none to offer, so the player drops them in`,
     );
@@ -997,6 +1018,7 @@ function ownerFeatures(o: {
         { ...reading, spells, notes: [] },
         ctx,
         f ? String(f.record.name) : `${o.ownerName} Spells`,
+        o.tables.some((t) => o.pools.spellbooks?.has(t.owner)),
       );
       notes.push(...g.notes);
       for (const a of g.advancement) place(f, a);
@@ -1099,16 +1121,17 @@ function ownerFeatures(o: {
         const purpose = `optional-options:${featureId(f)}`;
         const uuids = recs.map((r) => optionUuid(r, o.pools, ctx));
         // As many as there are is no choice (only the file's are counted).
-        if (recs.length && oo.count >= oo.refs.length)
-          place(f, grantAll(f, uuids, purpose));
-        else if (recs.length)
+        if (oo.count >= oo.refs.length) {
+          if (recs.length) place(f, grantAll(f, uuids, purpose));
+        } else
           place(
             f,
             itemChoiceByLevel(holder(f), purpose, String(f.record.name), {
               counts: { [f.level]: oo.count },
               uuids,
               restriction: { type: 'class', subtype },
-              fixed: true,
+              // One in a book that isn't loaded can still be dropped in.
+              fixed: recs.length === oo.refs.length,
               replaceable: saysReplace(f),
             }),
           );
@@ -1359,7 +1382,7 @@ function classDocs(
       ...classEquipment(rec, id, ctx, notes),
       advancement: advancementMap(adv),
     },
-    effects: [],
+    effects: r.slots ? [ownSlots(id, r.identifier, r.slots)] : [],
     flags: flags('class@1', r),
   };
   return [
@@ -1553,6 +1576,12 @@ export function classesToFoundry(
     feat: (lib?.records('feat') ?? []) as Entity[],
     borrowed,
     used: new Set(),
+    spellbooks: new Set([
+      'wizard',
+      ...classes
+        .filter((c) => c.spellsKnownProgressionFixed)
+        .map((c) => slugify(String(c.name))),
+    ]),
     borrow: (ref) => {
       if (!others.length) return undefined;
       // A ref without a source is the site's default for the tag.

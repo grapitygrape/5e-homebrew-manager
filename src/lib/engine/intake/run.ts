@@ -186,7 +186,7 @@ export function prepareIntake(
   foldParts(families, reading);
   shareTexts(families, reading);
   foldTraits(families, reading);
-  for (const x of opts.compendium ?? []) if (x.type === 'spell') reading.names.set(x.uuid, x.name);
+  for (const x of opts.compendium ?? []) reading.names.set(x.uuid, x.name);
   const index = readSideData(brew, opts.dependencies);
   const side = new Map<string, Obj>();
   const record = new Map<string, IntakeRecord>();

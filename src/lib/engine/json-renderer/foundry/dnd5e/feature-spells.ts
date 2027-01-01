@@ -234,12 +234,14 @@ export function learnedSpells(
  * uses a day or per rest the site gives, in the ability the site names or
  * lets the player choose. dnd5e's 2024 lineages are written this way. A spell
  * the data gives at will takes no slot (dnd5e's "atwill"); a cantrip never does.
+ * With `spellbook`, a known spell goes in the book, not prepared.
  */
 export function featureSpellGrants(
   ownerId: string,
   reading: AdditionalSpellsReading,
   ctx: FoundryExportContext,
   name: string,
+  spellbook = false,
 ): { advancement: AdvancementData[]; notes: string[] } {
   const notes = [...reading.notes];
   const groups = new Map<
@@ -248,6 +250,7 @@ export function featureSpellGrants(
       level: number;
       use: FeatureSpell['use'];
       free: boolean;
+      prepared: number;
       uuids: string[];
     }
   >();
@@ -260,8 +263,15 @@ export function featureSpellGrants(
       continue;
     }
     const free = s.use.kind === 'atWill' && !!s.use.said && !!linked.level;
-    const k = `${s.level}:${s.use.kind === 'atWill' ? `atWill:${free}` : JSON.stringify(s.use)}`;
-    const g = groups.get(k) ?? { level: s.level, use: s.use, free, uuids: [] };
+    const prepared = spellbook && s.known && linked.level !== 0 ? 0 : 2;
+    const k = `${s.level}:${prepared}:${s.use.kind === 'atWill' ? `atWill:${free}` : JSON.stringify(s.use)}`;
+    const g = groups.get(k) ?? {
+      level: s.level,
+      use: s.use,
+      free,
+      prepared,
+      uuids: [],
+    };
     if (!g.uuids.includes(linked.uuid)) g.uuids.push(linked.uuid);
     groups.set(k, g);
   }
@@ -280,7 +290,7 @@ export function featureSpellGrants(
         spell: spellConfig(
           reading.ability,
           g.use,
-          2,
+          g.prepared,
           g.free ? 'atwill' : 'spell',
         ),
       },

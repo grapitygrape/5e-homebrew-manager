@@ -41,6 +41,8 @@ import {
   requestRedo,
   untag,
   finishedDocuments,
+  secondReadPrompt,
+  unreadDocuments,
   withAccepted,
   type ExportLike,
   type RecordDoc,
@@ -715,6 +717,28 @@ describe('what an attack and a later button spend and add', () => {
     const call = planIntake(own, emptyIntakeState(), gateAll(own, { all: new Set(own.families.map((f) => f.id)) })).find((c) => c.kind === 'feat')!;
     const res = checkCall(own, call, `\`\`\`json\n${JSON.stringify({ records: [{ key: { prop: 'optionalfeature', name: 'Gritty Blow', source: S }, verdict: 'change', why: 'x', activities: [{ quote: 'Roll three grit dice', type: 'utility', activation: { type: 'special' }, roll: { formula: '3d(@scale.vagrant.grit-dice.faces)kh2' } }] }] })}\n\`\`\``);
     expect(res.records[0].errors).toEqual([]);
+  });
+
+  it("tells the second read what a class's values by level and starting gear are called", () => {
+    const rows = Array.from({ length: 20 }, (_, i) => [{ type: 'dice', toRoll: [{ number: 1, faces: i < 10 ? 6 : 8 }] }]);
+    const cls = { name: 'Vagrant', source: S, hd: { number: 1, faces: 10 }, classFeatures: [`Grit|Vagrant|${S}|1`], classTableGroups: [{ colLabels: ['Grit Dice'], rows }], startingEquipment: { defaultData: [{ _: [`Wax Hook|${S}`] }] } };
+    const hook = { name: 'Wax Hook', source: S, type: 'M', weaponCategory: 'simple', dmg1: '1d6', dmgType: 'P', rarity: 'none' };
+    const grit = { name: 'Grit', source: S, className: 'Vagrant', classSource: S, level: 1, entries: ['As an action, you roll a grit die and regain that many hit points.'] };
+    const own = prepareIntake({ _meta: brew._meta, class: [cls], classFeature: [grit], item: [hook] }, { exporter, refs });
+    const calls = planIntake(own, emptyIntakeState(), gateAll(own, { all: new Set(own.families.map((f) => f.id)) }));
+    const heal = { quote: 'you roll a grit die and regain that many hit points', type: 'heal', activation: { type: 'action' }, healing: { custom: { enabled: true, formula: '@scale.vagrant.grit-dice' }, types: ['healing'] } };
+    const results = Object.fromEntries(
+      calls.map((c) => [c.id, checkCall(own, c, JSON.stringify({ records: c.records.map((r) => (r.key.prop === 'classFeature' ? { key: r.key, verdict: 'change', why: 'x', activities: [heal] } : { key: r.key, verdict: 'keep', why: 'x' })) }))]),
+    );
+    const records = Object.values(results).flatMap((r) => r.records);
+    expect(records.flatMap((r) => r.errors)).toEqual([]);
+    const state = { ...emptyIntakeState(), records: Object.fromEntries(calls.flatMap((c) => c.records.map((r) => [r.id, { key: r.key, hash: own.record.get(r.id)!.hash, status: r.key.prop === 'classFeature' ? 'proposed' : 'kept', call: c.id }]))), calls: Object.fromEntries(calls.map((c) => [c.id, { repliedAt: 't1' }])) };
+    const files = { state, calls: calls.map((c) => ({ ...c, dnd5e: refs.dnd5e })), results, replied: calls.map((c) => c.id), overlay: emptyOverlay() };
+    const read = unreadDocuments(own, files as unknown as Parameters<typeof unreadDocuments>[1]);
+    const shown = (prop: string) => secondReadPrompt(read.filter((r) => own.record.get(r.id)!.key.prop === prop));
+    expect(shown('class')).toContain('"formula":"@scale.vagrant.grit-dice"');
+    expect(shown('class')).toContain('"key":"Wax Hook"');
+    expect(shown('classFeature')).toContain('@scale.vagrant.grit-dice (dice; 1:d6 11:d8)');
   });
 
   it("leaves the cost of a creator's own button alone, and checks one the reply writes", () => {

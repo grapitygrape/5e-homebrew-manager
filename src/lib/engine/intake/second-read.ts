@@ -20,6 +20,7 @@ import { isObj, type Obj } from '../../util.ts';
 import { overlayExport } from './dry-run.ts';
 import { currentOverlay, overlayRecord, withAccepted } from './overlay.ts';
 import { creatureNumbers, grantedSpells, namedSpell, trapKind, trapNumbers, vehicleNumbers, type RecordDoc } from './reading.ts';
+import { scaleValues } from './prompt.ts';
 import { parseJsonReply } from './reply.ts';
 import { buildReview, recordParagraphs, type IntakeFiles, type ReviewItem } from './review.ts';
 import type { IntakeRecord } from './families.ts';
@@ -35,6 +36,8 @@ export interface SecondReadRecord {
   doc: Obj;
   /** The spells its class's or subclass's own document gives. */
   spells?: string[];
+  /** The values by level its formulas read, each with its steps. */
+  scales?: string[];
   /** On a class or subclass: what its features say, a line of text each. */
   features?: string[];
   /** Of a subrace: what its race says, which its document has too. */
@@ -62,6 +65,7 @@ How to read a document:
 - An attack adds the weapon's own damage unless \`damage.includeBase\` is false. A weapon's, a feature's, a spell's and a creature's attack also adds the proficiency bonus by itself, unless \`flat\` is true.
 - A cantrip's damage grows with the character's level only when its part has \`scaling.mode\` "whole".
 - \`@scale.<class>.<name>\` is a value of that class by level: \`@scale.monk.die\` one Martial Arts die, \`@scale.bard.inspiration\` one Bardic Inspiration die, \`@scale.rogue.sneak-attack\` all its dice; ".die" after it is the die's size alone.
+- On a class, an effect that sets \`system.spells.spell3.override\` puts the class's own number of slots of that level in place of the progression's, which come back on a Long Rest; \`system.spells.pact.override\` the same for pact slots, which a Short Rest gives back.
 - \`visibility.level.min\`: the button is there from that character level on (with an identifier, from that level of that class).
 - On a spell of level 1 or higher every activity asks for the slot level when it is used, one with \`spellSlot: false\` too (it spends nothing): the \`scaling\` of its damage and \`@item.level\` follow the level picked.
 - A spell's button spends a slot only when it shows \`spellSlot: true\`; a false one is left out here.
@@ -131,6 +135,12 @@ export function documentToRead(doc: Obj): Obj {
     if (a.type !== 'attack') continue;
     shown.damage = { ...(isObj(shown.damage) ? shown.damage : {}), includeBase: !isObj(a.damage) || a.damage.includeBase !== false };
   }
+  // A value by level is read by its name, which the title doesn't give.
+  for (const [id, a] of Object.entries(isObj(system.advancement) ? system.advancement : {})) {
+    if (!isObj(a) || a.type !== 'ScaleValue' || !isObj(a.configuration)) continue;
+    const shown = (out.system as { advancement: Record<string, Obj> }).advancement;
+    if (isObj(shown[id])) shown[id] = { formula: `@scale.${String(system.identifier ?? '')}.${String(a.configuration.identifier ?? '')}`, ...shown[id] };
+  }
   return out;
 }
 
@@ -142,6 +152,7 @@ const entryText = (n: number, r: SecondReadRecord): string =>
     '--- Its own fields',
     JSON.stringify(ownFields(r.text)),
     ...(r.spells?.length ? ['--- Spells its class or subclass already puts on the sheet, prepared: no fault that this document lacks them', r.spells.join('; ')] : []),
+    ...(r.scales?.length ? ['--- Values by level its formulas read, as "level:value", each from that level on. They are defined, here or on another document', ...r.scales] : []),
     ...(r.race ? ["--- The race it is a subrace of. What its document has from there is no fault", r.race] : []),
     ...(r.features?.length
       ? [
@@ -215,11 +226,13 @@ export const unreadItems = (files: RunFiles, accepted?: ReadonlySet<string>): Re
     return open && !i.key.fix && !rec?.second && rec?.redo === undefined;
   });
 
-/** A class's features by name: a link alone tells a reader nothing. */
+/** A class's features and starting gear by name: a link alone tells a reader nothing. */
 function withItemNames(v: unknown, names: ReadonlyMap<string, string>): unknown {
   if (Array.isArray(v)) return v.map((x) => withItemNames(x, names));
   if (!isObj(v)) return v;
-  return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === 'uuid' && typeof x === 'string' ? (names.get(x.split('.').pop() ?? '') ?? x) : withItemNames(x, names)]));
+  const named = (x: string): string => names.get(x) ?? names.get(x.split('.').pop() ?? '') ?? x;
+  const link = (k: string): boolean => k === 'uuid' || (k === 'key' && v.type === 'linked');
+  return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, link(k) && typeof x === 'string' ? named(x) : withItemNames(x, names)]));
 }
 
 const featureLine = (r: IntakeRecord, all: IntakeRecord[]): string =>
@@ -228,9 +241,14 @@ const featureLine = (r: IntakeRecord, all: IntakeRecord[]): string =>
 /** A subrace's race as the reader gets it: a number in the race's table may be what the subrace's trait goes by. */
 const raceText = (race: Obj): string => [...recordParagraphs(race).map((p) => (p.heading ? `**${p.text}**` : p.text)), JSON.stringify(ownFields(race))].join('\n');
 
+/** The values by level a document's formulas read, of those this file defines. */
+const scalesRead = (doc: Obj, defined: ReadonlyMap<string, string>): string[] =>
+  [...new Set(JSON.stringify(doc).match(/@scale\.[a-z0-9-]+\.[a-z0-9-]+/g) ?? [])].flatMap((name) => defined.get(name) ?? []);
+
 /** Those with their text and their document, as the reader gets them. */
 export function unreadDocuments(ctx: IntakeContext, files: RunFiles, accepted?: ReadonlySet<string>): SecondReadRecord[] {
   const docs = finishedDocuments(ctx, files);
+  const defined = new Map([...docs.values()].flatMap((d) => scaleValues({ data: d } as RecordDoc)).map((s) => [s.split(' ')[0], s]));
   return unreadItems(files, accepted).flatMap((i): SecondReadRecord[] => {
     const doc = docs.get(i.id);
     const text = ctx.record.get(i.id)?.text;
@@ -242,7 +260,8 @@ export function unreadDocuments(ctx: IntakeContext, files: RunFiles, accepted?: 
     if (i.key.prop === 'monster' || i.key.prop === 'vehicle') return [{ id: i.id, name: i.key.name, text, doc, told: i.result.leftOut.filter((l) => !l.assumed).map((l) => String(l.reason ?? '')).filter(Boolean) }];
     if (parent?.id === i.id)
       return [{ id: i.id, name: i.key.name, text, doc: withItemNames(doc, ctx.reading.names) as Obj, features: fam!.records.filter((r) => !r.parent).map((r) => featureLine(r, fam!.records)) }];
-    return [{ id: i.id, name: i.key.name, text, doc, ...(spells.length ? { spells } : {}), ...(fam?.base ? { race: raceText(fam.base) } : {}) }];
+    const scales = scalesRead(doc, defined);
+    return [{ id: i.id, name: i.key.name, text, doc, ...(scales.length ? { scales } : {}), ...(spells.length ? { spells } : {}), ...(fam?.base ? { race: raceText(fam.base) } : {}) }];
   });
 }
 

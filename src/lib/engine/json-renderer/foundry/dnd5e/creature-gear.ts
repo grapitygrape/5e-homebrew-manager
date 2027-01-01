@@ -34,8 +34,7 @@
  *   not the world has the item.
  *
  * THE FILE'S OWN ITEMS
- *   A piece of gear the world lacks but the file has (a book's own signet
- *   ring) is written whole, from the file's record, and flagged with its
+ *   A piece of gear the file has (a book's own signet ring) is written whole, from the file's record, and flagged with its
  *   document in the export's Items compendium (`ctx.packs.item`), as the
  *   file's own spells are linked.
  */
@@ -198,10 +197,15 @@ export function gearItems(
   for (const g of r.gear) {
     const linked = linkGear(ctx, g.name, g.source);
     const weapon = naturalWeapon(out, g.name);
+    // The file's own item before one of the same name elsewhere, unless the
+    // GM replaced it.
+    const own = linked?.replaces ? null : ownItem(ctx, g, notes);
+    if (own) {
+      place(out, actorId, g, own, weapon);
+      continue;
+    }
     if (!linked) {
-      const own = ownItem(ctx, g, notes);
-      if (own) place(out, actorId, g, own, weapon);
-      else notes.push(`its ${g.name} isn't in the world's compendia`);
+      notes.push(`its ${g.name} isn't in the world's compendia`);
       continue;
     }
     if (weapon) {

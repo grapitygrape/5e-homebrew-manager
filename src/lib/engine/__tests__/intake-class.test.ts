@@ -112,3 +112,20 @@ describe('a save proficiency the text only gives at times', () => {
     expect(applyIntakeOverlay(file, r.overlay, { side: false }).report.native).toBe(0);
   });
 });
+
+describe('what only the class itself can hold', () => {
+  it('lets an answer give feats by level and weapons of a kind dnd5e has no group for', () => {
+    const { answer } = asked();
+    const r = answer('Ogre', {
+      native: [
+        { field: 'featProgression', value: [{ name: 'Feat', category: [], progression: { 1: 3, 2: 5 } }], quote: 'Each time you hit, choose one of the following blows' },
+        { field: 'startingProficiencies.weaponProficiencies', value: [{ simple: true, 'glaive|phb': true, 'pike|phb': true }], quote: 'You learn two roars of your choice' },
+      ],
+    });
+    expect([r.errors, r.dry]).toEqual([[], []]);
+    const feats = r.advancements('Ogre').find((a) => a.type === 'ItemChoice' && a.name === 'Feat')!.configuration as Obj;
+    expect(feats.restriction).toMatchObject({ type: 'feat', subtype: '' });
+    expect(feats.choices).toMatchObject({ 1: { count: 3 }, 2: { count: 2 } });
+    expect(JSON.stringify(r.advancements('Ogre'))).toContain('["weapon:sim","weapon:mar:glaive","weapon:mar:pike"]');
+  });
+});

@@ -56,6 +56,8 @@ export interface FeatureSpell {
   use: SpellUse;
   /** Known or prepared rather than innate: cast with spell slots too. */
   slots: boolean;
+  /** Learned, for a class that prepares from what it knows (a spellbook). */
+  known?: true;
 }
 
 /** What a choice allows, from a filter string ("level=0;1|class=Wizard"). */
@@ -199,7 +201,13 @@ function readSet(block: Raw): AdditionalSpellsReading {
     const slots = kind !== 'innate';
     for (const x of Array.isArray(list) ? list : []) {
       if (typeof x === 'string') {
-        spells.push({ ...ref(x), level, use, slots });
+        spells.push({
+          ...ref(x),
+          level,
+          use,
+          slots,
+          ...(kind === 'known' && { known: true }),
+        });
         continue;
       }
       const o = (x ?? {}) as Raw;

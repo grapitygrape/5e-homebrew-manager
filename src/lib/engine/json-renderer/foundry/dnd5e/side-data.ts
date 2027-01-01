@@ -2500,6 +2500,20 @@ export function applySideData(
       const ident = isObject(a.configuration)
         ? a.configuration.identifier
         : undefined;
+      // One with no identifier goes by its title in dnd5e. When that is ours,
+      // it repeats a column of the table, and the table's own stays.
+      const titled = slugify(String(a.name ?? a.title ?? ''));
+      if (
+        a.type === 'ScaleValue' &&
+        !ident &&
+        Object.values(adv).some(
+          (v) =>
+            v.type === 'ScaleValue' &&
+            isObject(v.configuration) &&
+            v.configuration.identifier === titled,
+        )
+      )
+        return;
       if (a.type === 'ScaleValue' && ident)
         for (const [k, v] of Object.entries(adv))
           if (
