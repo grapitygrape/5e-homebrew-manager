@@ -12,12 +12,12 @@
   import { page as route } from '$app/state';
   import { homeDir } from '@tauri-apps/api/path';
   import { INTAKE_CHANGED } from '#lib/intake-agent.ts';
-  import { BuildPage, buildPageFor } from '#lib/state/build-page.svelte.ts';
+  import { buildPageFor, newBuildPage } from '#lib/state/build-page.svelte.ts';
   import { runtime } from '#lib/state/runtime.svelte.ts';
   import BuildView from './BuildView.svelte';
 
   const wanted = $derived(route.url.searchParams.get('file') ?? '');
-  let page = $state.raw(new BuildPage());
+  let page = $state.raw(newBuildPage());
   // The desktop app installs the skill under the user's home folder.
   let home = $state<string>();
 
@@ -30,7 +30,7 @@
       if (!first && page.shows(file)) return;
       if (file) page = buildPageFor(file);
       else {
-        if (!first) page = new BuildPage();
+        if (!first) page = newBuildPage();
         void page.load();
       }
       first = false;

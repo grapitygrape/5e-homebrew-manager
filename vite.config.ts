@@ -11,7 +11,7 @@ import { vitePreprocess } from '@sveltejs/vite-plugin-svelte';
 import nodeAdapter from '@sveltejs/adapter-node';
 import staticAdapter from '@sveltejs/adapter-static';
 import type { Plugin } from 'vite';
-import { defineConfig } from 'vitest/config';
+import { configDefaults, defineConfig } from 'vitest/config';
 import { hashGuidesFiles } from './src/lib/engine/audit/published-guides.ts';
 import { foundryIcons } from './scripts/lib/foundry-icons.ts';
 import { sharedSources } from './scripts/lib/shared-sources.ts';
@@ -137,14 +137,32 @@ export default defineConfig({
     sourcemap: { js: true, css: true },
   },
   test: {
-    include: ['src/**/*.{test,spec}.{js,ts}', 'scripts/**/*.test.ts'],
-    // The engine is pure (no DOM); a node environment keeps these tests fast.
-    environment: 'node',
     // Env first: config modules read HBM_* when they load.
     // Services read through lib/fs; tests use the real disk via Node.
     setupFiles: [
       'src/lib/server/__tests__/setup-env.ts',
       'src/lib/server/__tests__/setup-fs.ts',
+    ],
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: 'node',
+          include: ['src/**/*.{test,spec}.{js,ts}', 'scripts/**/*.test.ts'],
+          exclude: [...configDefaults.exclude, 'src/**/*.client.svelte.test.ts'],
+          // The engine is pure (no DOM); a node environment keeps these tests fast.
+          environment: 'node',
+        },
+      },
+      {
+        // What runes do once their view is gone: only Svelte's client build has effects.
+        extends: true,
+        test: {
+          name: 'client',
+          include: ['src/**/*.client.svelte.test.ts'],
+          environment: './src/lib/__tests__/client-env.ts',
+        },
+      },
     ],
   },
 });

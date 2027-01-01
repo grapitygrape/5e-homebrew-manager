@@ -227,9 +227,19 @@ export const PAGE_STEPS = ['Add your book', 'Name it', 'Convert', 'Review conver
 /** The page of each run opened or started since the app did, by file. */
 const live = new Map<string, BuildPage>();
 
+/** A page that outlives the view it is made in: its own root, or its $derived values stop following once that view is left. */
+export function newBuildPage(io?: BuildIo): BuildPage {
+  let page: BuildPage | undefined;
+  $effect.root(() => {
+    page = new BuildPage(io);
+  });
+  // On the server a root runs nothing.
+  return page ?? new BuildPage(io);
+}
+
 /** A run's page, the same one each time. One at work is as it is; else its files are read again, as they may have changed. */
 export function buildPageFor(file: string, io?: BuildIo): BuildPage {
-  const page = live.get(file) ?? new BuildPage(io);
+  const page = live.get(file) ?? newBuildPage(io);
   if (!page.busy) void page.open(file);
   return page;
 }
