@@ -326,7 +326,12 @@ describe('applying a change', () => {
     disk.text[SOURCE.file] = BREW.replace('"item"', '"table": "oops",\n\t"item"');
     const before = disk.text[SOURCE.file];
     const stateBefore = structuredClone(disk.state);
-    await expect(applyChange(SOURCE.file, 'sorry, I cannot', io)).rejects.toThrow(/isn't valid JSON/);
+    await expect(applyChange(SOURCE.file, '{"item": [', io)).rejects.toThrow(/isn't valid JSON/);
+    // Words alone, or beside an empty block, are the agent's reason for changing nothing.
+    await expect(applyChange(SOURCE.file, 'sorry, I cannot', io)).rejects.toMatchObject({ name: 'NothingChangedError', said: 'sorry, I cannot' });
+    await expect(applyChange(SOURCE.file, 'It already has no CR.\n\n```json\n{}\n```', io)).rejects.toMatchObject({ name: 'NothingChangedError', said: 'It already has no CR.' });
+    // A record in the wrong shape is a mistake, not a decision.
+    await expect(applyChange(SOURCE.file, fence({ item: { name: 'Ember Rod' } }), io)).rejects.toThrow(/No entries found/);
     await expect(applyChange(SOURCE.file, fence({ table: [{ name: 'Loot', source: 'TestBook' }] }), io)).rejects.toThrow(
       /changes no records/,
     );

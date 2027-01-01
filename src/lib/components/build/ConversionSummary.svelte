@@ -10,6 +10,10 @@
   one record (a section that never made it in) sit above its records. By
   default only what has notes shows.
 
+  A note can be right as it is (a minion has no challenge rating): "It's fine"
+  settles it. A settled note shows only with all records, where it can be
+  taken back.
+
   Pick records, say what to change in each (a box opens on its row) and, if
   anything, in all of them, and the creator's agent makes it; each record's
   notes go with its own change. A passage selected in the book and marked
@@ -21,7 +25,8 @@
   here with the page's picker (`picker`), as Convert is closed by now.
   Changes queue: the creator can keep adding them while one is made or the
   agent answers requests, and the page (lib/state/build-page.svelte.ts)
-  makes them in turn. Hover a record's name to see what the run made of it.
+  makes them in turn. What was asked stays with its answer, and can go back in
+  the box: for the same records, or for the whole file. Hover a record's name to see what the run made of it.
 -->
 <script lang="ts">
   import Button from '#lib/ui/Button.svelte';
@@ -30,12 +35,12 @@
   import RecordPeek from '#lib/components/preview/RecordPeek.svelte';
   import BookPreview from '#lib/components/preview/BookPreview.svelte';
   import LastChange from './LastChange.svelte';
-  import { isBookProp, needsLook, type PassageAnchor, type PickableRecord, type SummaryGroup } from '#lib/engine/build/index.ts';
+  import { isBookProp, needsLook, noteKey, recordLabel, type PassageAnchor, type PickableRecord, type SummaryGroup } from '#lib/engine/build/index.ts';
   import { passageLine, type Coverage } from '#lib/engine/convert/index.ts';
   import StepList from '#lib/ui/StepList.svelte';
   import StepStatus from '#lib/components/deploy/StepStatus.svelte';
   import { plural } from '#lib/util.ts';
-  import { BUSY_TEXT, changeLabel, type BuildPage } from '#lib/state/build-page.svelte.ts';
+  import { askedOf, askedText, BUSY_TEXT, changeLabel, type BuildPage, type QueuedChange } from '#lib/state/build-page.svelte.ts';
   import type { Snippet } from 'svelte';
 
   let { page, picker }: { page: BuildPage; picker?: Snippet } = $props();
@@ -60,19 +65,26 @@
   );
   const chosenIssues = $derived(chosen.some((r) => needsLook(page.notesOf(r.prop, r.name))));
 
-  const hasNotes = (r: PickableRecord): boolean => !!page.notesOf(r.prop, r.name)?.length;
+  const hasNotes = (r: PickableRecord): boolean => !!page.notesOf(r.prop, r.name)?.some((n) => !n.settled);
   /** A caveat alone ("no PDF was given") doesn't hide the records; a problem or a record's note does. */
-  const anyNotes = $derived(page.summary.some((g) => g.notes.some((n) => n.tone === 'issue') || g.records.some(hasNotes)));
+  const anyNotes = $derived(page.summary.some((g) => g.notes.some((n) => n.tone === 'issue' && !n.settled) || g.records.some(hasNotes)));
   // Only what has notes, by default when anything has; null until the creator says.
   let showAll = $state<boolean | null>(null);
   const everything = $derived(showAll ?? !anyNotes);
   /** Each group's rows as shown: the book's always, as its text is what a missing passage goes back into. */
   const rowsOf = (g: SummaryGroup): PickableRecord[] => (everything || g.key === 'book' ? g.records : g.records.filter(hasNotes));
   const groups = $derived(
-    page.summary.filter((g) => everything || g.key === 'book' || g.notes.length || g.records.some(hasNotes)),
+    page.summary.filter((g) => everything || g.key === 'book' || g.notes.some((n) => !n.settled) || g.records.some(hasNotes)),
   );
-  /** A book's text has no name of its own: it is the book's text. */
-  const rowLabel = (r: PickableRecord): string => (r.prop === 'bookData' || r.prop === 'adventureData' ? 'The text' : r.name);
+  const rowLabel = (r: PickableRecord): string => recordLabel(r.prop, r.name);
+  /** The notes as shown: the settled ones only with everything. */
+  const shown = <T extends { settled?: boolean }>(notes: readonly T[] | undefined): T[] => (notes ?? []).filter((n) => everything || !n.settled);
+  const needLookLine = $derived(
+    [
+      ...(page.needLook ? [`${page.needLook} ${plural(page.needLook, 'record')}`] : []),
+      ...(page.notesNeedLook ? [`${page.notesNeedLook} ${plural(page.notesNeedLook, 'other note')}`] : []),
+    ].join(' and '),
+  );
   const percent = (c: Coverage) => `${c.percent.toFixed(1)}%`;
 
   /** Queued, so the boxes clear for the next one at once. */
@@ -86,6 +98,34 @@
     rowNote = {};
     note = '';
     passages = passages.filter((p) => !p.picked);
+  }
+
+  let box = $state<HTMLElement>();
+  /** Put back in the box, after anything already typed there; nothing is sent. */
+  function fill(text: string) {
+    const typed = note.trim();
+    if (text && typed !== text) note = typed ? `${typed}\n\n${text}` : text;
+    box?.querySelector('textarea')?.focus();
+  }
+
+  /** The change as it was asked: its records or passage picked, with what to change in each. */
+  function askAgain(c: QueuedChange) {
+    clearPicked();
+    if (c.kind === 'passage') {
+      passages.push({ id: ++passageId, anchor: c.anchor, heading: c.heading, note: c.note, picked: true });
+      fill(c.all);
+      return;
+    }
+    for (const { record, note } of page.recordsOf(c) ?? []) {
+      picked[keyOf(record)] = true;
+      rowNote[keyOf(record)] = note;
+    }
+    fill(c.note);
+  }
+
+  function askWholeFile(c: QueuedChange) {
+    clearPicked();
+    fill(askedText(c));
   }
 
   function clearPicked() {
@@ -109,6 +149,19 @@
   const waitingOn = $derived(page.busy && page.busy !== 'ask-change' && page.busy !== 'change' ? page.busy : '');
 </script>
 
+<!-- A note's words, and the creator's answer to it. -->
+{#snippet noteLine(text: string, key: string, settled: boolean | undefined, about: string)}
+  {settled ? 'You said this is fine: ' : ''}{text}
+  <Button
+    variant="text"
+    size="small"
+    data-action={settled ? 'unsettle-note' : 'settle-note'}
+    aria-label="{settled ? 'Not fine after all' : "It's fine"}: {about}"
+    disabled={!!page.busy}
+    onclick={() => page.settleNote(key, !settled)}>{settled ? 'Not fine after all' : "It's fine"}</Button
+  >
+{/snippet}
+
 <!-- How much of the text made it, what didn't, and the book to look through. -->
 {#snippet bookPart()}
   {@const c = page.coverage}
@@ -128,10 +181,15 @@
       {percent(c.markdown)} of your text's words are in the file{#if c.pdf}, and {percent(c.pdf)} of the PDF's{/if}.
       {#if page.build?.lossAcceptedAt}You accepted the loss.{/if}
     </p>
-    {#if c.markdown.passages.length}
+    {@const lost = shown(page.lostPassages)}
+    {#if lost.length}
       <p class="conversion-summary-muted">Missing from the file, longest first:</p>
       <ul class="conversion-summary-notes" data-slot="coverage-missing">
-        {#each c.markdown.passages as p, i (i)}<li class="conversion-summary-note-issue">{passageLine(p)}</li>{/each}
+        {#each lost as p (p.key)}
+          <li class:conversion-summary-note-issue={!p.settled} class:conversion-summary-note-changed={p.settled}>
+            {@render noteLine(passageLine(p.passage), p.key, p.settled, passageLine(p.passage))}
+          </li>
+        {/each}
       </ul>
     {/if}
     {#if c.pdf?.passages.length}
@@ -161,13 +219,27 @@
       onclick={() => (showAll = false)}>Show only issues</Button
     >
   </div>
-  {#if page.needLook}
+  {#if needLookLine}
     <StatusText as="span" variant="warning" data-slot="records-need-look">
-      {page.needLook} {plural(page.needLook, 'record')} {page.needLook === 1 ? 'needs' : 'need'} a look.
+      {needLookLine} {page.needLook + page.notesNeedLook === 1 ? 'needs' : 'need'} a look.
     </StatusText>
   {:else if !anyNotes}
     <span class="conversion-summary-muted">Nothing stood out.</span>
   {/if}
+{/snippet}
+
+<!-- What the creator wrote for a change, whole, and the ways to ask it again. -->
+{#snippet askedChange(c: QueuedChange)}
+  <p class="conversion-summary-muted">You asked, for {askedOf(c)}:</p>
+  <p data-slot="asked-text">{askedText(c)}</p>
+  <div class="conversion-summary-row">
+    {#if c.kind === 'passage' || !c.records.length || page.recordsOf(c)}
+      <Button size="small" data-action="ask-again" onclick={() => askAgain(c)}>Edit and ask again</Button>
+    {/if}
+    {#if c.kind === 'records' && c.records.length}
+      <Button size="small" data-action="ask-whole-file" onclick={() => askWholeFile(c)}>Ask for the whole file instead</Button>
+    {/if}
+  </div>
 {/snippet}
 
 <section class="conversion-summary" id="build-conversion-summary" data-slot="conversion-summary" aria-labelledby="build-summary-title">
@@ -176,7 +248,7 @@
     <p class="conversion-summary-muted">
       Each note is under the type it's about. Pick records, or select text in the book and choose Fix this…, and say
       what to change: your agent makes it, then answers the Foundry requests it brings. You can add more while it
-      works. Hover a name to see the record; Shift+click keeps it open.
+      works. When a note is right as it is, choose It's fine and it stops being listed. Hover a name to see the record; Shift+click keeps it open.
     </p>
     {@render changeBox()}
   {/if}
@@ -194,23 +266,30 @@
     <div class="conversion-summary-groups">
       {#each groups as group (group.key)}
         {@const rows = rowsOf(group)}
+        {@const groupNotes = shown(group.notes)}
         <fieldset class="conversion-summary-group" data-slot="summary-group" data-group={group.key}>
           <legend>
             {group.label}
             {#if group.records.length}<span class="conversion-summary-muted">{group.records.length}</span>{/if}
           </legend>
           {#if group.key === 'book'}{@render bookPart()}{/if}
-          {#if group.notes.length}
+          {#if groupNotes.length}
             <ul class="conversion-summary-notes" data-slot="group-notes">
-              {#each group.notes as n, i (i)}
-                <li data-slot="group-note" class:conversion-summary-note-issue={n.tone === 'issue'}>{n.text}</li>
+              {#each groupNotes as n, i (i)}
+                <li
+                  data-slot="group-note"
+                  class:conversion-summary-note-issue={n.tone === 'issue' && !n.settled}
+                  class:conversion-summary-note-changed={n.settled}
+                >
+                  {@render noteLine(n.text, noteKey(n.prop, '', n.text), n.settled, n.text)}
+                </li>
               {/each}
             </ul>
           {/if}
           {#if rows.length}
             <div class="conversion-summary-rows">
               {#each rows as r (keyOf(r))}
-                {@const notes = page.notesOf(r.prop, r.name)}
+                {@const notes = shown(page.notesOf(r.prop, r.name))}
                 <div class="conversion-summary-row-record" data-slot="record-row">
                   <label class="conversion-summary-record">
                     <input type="checkbox" data-action="pick-record" bind:checked={picked[keyOf(r)]} />
@@ -218,15 +297,20 @@
                       <RecordPeek type={r.prop} entity={(page.brew[r.prop] as unknown[])[r.index]} doc={page.brew} label={r.name} />
                     {:else}{rowLabel(r)}{/if}
                   </label>
-                  {#if notes?.length}
+                  {#if notes.length}
                     <ul class="conversion-summary-notes">
                       {#each notes as n, i (i)}
                         <li
                           data-slot="record-note"
-                          class:conversion-summary-note-issue={n.tone === 'issue' && !n.changed}
-                          class:conversion-summary-note-changed={n.changed}
+                          class:conversion-summary-note-issue={n.tone === 'issue' && !n.changed && !n.settled}
+                          class:conversion-summary-note-changed={n.changed || n.settled}
                         >
-                          {n.changed ? 'You changed it since: ' : ''}{n.text}
+                          {@render noteLine(
+                            `${n.changed ? 'You changed it since: ' : ''}${n.text}`,
+                            noteKey(r.prop, r.name, n.text),
+                            n.settled,
+                            `${r.name}, ${n.text}`,
+                          )}
                         </li>
                       {/each}
                     </ul>
@@ -289,9 +373,15 @@
 <!-- The change box, always there: for what's picked, or with nothing picked for the whole file; then its queue. -->
 {#snippet changeBox()}
   <div class="conversion-summary-change">
-  <div class="conversion-summary-compose" data-slot="change-compose">
+  <div class="conversion-summary-compose" data-slot="change-compose" bind:this={box}>
     <label class="conversion-summary-field">
-      {pickedCount ? `For all ${pickedCount} picked (optional)` : 'For the whole file'}
+      {#if pickedCount === 1}
+        Only for {chosen.length ? rowLabel(chosen[0]) : chosenPassages[0].heading}, the one you picked
+      {:else if pickedCount}
+        Only for the {pickedCount} you picked (optional)
+      {:else}
+        For the whole file
+      {/if}
       <TextareaInput
         bind:value={note}
         compact
@@ -344,13 +434,28 @@
         </li>
       {/each}
     </StepList>
+    {#if page.changing}
+      <div class="conversion-summary-asked" data-slot="changing-asked">{@render askedChange(page.changing)}</div>
+    {/if}
   {/if}
-  {#if page.changeError}
+  {#each page.asked as a (a.change.id)}
+    <div class="conversion-summary-asked" data-slot="asked-change">
+      {@render askedChange(a.change)}
+      {#if a.said !== undefined}
+        <StatusText as="p" variant="warning">Your agent looked and changed nothing.</StatusText>
+        <p>{a.said ? `It said: ${a.said}` : "It didn't say why. Say in more detail what should be different, and ask again."}</p>
+      {/if}
+      {#if a.error}<StatusText as="p" variant="error">{a.error}</StatusText>{/if}
+      {#if a.outcome}<LastChange change={a.outcome} title="What it did" />{/if}
+    </div>
+  {/each}
+  <!-- An error of no asked change's own. -->
+  {#if page.changeError && !page.asked.some((a) => a.error)}
     <StatusText as="p" variant="error">
       {#each page.changeError.split('\n') as line, i (i)}{#if i}<br />{/if}{line}{/each}
     </StatusText>
   {/if}
-  {#if page.lastChange}<LastChange change={page.lastChange} />{/if}
+  {#if page.lastChange && !page.asked.some((a) => a.outcome === page.lastChange)}<LastChange change={page.lastChange} />{/if}
   </div>
 {/snippet}
 
@@ -508,5 +613,19 @@
   .conversion-summary-compose {
     display: grid;
     gap: var(--space-2);
+  }
+
+  /* A change and its answer. Both keep their line breaks, as they were written. */
+  .conversion-summary-asked {
+    display: grid;
+    gap: var(--space-1);
+    padding-block-start: var(--space-2);
+    border-block-start: 1px solid var(--border);
+    font-size: var(--text-sm);
+
+    & > p,
+    & > :global(.status-text) {
+      white-space: pre-line;
+    }
   }
 </style>

@@ -13,8 +13,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render } from 'svelte/server';
 import { emptyIntakeState, emptyOverlay, type IntakeCallMeta, type IntakeFiles, type IntakeState } from '#lib/engine/intake/index.ts';
-import { outlineOf, type BuildCallState, type BuildListing, type BuildSource, type BuildStage, type BuildState } from '#lib/engine/build/index.ts';
-import { ChangeStalledError, recordFoundrySend, type BuildIo, type ChangeOutcome } from '#lib/build-run.ts';
+import { noteKey, outlineOf, type BuildCallState, type BuildListing, type BuildSource, type BuildStage, type BuildState } from '#lib/engine/build/index.ts';
+import { ChangeStalledError, NothingChangedError, recordFoundrySend, type BuildIo, type ChangeOutcome } from '#lib/build-run.ts';
 import { BuildPage, buildPageFor } from '#lib/state/build-page.svelte.ts';
 import { NAV, visibleNav } from '#lib/nav.ts';
 import { actionTag, actionTags, hasAction, isDisabled } from '#lib/__tests__/actions.ts';
@@ -628,7 +628,7 @@ describe('make changes', () => {
     // A note about no one record goes under the type it names.
     expect(page.looseNotes).toEqual([
       {
-        text: `A spell under "Lost Bolt" (page 9): the converter couldn't read it, and no spell of that name is in the file. Check that it's there.`,
+        text: `Page 9, under "Lost Bolt": this looks like a spell, but the converter couldn't read it, and the file has none of that name. Check that it's in the file under its own name.`,
         prop: 'spell',
         tone: 'issue',
       },
@@ -639,7 +639,7 @@ describe('make changes', () => {
     const body = html(page, true);
     expect(body).toContain('data-slot="records-need-look"');
     expect(shownGroups(body)).toEqual(['general', 'book', 'monster', 'spell']);
-    expect(summaryGroup(body, 'spell')).toContain('A spell under "Lost Bolt" (page 9)');
+    expect(summaryGroup(body, 'spell')).toContain('Page 9, under "Lost Bolt"');
     expect(summaryGroup(body, 'book')).toContain('The book has no table of contents.');
     expect(actionTags(body, 'pick-record')).toHaveLength(2);
     expect(body).toMatch(/data-slot="record-note"[^>]*>\s*no ability scores/);
@@ -664,6 +664,74 @@ describe('make changes', () => {
     const after = html(page, true);
     expect(summaryGroup(after, 'monster')).toContain('You changed it since: ability scores differ');
     expect(actionTags(after, 'pick-record')).toHaveLength(2);
+  });
+
+  it("shows the agent's reason when it changed nothing, and not as an error", async () => {
+    const said = 'The hulk already has no challenge rating, which suits a minion.';
+    const page = withAgent(vi.fn(async () => ({ text: `${said}\n\n\`\`\`json\n{}\n\`\`\``, stopReason: 'end_turn' })));
+    await page.open(SOURCE.file);
+    run.applyChange.mockRejectedValueOnce(new NothingChangedError(said));
+    await page.queueChange([{ record: emberRod(page), note: 'no CR, a minion' }], '');
+    expect(page.changeError).toBe('');
+    expect(page.asked).toEqual([{ change: expect.objectContaining({ kind: 'records' }), said }]);
+    const body = html(page, true);
+    expect(body).toContain(said);
+    expect(body).not.toContain('Wrap entries');
+  });
+
+  it('keeps what was asked, whole, with its answer, and offers the whole file when records were picked', async () => {
+    const long = 'Fix all the runes, spells and items: take the page labels off their names.\nSPELL Corpselight is "Corpselight".';
+    const page = withAgent(vi.fn(async () => ({ text: 'x', stopReason: 'end_turn' })));
+    await page.open(SOURCE.file);
+
+    run.applyChange.mockResolvedValueOnce(outcome({ said: 'The other records were not included.' }));
+    await page.queueChange([{ record: emberRod(page), note: '' }], long);
+    let body = html(page, true);
+    expect(body).toContain('You asked, for Ember Rod only:');
+    expect(body).toContain(long);
+    expect(body).toContain('The other records were not included.');
+    expect(body.match(/data-slot="last-change"/g)).toHaveLength(1);
+    expect(hasAction(body, 'ask-again')).toBe(true);
+    expect(hasAction(body, 'ask-whole-file')).toBe(true);
+
+    // One that failed keeps it too; one for the whole file has nothing wider to offer.
+    run.applyChange.mockRejectedValueOnce(new Error("The code block isn't valid JSON"));
+    await page.queueChange([], long);
+    body = html(page, true);
+    expect(body).toContain('You asked, for the whole file:');
+    expect(body).toContain(long);
+    expect(body.match(/isn't valid JSON/g)).toHaveLength(1);
+    expect(hasAction(body, 'ask-whole-file')).toBe(false);
+  });
+
+  it("can't ask again for the same records once one is renamed", async () => {
+    const page = withAgent(vi.fn(async () => ({ text: 'x', stopReason: 'end_turn' })));
+    await page.open(SOURCE.file);
+    const change = (name: string) => ({ id: 1, kind: 'records' as const, records: [{ prop: 'item', name: 'Ember Rod', note: 'a' }, { prop: 'item', name, note: '' }], note: '' });
+    expect(page.recordsOf(change('Cinder Staff'))?.map((r) => [r.record.name, r.note])).toEqual([['Ember Rod', 'a'], ['Cinder Staff', '']]);
+    expect(page.recordsOf(change('Old Name'))).toBeNull();
+  });
+
+  it("a note the creator says is fine is kept as fine, leaves the count and the list, and can be taken back", async () => {
+    const page = new BuildPage(
+      fakeIo({
+        stage: 'done',
+        build: { landedAt: 't', appliedAt: 't', savedAt: 't', pdf: { name: 'a.pdf', hash: 'h' } },
+        brew: { monster: [{ name: 'Minion', type: 'plant', speed: 30, str: 8, dex: 8, con: 8, int: 8, wis: 8, cha: 8 }] },
+      }),
+    );
+    await page.open(SOURCE.file);
+    expect(page.needLook).toBe(1);
+    expect(hasAction(html(page), 'settle-note')).toBe(true);
+    const key = noteKey('monster', 'Minion', 'no challenge rating');
+    await page.settleNote(key, true);
+    expect(page.build?.settledNotes).toEqual([key]);
+    expect(page.needLook).toBe(0);
+    // Nothing else has a note, so every record shows, this one with the way back.
+    expect(summaryGroup(html(page), 'monster')).toContain('You said this is fine: no challenge rating');
+    await page.settleNote(key, false);
+    expect(page.build?.settledNotes).toEqual([]);
+    expect(page.needLook).toBe(1);
   });
 
   it('a change while another step runs is refused', async () => {

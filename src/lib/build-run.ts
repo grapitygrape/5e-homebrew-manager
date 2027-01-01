@@ -54,7 +54,7 @@ export { apiBuildIo, packPdf, unpackPdf, type BuildIo, type BuildSourceFiles, ty
 export { checkBuildReplies } from './build-run/check-replies.ts';
 export { advanceBuild } from './build-run/advance.ts';
 export { discardRun, sourceOfFile, startFromFile } from './build-run/from-file.ts';
-export { ChangeStalledError, applyChange, applyPassageChange, type ChangeOutcome } from './build-run/change.ts';
+export { ChangeStalledError, NothingChangedError, applyChange, applyPassageChange, type ChangeOutcome } from './build-run/change.ts';
 
 export interface StartInput {
   markdown: string;
@@ -196,6 +196,14 @@ export async function buildHeadings(file: string, io: BuildIo = apiBuildIo): Pro
   const build = (await io.state(file)).build;
   if (!build) return {};
   return Object.fromEntries(outlineFor(await io.loadSource(file), build).map((s) => [s.id, s.heading]));
+}
+
+/** The creator says a note on the Conversion summary is fine as it is, or takes that back. `key`: record-notes' `noteKey`. */
+export async function settleNote(file: string, key: string, fine: boolean, io: BuildIo = apiBuildIo): Promise<void> {
+  const build = (await io.state(file)).build;
+  if (!build) throw new Error(`${file} has no build in progress.`);
+  const others = (build.settledNotes ?? []).filter((k) => k !== key);
+  await saveBuild(file, io, { ...build, settledNotes: fine ? [...others, key] : others });
 }
 
 /** The creator accepts what the brew lost (`lossWaiting`): the run can finish. */

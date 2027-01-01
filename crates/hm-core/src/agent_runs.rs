@@ -96,27 +96,46 @@ impl Run {
 
   /// Keep what the next turn needs, for `IDLE` at most.
   pub fn hold(self: &Arc<Self>, held: Held) {
-    // Ended while it answered: nothing will ask it again.
-    if !runs().lock().unwrap_or_else(|e| e.into_inner()).contains_key(&self.id) {
-      return;
-    }
-    *self.held.lock().unwrap_or_else(|e| e.into_inner()) = Some(held);
-    let turn = self.holds.fetch_add(1, Ordering::SeqCst) + 1;
+    // Hold the runs lock across the check + store so `end()` can't race and leave an orphaned process.
+    let turn = {
+      let all = runs().lock().unwrap_or_else(|e| e.into_inner());
+      if !all.contains_key(&self.id) || self.stopped() {
+        return;
+      }
+      *self.held.lock().unwrap_or_else(|e| e.into_inner()) = Some(held);
+      self.holds.fetch_add(1, Ordering::SeqCst) + 1
+    };
     let run = Arc::downgrade(self);
-    std::thread::spawn(move || {
-      std::thread::sleep(IDLE);
+    let expire = move || {
       if let Some(run) = run.upgrade() {
         if run.holds.load(Ordering::SeqCst) == turn {
-          drop(run.take());
+          let stale = run.take();
+          // Also remove from the map if nothing replaced it so `RUNS` doesn't leak.
+          run.finish();
+          drop(stale);
         }
       }
-    });
+    };
+    // Prefer a Tokio timer over spawning a sleeping OS thread when inside a runtime.
+    if let Ok(handle) = tokio::runtime::Handle::try_current() {
+      handle.spawn(async move {
+        tokio::time::sleep(IDLE).await;
+        let _ = tokio::task::spawn_blocking(expire).await;
+      });
+    } else {
+      std::thread::spawn(move || {
+        std::thread::sleep(IDLE);
+        expire();
+      });
+    }
   }
 
   /// Forget a run that keeps nothing.
   pub fn finish(&self) {
+    // Acquire `runs` before `held` (matching `hold` and `end`) to keep lock ordering consistent.
+    let mut all = runs().lock().unwrap_or_else(|e| e.into_inner());
     if self.held.lock().unwrap_or_else(|e| e.into_inner()).is_none() {
-      runs().lock().unwrap_or_else(|e| e.into_inner()).remove(&self.id);
+      all.remove(&self.id);
     }
   }
 }
@@ -175,7 +194,7 @@ impl Progress {
     }
   }
 
-  fn flush(&mut self) {
+  pub fn flush(&mut self) {
     if !self.text.is_empty() {
       self.emit(json!({ "kind": "text", "text": self.text }));
       self.text.clear();

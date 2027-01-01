@@ -46,6 +46,13 @@ export function entryNames(reply: string): string[] {
 
 export class AgentProgress {
   #text = '';
+  #fenceOpened = false;
+  #fenceClosed = false;
+  #openFrom = 0;
+  #pos = 0;
+  #key = '';
+  #stack: string[] = [];
+  #names: string[] = [];
 
   /** The line to show after this event. */
   read(e: AgentProgressEvent): string {
@@ -56,10 +63,57 @@ export class AgentProgress {
       return own?.[1] ?? (e.title?.trim() || 'Using a tool');
     }
     this.#text += e.text ?? '';
-    const names = entryNames(this.#text);
-    // The fence closed again: the JSON is done.
-    if (/```[\s\S]*\n[ \t]*```/.test(this.#text)) return 'Writing its notes';
-    if (!names.length) return 'Writing its reply';
-    return `Writing: ${names.length} ${names.length === 1 ? 'entry' : 'entries'} so far, now ${names.at(-1)}`;
+    if (!this.#fenceClosed) this.#scan();
+    if (this.#fenceClosed) return 'Writing its notes';
+    if (!this.#names.length) return 'Writing its reply';
+    return `Writing: ${this.#names.length} ${this.#names.length === 1 ? 'entry' : 'entries'} so far, now ${this.#names.at(-1)}`;
+  }
+
+  /** Incrementally scan only the newly appended text so streaming progress stays O(N) total. */
+  #scan(): void {
+    if (!this.#fenceOpened) {
+      const open = /```(?:jsonc?)?[ \t]*\r?\n/g;
+      open.lastIndex = this.#openFrom;
+      const m = open.exec(this.#text);
+      if (!m) {
+        // Keep enough lookback to catch an opening fence split across two chunks.
+        this.#openFrom = Math.max(0, this.#text.length - 16);
+        return;
+      }
+      this.#fenceOpened = true;
+      this.#pos = m.index + m[0].length;
+    }
+    const token = /"((?:[^"\\]|\\.)*)"(\s*:)?|[{}[\]]|```/g;
+    token.lastIndex = this.#pos;
+    for (let m = token.exec(this.#text); m; m = token.exec(this.#text)) {
+      const t = m[0];
+      if (t === '```') {
+        this.#fenceClosed = true;
+        this.#pos = token.lastIndex;
+        return;
+      }
+      if (t === '{' || t === '[') {
+        this.#stack.push(t);
+        this.#key = '';
+      } else if (t === '}' || t === ']') {
+        this.#stack.pop();
+        this.#key = '';
+      } else if (m[2]) {
+        this.#key = m[1];
+      } else {
+        // A string followed only by trailing whitespace at EOF might be a key whose `:` arrives in the next chunk.
+        if (/^\s*$/.test(this.#text.slice(token.lastIndex))) return;
+        if (this.#key === 'name' && this.#stack.length === 3 && this.#stack[0] === '{' && this.#stack[1] === '[' && this.#stack[2] === '{') {
+          this.#names.push(m[1]);
+        }
+        this.#key = '';
+      }
+      this.#pos = token.lastIndex;
+    }
+    // Never advance past an unclosed string quote or trailing backticks that may finish in the next chunk.
+    const rest = this.#text.slice(this.#pos);
+    const partial = rest.search(/["`]/);
+    if (partial >= 0) this.#pos += partial;
+    else this.#pos = this.#text.length;
   }
 }

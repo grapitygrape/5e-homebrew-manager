@@ -68,6 +68,44 @@ describe('answerWaiting', () => {
     expect(out.notKept.a).toMatch(/max_tokens/);
     expect(out.stoppedBy).toMatch(/sign in/);
   });
+
+  it('keeps going past one isolated mid-stream stall, but stops on consecutive stalls', async () => {
+    const asked: string[] = [];
+    const out = await answerWaiting({
+      waiting: () => ['a', 'b', 'c'],
+      prompt: async (call) => call,
+      ask: async (prompt) => {
+        const call = prompt.split('\n').at(-1)!;
+        asked.push(call);
+        if (call === 'a') throw new Error('Claude: it stalled mid-stream (no output for 2m).');
+        return { text: `ok ${call}`, stopReason: 'end_turn' };
+      },
+      keep: async () => undefined,
+      stopped: () => false,
+      atOnce: 1,
+    });
+    expect(asked).toEqual(['a', 'b', 'c']);
+    expect(out.stoppedBy).toBeUndefined();
+    expect(out.notKept.a).toMatch(/stalled mid-stream/);
+    expect(out.answered).toEqual(['b', 'c']);
+
+    const asked2: string[] = [];
+    const out2 = await answerWaiting({
+      waiting: () => ['x', 'y', 'z'],
+      prompt: async (call) => call,
+      ask: async (prompt) => {
+        const call = prompt.split('\n').at(-1)!;
+        asked2.push(call);
+        throw new Error('Claude: it stalled mid-stream (no output for 2m).');
+      },
+      keep: async () => undefined,
+      stopped: () => false,
+      atOnce: 1,
+    });
+    expect(asked2).toEqual(['x', 'y']);
+    expect(out2.notKept.x).toMatch(/stalled mid-stream/);
+    expect(out2.stoppedBy).toMatch(/stalled mid-stream/);
+  });
 });
 
 describe('readAgentChoice', () => {

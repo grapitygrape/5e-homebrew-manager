@@ -78,8 +78,9 @@ export function changePrompt(
         ]
       : []),
     ...(all.trim() ? ['WHAT TO CHANGE IN ALL OF THEM', all.trim(), ''] : []),
-    `Reply with the changed records only, as one fenced json block and no other text. Keep each record under its list, as above, with its "name" and "source" (${JSON.stringify(source.json)}) so it replaces the original. A new record goes under the list it belongs in.`,
+    `Reply with the changed records only, as one fenced json block. Keep each record under its list, as above, with its "name" and "source" (${JSON.stringify(source.json)}) so it replaces the original. A new record goes under the list it belongs in.`,
     'A record is identified by its name and source together, so a renamed or moved record is added as a new one, and the old one stays unless the creator deletes it.',
+    "If a record is already as asked, or you can't make its change, leave it out of the block and say why before the block, in a sentence or two of plain words: the creator reads it. If none of them changes, send an empty block: {}.",
     '',
   ].join('\n');
 }
@@ -104,6 +105,10 @@ export function pickableRecords(brew: Obj): { prop: string; records: PickableRec
   }
   return out;
 }
+
+/** A record as the creator picks it. A book is two records: its title and contents list, and all its text. */
+export const recordLabel = (prop: string, name: string): string =>
+  prop === 'book' || prop === 'adventure' ? 'Title and table of contents' : prop === 'bookData' || prop === 'adventureData' ? 'The whole book text' : name;
 
 /** Book text is no record to preview: it would draw the whole book. */
 const BOOK_PROPS: ReadonlySet<string> = new Set(['book', 'bookData', 'adventure', 'adventureData']);

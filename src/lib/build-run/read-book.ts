@@ -98,6 +98,6 @@ export async function readBook(
     converted = convertBook({ ...base, sections: {} });
   }
   // A need said record by record goes on those records (recordNotes), not in this list.
-  notes.push(...converted.report.needs.filter((n) => !converted.report.covered.has(n)), ...converted.warnings);
+  notes.push(...[...converted.report.needs, ...converted.warnings].filter((n) => !converted.report.covered.has(n)));
   return { converted, notes, refs, pageOffset: config.pageOffset };
 }

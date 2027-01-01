@@ -26,6 +26,8 @@ import {
   recordAnsweredBy,
   renameRun,
   saveAgain,
+  settleNote,
+  NothingChangedError,
   sourceOfFile,
   startBuild,
   startFromFile,
@@ -36,6 +38,9 @@ import {
 import {
   brewFileName,
   changePrompt,
+  madeAnyway,
+  noteKey,
+  recordLabel,
   detailsFromPdfName,
   failedNote,
   fileNameProblem,
@@ -111,6 +116,7 @@ export type BuildBusy =
   | 'change'
   | 'accept-loss'
   | 'notes'
+  | 'settle'
   | 'discard'
   | 'agent';
 
@@ -144,9 +150,33 @@ export const changeLabel = (c: QueuedChange): string => {
   const short = (t: string) => (t.length > 40 ? `${t.slice(0, 39)}…` : t);
   if (c.kind === 'passage') return `Book, "${c.heading}" (${short(c.note || c.all)})`;
   if (!c.records.length) return `Whole file: ${short(c.note)}`;
-  const each = c.records.map((r) => (r.note ? `${r.name} (${short(r.note)})` : r.name)).join(', ');
+  const each = c.records.map((r) => recordLabel(r.prop, r.name) + (r.note ? ` (${short(r.note)})` : '')).join(', ');
   return c.note ? `${each}; all: ${short(c.note)}` : each;
 };
+
+/** What a change was asked of, in words. */
+export function askedOf(c: QueuedChange): string {
+  if (c.kind === 'passage') return `the book section “${c.heading}”`;
+  if (!c.records.length) return 'the whole file';
+  const names = c.records.slice(0, 5).map((r) => recordLabel(r.prop, r.name));
+  const more = c.records.length - names.length;
+  return `${names.join(', ')}${more ? ` and ${more} more` : ''} only`;
+}
+
+/** All a creator wrote for a change, as they wrote it: each record's own, then the one for all. */
+export const askedText = (c: QueuedChange): string =>
+  (c.kind === 'passage' ? [c.note, c.all] : [...c.records.filter((r) => r.note).map((r) => `${recordLabel(r.prop, r.name)}: ${r.note}`), c.note]).filter(Boolean).join('\n');
+
+/** A change the agent has answered: what was asked, and what came of it. */
+export interface AskedChange {
+  change: QueuedChange;
+  /** What it did to the file. */
+  outcome?: ChangeOutcome;
+  /** It changed nothing: the agent's own words for why, '' for none. */
+  said?: string;
+  /** Why it didn't go through. */
+  error?: string;
+}
 
 /** What the page is doing, for the progress line and for controls that wait on it. */
 export const BUSY_TEXT: Record<Exclude<BuildBusy, ''>, string> = {
@@ -159,6 +189,7 @@ export const BUSY_TEXT: Record<Exclude<BuildBusy, ''>, string> = {
   change: 'Applying the change…',
   'accept-loss': 'Accepting the loss…',
   notes: 'Finding the records the converter’s notes are about…',
+  settle: 'Saving…',
   discard: 'Discarding the build…',
   agent: 'Your agent is answering the requests…',
 };
@@ -285,6 +316,8 @@ export class BuildPage {
   brew = $state.raw<Obj | null>(null);
   /** Why the last change reply wasn't applied. */
   changeError = $state('');
+  /** The last changes asked for, each with its answer, so one can be asked again. */
+  asked = $state.raw<AskedChange[]>([]);
   /** What the last change did: the records and where the old file was kept. */
   lastChange = $state.raw<ChangeOutcome | null>(null);
   /** Changes asked for and not started yet, in order. */
@@ -356,12 +389,17 @@ export class BuildPage {
             const owner = partOwner(key);
             return { ...f, ...(key ? { prop: key.prop } : {}), ...(owner ? { owner } : {}) };
           }),
+          failed: this.failed,
           changed: this.build?.changed,
+          settled: this.build?.settledNotes,
         })
       : null,
   );
   /** The converter's notes that name no record of the file, with the list each is about. */
   looseNotes = $derived<LooseNote[]>(this.rows?.loose ?? this.converterNotes.map(looseNote));
+  #settled = $derived(new Set(this.build?.settledNotes ?? []));
+  /** Whether the creator said this note is fine as it is. */
+  isSettled = (key: string): boolean => this.#settled.has(key);
   /** Records with something to look at. */
   needLook = $derived(this.rows ? [...this.rows.byRow.values()].filter(needsLook).length : 0);
   /**
@@ -374,7 +412,8 @@ export class BuildPage {
     summaryGroups(
       this.pickable,
       [
-        ...this.failed.map((f) => failedNote(f, this.build?.types ?? {}, this.headings)),
+        // One that is in the file all the same is on its record's row.
+        ...this.failed.filter((f) => !this.brew || !madeAnyway(this.brew, f)).map((f) => failedNote(f, this.build?.types ?? {}, this.headings)),
         ...this.looseNotes,
         ...(this.missingScores === null
           ? []
@@ -384,9 +423,20 @@ export class BuildPage {
                 ...(this.missingScores ? { tone: 'issue' as const } : {}),
               },
             ]),
-      ],
+      ].map((n) => (this.isSettled(noteKey(n.prop, '', n.text)) ? { ...n, settled: true as const } : n)),
       this.coverage ? ['book'] : [],
     ),
+  );
+  /** The passages the file lost, each with the key it is settled by. */
+  lostPassages = $derived(
+    (this.coverage?.markdown.passages ?? []).map((passage) => {
+      const key = noteKey('book', '', `missing: ${passage.first}`);
+      return { passage, key, settled: this.isSettled(key) };
+    }),
+  );
+  /** Problems about no one record: a type's notes and the lost passages. */
+  notesNeedLook = $derived(
+    this.summary.flatMap((g) => g.notes).filter((n) => n.tone === 'issue' && !n.settled).length + this.lostPassages.filter((p) => !p.settled).length,
   );
   waiting = $derived.by<WaitingRequest[]>(() => {
     const files = this.files;
@@ -870,6 +920,13 @@ export class BuildPage {
       this.banner = { tone: 'ok', text: `Loss accepted.${out.did.length ? ` ${out.did.join('; ')}.` : ''}` };
     });
 
+  /** A note is fine as it is, or needs a look after all. */
+  settleNote = (key: string, fine: boolean): Promise<void> =>
+    this.#run('settle', async () => {
+      await settleNote(this.file, key, fine, this.io);
+      await this.refresh();
+    });
+
   /** Keep a pasted answer as the request's reply, then check. */
   savePaste = (call: string, text: string): Promise<void> =>
     this.#run('check', async () => {
@@ -1150,7 +1207,7 @@ export class BuildPage {
       prop: r.prop,
       name: r.name,
       note,
-      problems: (this.notesOf(r.prop, r.name) ?? []).filter((n) => n.tone === 'issue' && !n.changed).map((n) => n.text),
+      problems: (this.notesOf(r.prop, r.name) ?? []).filter((n) => n.tone === 'issue' && !n.changed && !n.settled).map((n) => n.text),
     }));
     return changePrompt(records, asks, all, build.source, guides);
   }
@@ -1195,6 +1252,16 @@ export class BuildPage {
     return this.#drain();
   };
 
+  /** A change's records as they are in the file now; null when one is gone (renamed, say), as what's left isn't what was asked. */
+  recordsOf(c: QueuedChange): { record: PickableRecord; note: string }[] | null {
+    if (c.kind !== 'records' || !c.records.length) return null;
+    const found = c.records.flatMap((r) => {
+      const record = this.pickable.find((g) => g.prop === r.prop)?.records.find((x) => x.name === r.name);
+      return record ? [{ record, note: r.note }] : [];
+    });
+    return found.length === c.records.length ? found : null;
+  }
+
   /** Take a change off the queue before it starts. */
   unqueueChange(id: number): void {
     this.changeQueue = this.changeQueue.filter((c) => c.id !== id);
@@ -1203,6 +1270,7 @@ export class BuildPage {
   #drain(): Promise<void> {
     this.#draining ??= (async () => {
       this.changeError = '';
+      this.asked = [];
       const failures: string[] = [];
       let made = 0;
       try {
@@ -1215,9 +1283,13 @@ export class BuildPage {
           const [next, ...rest] = this.changeQueue;
           this.changeQueue = rest;
           this.changing = next;
+          const before = this.lastChange;
           const failed = await this.#makeOne(next);
-          if (failed) failures.push(`${changeLabel(next)}: ${failed}`);
-          else made++;
+          const outcome = this.lastChange && this.lastChange !== before ? { outcome: this.lastChange } : {};
+          const answer = typeof failed !== 'string' ? { said: failed.said } : failed ? { error: failed } : {};
+          this.asked = [...this.asked, { change: next, ...outcome, ...answer }];
+          if (typeof failed === 'string' && failed) failures.push(`${changeLabel(next)}: ${failed}`);
+          else if (typeof failed === 'string') made++;
           this.changeError = failures.join('\n');
         }
       } finally {
@@ -1230,8 +1302,8 @@ export class BuildPage {
     return this.#draining;
   }
 
-  /** Ask the agent for one change and merge its answer. Why it didn't go through, else ''. */
-  async #makeOne(change: QueuedChange): Promise<string> {
+  /** Ask the agent for one change and merge its answer. Why it didn't go through, what the agent `said` when it changed nothing, else ''. */
+  async #makeOne(change: QueuedChange): Promise<string | { said: string }> {
     const ask = this.io.askAgent;
     const agent = this.agent;
     if (!this.canChange || !ask || !agent) return 'No agent is picked to make it.';
@@ -1249,11 +1321,11 @@ export class BuildPage {
     // Each record's own note goes on to its Foundry request; the note for all of them is about the file.
     const notes = picked.flatMap((p) => (p.note.trim() ? [{ prop: p.record.prop, name: p.record.name, note: p.note }] : []));
     const out = await this.#applyReply(reply.text, notes);
-    return out.ok ? '' : out.error;
+    return out.ok ? '' : (out.unchanged ?? out.error);
   }
 
   /** One marked passage: its section alone goes to the agent, and its answer goes back in its place. */
-  async #makePassage(change: Extract<QueuedChange, { kind: 'passage' }>): Promise<string> {
+  async #makePassage(change: Extract<QueuedChange, { kind: 'passage' }>): Promise<string | { said: string }> {
     const at = this.passageAt(change.anchor);
     const section = at && this.brew ? sectionAt(this.brew, at.path) : null;
     const build = this.build;
@@ -1265,7 +1337,7 @@ export class BuildPage {
     });
     if (!reply.ok) return reply.why;
     const out = await this.#applyReply(reply.text, [], at.path);
-    return out.ok ? '' : out.error;
+    return out.ok ? '' : (out.unchanged ?? out.error);
   }
 
   /** Ask the agent; its whole answer, or why there is none (nothing was changed). */
@@ -1302,14 +1374,14 @@ export class BuildPage {
     reply: string,
     notes: CreatorNote[] = [],
     path?: (string | number)[],
-  ): Promise<{ ok: true } | { ok: false; error: string }> {
-    let result: { ok: true } | { ok: false; error: string } = { ok: false, error: '' };
+  ): Promise<{ ok: true } | { ok: false; error: string; unchanged?: { said: string } }> {
+    let result: { ok: true } | { ok: false; error: string; unchanged?: { said: string } } = { ok: false, error: '' };
     await this.#run('change', async () => {
       let out: ChangeOutcome;
       try {
         out = path ? await applyPassageChange(this.file, reply, path, this.#stepIo, notes) : await applyChange(this.file, reply, this.#stepIo, notes);
       } catch (e) {
-        result = { ok: false, error: errorText(e) };
+        result = { ok: false, error: errorText(e), ...(e instanceof NothingChangedError ? { unchanged: { said: e.said } } : {}) };
         // The file was written but the Foundry pass didn't restart: show what was done, and the run as it is.
         if (e instanceof ChangeStalledError) {
           this.lastChange = e.outcome;

@@ -189,6 +189,10 @@ export interface AgentRunOutcome {
   stoppedBy?: string;
 }
 
+/** Whether a request failure looks like an isolated stream stall/timeout rather than an agent-wide failure. */
+const isTransientAskError = (message: string): boolean =>
+  /\b(stalled|took too long|timed out|stopped before answering)\b/i.test(message);
+
 /**
  * Ask the agent for every waiting request, each once: a request asked again
  * after a failed check has an id of its own, and the run gives up on a
@@ -200,6 +204,9 @@ export async function answerWaiting(steps: AgentRunSteps): Promise<AgentRunOutco
   const running = new Set<Promise<void>>();
   // Keeping writes the run's state, so answers are kept one after another.
   let keeping: Promise<unknown> = Promise.resolve();
+  // An isolated stall on one call shouldn't abort the rest of the batch,
+  // but back-to-back stalls mean the agent/network is down and we stop cleanly.
+  let consecutiveTransient = 0;
 
   const one = async (call: string): Promise<void> => {
     let prompt: string;
@@ -213,9 +220,16 @@ export async function answerWaiting(steps: AgentRunSteps): Promise<AgentRunOutco
     try {
       answer = await steps.ask(prompt);
     } catch (e) {
-      out.stoppedBy ??= errorText(e);
+      const msg = errorText(e);
+      if (isTransientAskError(msg) && consecutiveTransient < 1) {
+        consecutiveTransient++;
+        out.notKept[call] = msg;
+      } else {
+        out.stoppedBy ??= msg;
+      }
       return;
     }
+    consecutiveTransient = 0;
     // Stopped by the creator: it still waits.
     if (answer.stopReason === 'cancelled' && steps.stopped()) return;
     if (answer.stopReason !== 'end_turn') {

@@ -2,7 +2,7 @@
  * lib/build-run/change.ts — "make changes": merge a reply into the finished
  * brew and send the run back through the Foundry stage.
  */
-import { mergeIntoBrew, parseModelReply } from '#lib/engine/audit/brew-merge.ts';
+import { mergeIntoBrew, NoEntriesError, parseModelReply, splitReply } from '#lib/engine/audit/brew-merge.ts';
 import { spliceSection } from '#lib/engine/build/book-passage.ts';
 import type { CreatorNote } from '#lib/engine/intake/index.ts';
 import { errorText } from '#lib/util.ts';
@@ -19,6 +19,23 @@ export interface ChangeOutcome {
   added: string[];
   warnings: string[];
   backup: string;
+  /** What the agent wrote beside the records: what it left as it was, and why. */
+  said?: string;
+}
+
+/** The agent answered and changed nothing. `said`: its own words for why, '' when it gave none. */
+export class NothingChangedError extends Error {
+  constructor(readonly said: string) {
+    super('The reply changes no records.');
+    this.name = 'NothingChangedError';
+  }
+}
+
+/** A reply's words beside its JSON. One with no JSON in it at all is only words: nothing was changed. */
+function wordsBeside(reply: string): string {
+  const { notes } = splitReply(reply);
+  if (!notes && !/[{[]/.test(reply)) throw new NothingChangedError(reply.trim());
+  return notes.trim();
 }
 
 /** The file was changed, but the Foundry pass could not be restarted; `outcome` is what was done. */
@@ -36,7 +53,8 @@ export class ChangeStalledError extends Error {
  * Merge a model's reply into the finished brew, then send the run back to the
  * Foundry stage so the changed records' Foundry data is asked again, accepted
  * and saved. The brew's text is kept in the run folder first. A reply that
- * can't be read, or changes no record, throws before anything is written.
+ * can't be read throws before anything is written; one that changes no record
+ * throws a `NothingChangedError` with the agent's reason.
  * `appliedAt` and `savedAt` are cleared: the save stage would otherwise take
  * the old accept, apply and save as still done. A failure after the file is
  * written throws a `ChangeStalledError` that says so and carries the outcome.
@@ -50,14 +68,20 @@ export async function applyChange(
   notes: CreatorNote[] = [],
 ): Promise<ChangeOutcome> {
   const { brewFile, raw, fromFile } = await changeable(file, io);
-  const parsed = parseModelReply(reply);
+  const said = wordsBeside(reply);
+  let parsed;
+  try {
+    parsed = parseModelReply(reply);
+  } catch (e) {
+    throw e instanceof NoEntriesError ? new NothingChangedError(said) : e;
+  }
   const merged = mergeIntoBrew(raw, parsed);
   const label = (e: { prop: string; name: string }): string => `${e.prop}:${e.name}`;
   const replaced = merged.replaced.map(label);
   const added = merged.added.map(label);
   const changed = [...replaced, ...added];
   if (!changed.length) throw new Error(`The reply changes no records.${merged.warnings.length ? ` ${merged.warnings.join(' ')}` : ''}`);
-  return writeChange({ file, brewFile, raw, fromFile }, merged.text, { changed, replaced, added, warnings: merged.warnings }, io, notes);
+  return writeChange({ file, brewFile, raw, fromFile }, merged.text, { changed, replaced, added, warnings: merged.warnings, ...(said ? { said } : {}) }, io, notes);
 }
 
 /**
@@ -73,9 +97,10 @@ export async function applyPassageChange(
   notes: CreatorNote[] = [],
 ): Promise<ChangeOutcome> {
   const { brewFile, raw, fromFile } = await changeable(file, io);
+  const said = wordsBeside(reply);
   const spliced = spliceSection(raw, path, reply);
   const changed = [`${path[0]}:${spliced.name}`];
-  return writeChange({ file, brewFile, raw, fromFile }, spliced.text, { changed, replaced: changed, added: [], warnings: spliced.warnings }, io, notes);
+  return writeChange({ file, brewFile, raw, fromFile }, spliced.text, { changed, replaced: changed, added: [], warnings: spliced.warnings, ...(said ? { said } : {}) }, io, notes);
 }
 
 /** The finished run's brew file and its text, or why it can't be changed. `fromFile`: the run has no text of its own. */

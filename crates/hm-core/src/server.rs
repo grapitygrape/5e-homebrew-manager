@@ -491,6 +491,11 @@ pub fn local_server_port() -> u16 {
   state_handle().lock().map(|g| g.status.port).unwrap_or_else(|_| resolve_paths().local_server_port)
 }
 
+/// The preview server's port only when it is actually bound and running.
+pub fn local_server_running_port() -> Option<u16> {
+  state_handle().lock().ok().filter(|g| g.status.running).map(|g| g.status.port)
+}
+
 pub async fn get_local_server_status() -> Result<LocalServerStatus, String> {
   Ok(state_handle().lock().unwrap().status.clone())
 }

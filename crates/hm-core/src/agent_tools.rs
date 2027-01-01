@@ -30,7 +30,8 @@ const TIMEOUT: Duration = Duration::from_secs(120);
 struct State {
   /// Open sessions: key to run id.
   keys: HashMap<String, String>,
-  pending: HashMap<String, oneshot::Sender<Result<String, String>>>,
+  /// Pending window replies: call id -> (run id, reply channel).
+  pending: HashMap<String, (String, oneshot::Sender<Result<String, String>>)>,
 }
 
 fn state() -> std::sync::MutexGuard<'static, State> {
@@ -46,12 +47,28 @@ pub fn open(run: &str) -> String {
 }
 
 pub fn close(key: &str) {
-  state().keys.remove(key);
+  let mut st = state();
+  let Some(run) = st.keys.remove(key) else { return };
+  // Unblock any HTTP tool call still waiting for the window on a closed session.
+  let still_open = st.keys.values().any(|r| r == &run);
+  if !still_open {
+    let cancel: Vec<String> = st.pending.iter().filter(|(_, (r, _))| r == &run).map(|(id, _)| id.clone()).collect();
+    for id in cancel {
+      if let Some((_, tx)) = st.pending.remove(&id) {
+        let _ = tx.send(Err("The agent session closed.".into()));
+      }
+    }
+  }
 }
 
-/// ACP's `mcpServers` for `session/new`.
+/// Whether the window is currently answering one of this run's MCP tool calls.
+pub fn in_flight(run: &str) -> bool {
+  state().pending.values().any(|(r, _)| r == run)
+}
+
+/// ACP's `mcpServers` for `session/new`. Empty when the local preview server isn't running.
 pub fn servers(key: &str) -> Value {
-  let port = crate::server::local_server_port();
+  let Some(port) = crate::server::local_server_running_port() else { return json!([]) };
   json!([{
     "type": "http",
     "name": SERVER,
@@ -110,9 +127,24 @@ fn tools() -> Value {
   ])
 }
 
-/// One JSON-RPC message from the agent; None for a notification, which gets no body.
+/// One JSON-RPC message or batch array from the agent; None when every item is a notification.
 /// Err when the key isn't an open session's.
 pub async fn handle(key: &str, msg: Value) -> Result<Option<Value>, String> {
+  if let Value::Array(items) = msg {
+    // Validate the key even for an empty or notification-only batch.
+    let _ = state().keys.get(key).cloned().ok_or("That isn't an open agent session's key.")?;
+    let mut replies = Vec::new();
+    for item in items {
+      if let Some(reply) = handle_one(key, item).await? {
+        replies.push(reply);
+      }
+    }
+    return Ok((!replies.is_empty()).then_some(Value::Array(replies)));
+  }
+  handle_one(key, msg).await
+}
+
+async fn handle_one(key: &str, msg: Value) -> Result<Option<Value>, String> {
   let run = state().keys.get(key).cloned().ok_or("That isn't an open agent session's key.")?;
   let Some(id) = msg.get("id").filter(|v| !v.is_null()).cloned() else { return Ok(None) };
   let params = &msg["params"];
@@ -148,7 +180,7 @@ pub async fn handle(key: &str, msg: Value) -> Result<Option<Value>, String> {
 async fn call(run: &str, name: &str, args: &Value) -> Result<String, String> {
   let id = uuid::Uuid::new_v4().simple().to_string();
   let (tx, rx) = oneshot::channel();
-  state().pending.insert(id.clone(), tx);
+  state().pending.insert(id.clone(), (run.to_string(), tx));
   emit_event(TOOL_EVENT, &json!({ "id": id, "run": run, "name": name, "args": args }));
   let out = tokio::time::timeout(TIMEOUT, rx).await;
   state().pending.remove(&id);
@@ -160,7 +192,7 @@ async fn call(run: &str, name: &str, args: &Value) -> Result<String, String> {
 
 /// The window's answer to a tool call.
 pub fn reply(id: &str, ok: bool, text: String) -> Value {
-  let tx = state().pending.remove(id);
+  let tx = state().pending.remove(id).map(|(_, tx)| tx);
   let heard = tx.is_some_and(|tx| tx.send(if ok { Ok(text) } else { Err(text) }).is_ok());
   json!({ "ok": heard })
 }
@@ -184,7 +216,7 @@ mod tests {
       handle(&k, msg("tools/call", json!({ "name": "read_guide", "arguments": { "name": "spell-conversion.md" } }))).await
     });
     let id = loop {
-      if let Some(id) = state().pending.keys().next().cloned() {
+      if let Some(id) = state().pending.iter().find(|(_, (r, _))| r == "run-1").map(|(id, _)| id.clone()) {
         break id;
       }
       tokio::task::yield_now().await;
@@ -199,6 +231,34 @@ mod tests {
 
     close(&key);
     assert!(handle(&key, msg("tools/list", json!({}))).await.is_err());
+  }
+
+  #[tokio::test]
+  async fn handles_batch_requests_and_unblocks_in_flight_calls_on_close() {
+    let key = open("run-batch");
+    let batch = json!([
+      msg("ping", json!({})),
+      { "jsonrpc": "2.0", "method": "notifications/initialized" },
+      msg("tools/list", json!({}))
+    ]);
+    let reply = handle(&key, batch).await.unwrap().unwrap();
+    let arr = reply.as_array().unwrap();
+    assert_eq!(arr.len(), 2);
+    assert_eq!(arr[0]["result"], json!({}));
+    assert!(arr[1]["result"]["tools"].is_array());
+
+    // An in-flight tool call is reported by `in_flight` and unblocked immediately on `close`.
+    let k = key.clone();
+    let pending = tokio::spawn(async move {
+      handle(&k, msg("tools/call", json!({ "name": "read_guide", "arguments": {} }))).await
+    });
+    while !in_flight("run-batch") {
+      tokio::task::yield_now().await;
+    }
+    close(&key);
+    let got = pending.await.unwrap().unwrap().unwrap();
+    assert_eq!(got["result"]["isError"], true);
+    assert!(!in_flight("run-batch"));
   }
 
   #[test]

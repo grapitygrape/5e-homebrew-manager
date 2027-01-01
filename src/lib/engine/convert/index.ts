@@ -74,7 +74,7 @@ import {
 import { findHeading, headingName, isHeading, norm, stripMd } from './lines.ts';
 import type { Edition, RefNames } from './refs.ts';
 import { Report } from './report.ts';
-import { parseSpells, type SpellJson } from './spells.ts';
+import { parseSpells, type ParseSpellsOptions, type SpellJson } from './spells.ts';
 import { StatblockReader, type Monster } from './statblock.ts';
 import { Tagger, unresolvedLines } from './tagger.ts';
 import { dieOffHeadings, placeRollTables } from './book-tables.ts';
@@ -407,6 +407,7 @@ export function convertBook(input: ConvertInput): ConvertResult {
   let spell: SpellJson[] = [];
   let spellSpans = new Map<number, [number, string]>();
   const otherClasses = new Map<string, string[]>();
+  const spellNotes: NonNullable<ParseSpellsOptions['notes']> = [];
   const spellRange = spellSection();
   if (spellRange) {
     const [a, b] = spellRange;
@@ -417,6 +418,7 @@ export function convertBook(input: ConvertInput): ConvertResult {
       tagger,
       pdfText: input.pdfText,
       warn: warnings,
+      notes: spellNotes,
       otherClasses,
     };
     ({ spells: spell, spans: spellSpans } = parseSpells(L, a, b, spellOpts));
@@ -440,6 +442,10 @@ export function convertBook(input: ConvertInput): ConvertResult {
           `spells: ${got.map((x) => `'${x.name}'`).join(', ')} (page ${pageOf(h)}) read outside the spells section`,
         );
       }
+    for (const { warning, note } of spellNotes) {
+      report.records.push(note);
+      report.covered.add(warning);
+    }
     tagger.addNames(
       'spells',
       spell.map((s) => s.name),

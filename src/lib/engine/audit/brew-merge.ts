@@ -198,6 +198,11 @@ function replyValues(text: string): unknown[] {
 
 const WRAP_HINT = 'Wrap entries in their property, like {"spell": [ … ]}.';
 
+/** The reply is sound JSON with nothing in it ("{}", empty lists): the model changed nothing. */
+export class NoEntriesError extends Error {
+  override name = 'NoEntriesError';
+}
+
 /** Read a model reply into entities by property. Throws a message to show. */
 export function parseModelReply(text: string): ModelReply {
   const out: ModelReply = {
@@ -206,6 +211,7 @@ export function parseModelReply(text: string): ModelReply {
     ignored: [],
   };
   let count = 0;
+  let empty = true;
   for (const value of replyValues(text)) {
     if (Array.isArray(value))
       throw new Error(
@@ -222,6 +228,7 @@ export function parseModelReply(text: string): ModelReply {
       const ents = Array.isArray(v) ? v.filter(isObj) : [];
       if (!ents.length) {
         out.ignored.push(key);
+        if (!Array.isArray(v) || v.length) empty = false;
         continue;
       }
       (out.props[key] ??= []).push(...ents);
@@ -229,6 +236,7 @@ export function parseModelReply(text: string): ModelReply {
     }
   }
   if (!count) {
+    if (empty) throw new NoEntriesError(`No entries found. ${WRAP_HINT}`);
     const single = out.ignored.includes('name');
     throw new Error(
       single

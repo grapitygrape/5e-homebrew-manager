@@ -21,6 +21,7 @@ import {
 } from './lines.ts';
 import { mdTable, tableEntry } from './table.ts';
 import type { Edition } from './refs.ts';
+import type { RecordNote } from './report.ts';
 import type { Tagger } from './tagger.ts';
 
 export const SCHOOLS: Record<string, string> = {
@@ -353,6 +354,8 @@ export interface ParseSpellsOptions {
   otherClasses?: Map<string, string[]>;
   /** Problems for the report. */
   warn?: string[];
+  /** Those of `warn` about one spell, said on that spell: each with the warning it stands for. */
+  notes?: { warning: string; note: RecordNote }[];
 }
 
 /** The book a class's spell list links to: the artificer has its own. */
@@ -465,6 +468,24 @@ export function parseSpells(
     if (!m || j == null) return;
     const name = nameOf(i);
     const { level, sub, school, ritual } = m;
+    const say = (warning: string, text: string): void => {
+      warn.push(warning);
+      opts.notes?.push({
+        warning,
+        note: { prop: 'spell', name, text, tone: 'issue', page: opts.pageOf(i) },
+      });
+    };
+    // A value the readers don't know: the spell says "Special" for it.
+    const unread = (read: (own: string[]) => unknown, field: string, value = ''): unknown => {
+      const own: string[] = [];
+      const out = read(own);
+      for (const w of own)
+        say(
+          `${name}: ${w}`,
+          `its ${field}, “${value.trim()}”, wasn't understood, so it says “Special” instead`,
+        );
+      return out;
+    };
     // A second level line before the next heading is the next spell, its heading lost: it isn't this spell's text.
     const next = hi + 1 < heads.length ? heads[hi + 1] : b;
     let end = next;
@@ -472,8 +493,9 @@ export function parseSpells(
       if (readLevelLine(unhead(L[k]))) {
         end = k;
         // About the next spell, not this one: worded so it isn't put on this spell's record.
-        warn.push(
+        say(
           `the spell after ${name} has no heading, so it is left as book text`,
+          "the spell after this one has no heading in your text, so its name is missing: check that it's in the file under its own name",
         );
         break;
       }
@@ -586,9 +608,9 @@ export function parseSpells(
     if (sub) sp.subschools = [sub];
     Object.assign(sp, {
       time: spellTime(fields['Casting Time'] ?? ''),
-      range: spellRange(fields.Range ?? '', warn),
+      range: unread((own) => spellRange(fields.Range ?? '', own), 'range', fields.Range),
       components: spellComponents(fields.Components ?? '', warn),
-      duration: spellDuration(fields.Duration ?? '', warn),
+      duration: unread((own) => spellDuration(fields.Duration ?? '', own), 'duration', fields.Duration),
       entries: [...entries, ...extra],
     });
     if (ritual) sp.meta = { ritual: true };

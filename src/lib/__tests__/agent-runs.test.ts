@@ -42,6 +42,16 @@ describe('agent progress', () => {
   it('reads a name with an escaped quote or a brace in it', () => {
     expect(entryNames('```json\n{"spell":[{"name":"The \\"Big\\" {One}"},{"name":"Two"}]}')).toEqual(['The \\"Big\\" {One}', 'Two']);
   });
+
+  it('handles fences and key colons split across arbitrary chunk boundaries', () => {
+    const progress = new AgentProgress();
+    expect(progress.read({ run: 'r', kind: 'text', text: 'Here:\n``' })).toBe('Writing its reply');
+    expect(progress.read({ run: 'r', kind: 'text', text: '`json\n{"spell":[{"name"' })).toBe('Writing its reply');
+    expect(progress.read({ run: 'r', kind: 'text', text: '  : "Split ' })).toBe('Writing its reply');
+    expect(progress.read({ run: 'r', kind: 'text', text: 'Bolt", "level": 1}]}' })).toBe('Writing: 1 entry so far, now Split Bolt');
+    expect(progress.read({ run: 'r', kind: 'text', text: '\n``' })).toBe('Writing: 1 entry so far, now Split Bolt');
+    expect(progress.read({ run: 'r', kind: 'text', text: '`\nDone.' })).toBe('Writing its notes');
+  });
 });
 
 describe('checking a reply', () => {

@@ -7,6 +7,9 @@ import { describe, it, expect } from 'vitest';
 import {
   failedNote,
   looseNote,
+  madeAnyway,
+  needsLook,
+  noteKey,
   partOwner,
   pickableRecords,
   rowKey,
@@ -133,5 +136,86 @@ describe('a Foundry failure', () => {
     expect(failed({ ...of, prop: 'subrace', name: 'Fen' })).toEqual([
       rowKey('subrace', 'Fen'),
     ]);
+  });
+});
+
+describe('notes a creator can act on', () => {
+  const settledKey = (prop: string, name: string, text: string) => noteKey(prop, name, text);
+
+  it("flags a name that isn't the book's: a label, a name written twice, a placeholder, one record twice", () => {
+    const names = ['SPELL CorpselightCorpselight', 'SPELL Corpselight', 'SPELL Give LifeGive Life SVACSVAC', 'Unnamed Spell (Coin Cloud)', 'Pilfer'];
+    const { byRow } = rowNotes({ brew: { spell: names.map((name) => ({ name })) } });
+    const of = (name: string) => byRow.get(rowKey('spell', name))?.map((n) => n.text).join(' ') ?? '';
+    expect(of(names[0])).toMatch(/“SPELL”.*label/);
+    expect(of(names[0])).toMatch(/twice over/);
+    expect(of(names[0])).toContain('“SPELL Corpselight”');
+    expect(of(names[2])).toMatch(/twice over/);
+    expect(of(names[3])).toMatch(/placeholder/);
+    expect(of('Pilfer')).toBe('');
+  });
+
+  it('leaves ordinary names alone', () => {
+    const names = ['EMP Grenade (Tier 1)', 'EMP Grenade (Tier 2)', 'EMP Grenade (Tier 3)', 'SPELL', 'Fire Bolt', 'Fire Bolts', 'Lom Lom Dagger', 'Cha-Cha-Challenge', 'Research, Research, Research'];
+    const { byRow } = rowNotes({ brew: { item: names.map((name) => ({ name })) } });
+    expect([...byRow.keys()]).toEqual([]);
+  });
+
+  it('puts a note whose name ran on past the record on that record, and drops what a check says better', () => {
+    const brew = { monster: [{ name: 'Runic Construct', type: 'construct', speed: 30, str: 1, dex: 1, con: 1, int: 1, wis: 1, cha: 1 }] };
+    const { byRow, loose } = rowNotes({
+      brew,
+      recordNotes: [{ prop: 'monster', name: 'RUNIC CONSTRUCT CR', text: '- Medium or larger construct: missing cr', tone: 'issue' }],
+      failed: [{ section: 's1', name: 'RUNIC CONSTRUCT CR: - Medium or larger construct', reason: 'the converter failed the schema check' }],
+    });
+    expect(loose).toEqual([]);
+    const notes = byRow.get(rowKey('monster', 'Runic Construct'))!;
+    expect(notes.map((n) => [n.tone, n.text])).toEqual([
+      ['issue', 'no challenge rating'],
+      ['issue', expect.stringContaining('RUNIC CONSTRUCT CR: - Medium or larger construct')],
+    ]);
+  });
+
+  it('keeps a failure whose first word alone is a record: Fire is not Fire Elemental', () => {
+    const brew = { monster: [{ name: 'Fire' }, { name: 'Runic Construct' }] };
+    expect(madeAnyway(brew, { section: 's1', name: 'Fire Elemental', reason: 'no type' })).toBeNull();
+    expect(madeAnyway(brew, { section: 's1', name: 'RUNIC CONSTRUCT CR: -', reason: 'no type' })).toEqual({ prop: 'monster', name: 'Runic Construct' });
+  });
+
+  it('drops a left-out passage once the book has it', () => {
+    const note =
+      '784 words on page 1 are in no chapter and left out of the book text ("Introduction I n 2016 I was trying to …"): check the chapters (the PDF\'s bookmarks, or sections.chapterLevel)';
+    const bookData = [{ id: 'B', data: [{ type: 'section', name: 'Introduction', entries: ['In 2016 I was trying to {@b brew} a rod.'] }] }];
+    expect(rowNotes({ brew: { bookData }, converterNotes: [note] }).loose).toEqual([]);
+    const [left] = rowNotes({ brew: { bookData: [] }, converterNotes: [note] }).loose;
+    expect(left).toMatchObject({ prop: 'book', tone: 'issue' });
+    expect(left.text).toMatch(/784 words on page 1/);
+    expect(left.text).not.toMatch(/chapterLevel/);
+  });
+
+  it("says a converter's log line in words, under its own type, once", () => {
+    const special = { type: 'special' };
+    const { loose } = rowNotes({
+      brew: { spell: [{ name: 'Frog Song', duration: [special] }, { name: 'Pilfer', duration: [{ type: 'instant' }] }] },
+      converterNotes: [
+        'duration "Concentration, 1 hour"',
+        'duration "Concentration, 1 hour"',
+        // No spell's range is "Special", so this one was settled since.
+        'range "120 ft."',
+        'roll table Item Cost Weight (d4, p103): no place found',
+      ],
+    });
+    expect(loose.map((n) => n.prop)).toEqual(['spell', 'table']);
+    expect(loose[0].text).toMatch(/spell's duration, “Concentration, 1 hour”/);
+    expect(loose[0].text).toMatch(/one of these: Frog Song\.$/);
+    expect(loose[1].text).toMatch(/“Item Cost Weight” \(d4, page 103\)/);
+  });
+
+  it('a settled note stays listed but no longer needs a look', () => {
+    const brew = { monster: [{ name: 'Minion', type: 'plant', speed: 30, str: 1, dex: 1, con: 1, int: 1, wis: 1, cha: 1 }] };
+    const note = rowNotes({ brew }).byRow.get(rowKey('monster', 'Minion'))!;
+    expect(needsLook(note)).toBe(true);
+    const settled = rowNotes({ brew, settled: [settledKey('monster', 'Minion', note[0].text)] }).byRow.get(rowKey('monster', 'Minion'))!;
+    expect(settled).toEqual([{ ...note[0], settled: true }]);
+    expect(needsLook(settled)).toBe(false);
   });
 });

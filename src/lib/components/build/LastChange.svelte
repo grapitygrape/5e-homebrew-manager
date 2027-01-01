@@ -9,11 +9,11 @@
   import { plural } from '#lib/util.ts';
   import type { ChangeOutcome } from '#lib/build-run.ts';
 
-  let { change }: { change: ChangeOutcome } = $props();
+  let { change, title = 'Last change' }: { change: ChangeOutcome; title?: string } = $props();
 </script>
 
 <div class="last-change" data-slot="last-change">
-  <h4>Last change</h4>
+  <h4>{title}</h4>
   {#if change.replaced.length}
     <p>Replaced {change.replaced.length} {plural(change.replaced.length, 'record')}: {change.replaced.join(', ')}.</p>
   {/if}
@@ -23,6 +23,7 @@
   {#each change.warnings as w (w)}
     <StatusText as="p" variant="warning">{w}</StatusText>
   {/each}
+  {#if change.said}<p data-slot="agent-said">Your agent said: {change.said}</p>{/if}
   <p class="last-change-muted">The file as it was is kept at <code>{change.backup}</code>.</p>
 </div>
 

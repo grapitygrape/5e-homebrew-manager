@@ -84,6 +84,8 @@ export interface BuildState {
   recordNotes?: RecordNote[];
   /** Records changed by Make changes ("monster:Mire Hulk"): their notes from the start of the run may be out of date. */
   changed?: string[];
+  /** Notes on the Conversion summary the creator said are fine as they are (record-notes.ts `noteKey`). */
+  settledNotes?: string[];
   /** Sections the converter handles (stat blocks, one spell run): no request for them. */
   handled?: string[];
   calls: Record<string, BuildCallState>;
