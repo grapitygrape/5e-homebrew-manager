@@ -134,6 +134,7 @@ import {
 } from './official-features.ts';
 import { itemEffect } from './item-effects.ts';
 import { recordContext, recordRules } from './rules.ts';
+import { gearEffects } from './own-gear.ts';
 import { FLAG_SCOPE } from './spell.ts';
 import { SKILLS, traitConfig, type TraitConfig } from './traits.ts';
 import type {
@@ -577,7 +578,10 @@ function featureDoc(f: FeatureRef, fc: FeatureContext): ExportedDocument {
         ...(fc.advancement ?? []),
       ]),
     },
-    effects: does.effects,
+    effects: [
+      ...does.effects,
+      ...gearEffects(id, readFeatureGrants(r).proficiencies, fc.ctx),
+    ],
     flags: flags(`${f.kind}@1`, r),
   };
   return {
@@ -1382,7 +1386,10 @@ function classDocs(
       ...classEquipment(rec, id, ctx, notes),
       advancement: advancementMap(adv),
     },
-    effects: r.slots ? [ownSlots(id, r.identifier, r.slots)] : [],
+    effects: [
+      ...(r.slots ? [ownSlots(id, r.identifier, r.slots)] : []),
+      ...gearEffects(id, r.proficiencies, ctx, r.multiclass),
+    ],
     flags: flags('class@1', r),
   };
   return [

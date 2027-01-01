@@ -558,6 +558,7 @@ export function exportForFoundry(
         ),
     records: (prop) =>
       (lib ??= resolveFile(brew, files)).records(prop) as Entity[],
+    dependencies: files.dependencies,
     ...context,
   };
   // The side data: the file's, its dependencies', and what the caller

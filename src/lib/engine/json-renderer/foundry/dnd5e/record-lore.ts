@@ -7,15 +7,21 @@
  *   dnd5e has no place of its own for lore, and its species, classes and
  *   backgrounds tell theirs in the description, so that is where it goes,
  *   after the rules and a line. A creature's or vehicle's is in its biography
- *   already (`lore.ts` `WRITES_LORE`). A class's leads, as in dnd5e's own,
- *   and the rest of its page follows (`class-text.ts`).
+ *   already (`lore.ts` `WRITES_LORE`).
+ *   What a character is made of has it where dnd5e's own do (2026-12-31),
+ *   its sections under headings: a class's, a species' and a 2014
+ *   background's lead, and the class's page (`class-text.ts`) or the
+ *   species' traits follow; a 2024 background's comes after its lines, a
+ *   subclass's after its introduction.
  *   dnd5e shows an item's description in chat each time it is used, unless
  *   it has a chat description: a spell or feat with lore gets its rules as
  *   that, so casting it doesn't post the lore and art. Not an item: having one
  *   also shows it to the players of a GM who hides item descriptions.
  */
 import { renderEntry } from '../../api/index.ts';
+import { escapeHtml } from '../../core/print/html.ts';
 import type { Entry } from '../../core/types.ts';
+import { toRaceView } from '../../race/view.ts';
 import type { Entity } from '../entity.ts';
 import type { ExportFiles } from './index.ts';
 import { compendiumUuid, UNLINKED_PACK } from './ids.ts';
@@ -28,6 +34,7 @@ import {
   picturesOfEntry,
   splitPictures,
 } from './picture-marks.ts';
+import { speciesName } from './race.ts';
 import { recordRules } from './rules.ts';
 import type {
   ExportedDocument,
@@ -160,6 +167,50 @@ function classPage(
   return html.replace(LINK, (_m, i: string) => links[Number(i)]);
 }
 
+/** A species' page after its lore: its type, size and speed, then its traits,
+ * as the site shows them. */
+function speciesPage(
+  rec: Entity,
+  ctx: FoundryExportContext,
+  print: (entries: Entry[]) => string,
+): string {
+  const style = recordRules(rec, ctx.rules) === '2024' ? 'one' : 'classic';
+  const view = toRaceView(rec as never, { style });
+  const list = {
+    type: 'list',
+    style: 'list-hang-notitle',
+    items: view.attributes,
+  } as Entry;
+  const text = print([
+    ...(view.attributes.length ? [list] : []),
+    ...view.entries,
+    ...view.heightWeight,
+  ]);
+  return text && `<h3>${escapeHtml(speciesName(rec))} Traits</h3>${text}`;
+}
+
+/** How a kind's lore stands to its rules; under them and a line otherwise. */
+function loreLayout(
+  prop: string,
+  rec: Entity,
+  ctx: FoundryExportContext,
+): { leads: boolean; line: boolean } | null {
+  switch (prop) {
+    case 'class':
+    case 'race':
+    case 'subrace':
+      return { leads: true, line: false };
+    case 'subclass':
+      return { leads: false, line: false };
+    case 'background':
+      return recordRules(rec, ctx.rules) === '2014'
+        ? { leads: true, line: true }
+        : { leads: false, line: false };
+    default:
+      return null;
+  }
+}
+
 export function addLore(
   packs: ExportedPack[],
   itemProps: ReadonlySet<string>,
@@ -190,25 +241,30 @@ export function addLore(
       const images = loreImages(rec, prop, ctx).flatMap((e) =>
         picturesOfEntry(e, name, ctx),
       );
-      const isClass = prop === 'class';
+      const layout = loreLayout(prop, rec, ctx);
       const written = String(holder.value ?? '');
-      // A class has one already when the creator's side data gives it.
-      const rules =
-        isClass && !written ? classPage(rec, pack, ctx, print) : written;
+      // There is one already when the creator's side data gives it.
+      let rules = written;
+      if (!written && prop === 'class')
+        rules = classPage(rec, pack, ctx, print);
+      if (!written && (prop === 'race' || prop === 'subrace'))
+        rules = speciesPage(rec, ctx, print);
       const list: TextPicture[] = [];
-      let full = rules;
+      let text = '';
       if (WRITES_LORE.has(prop)) own.unshift(...entryPictures(lore, name, ctx));
       else {
         const marked = markPictures(unsaid(lore, rules), name, ctx, list);
-        const text = isClass ? headed(marked, print) : print(marked);
-        full = isClass ? text : full + (rules && text ? '<hr>' : '') + text;
+        text = layout ? headed(marked, print) : print(marked);
       }
-      full += picturesAfter(
+      const line = text && rules && (!layout || layout.line) ? '<hr>' : '';
+      const pictured = picturesAfter(
         // An item's first picture is its icon.
         [...own, ...(itemProps.has(prop) ? images.slice(1) : images)],
         list,
       );
-      if (isClass) full += rules;
+      const full = layout?.leads
+        ? text + pictured + line + rules
+        : rules + line + text + pictured;
       if (full === written) continue;
       const { html, pictures } = splitPictures(full, list, at);
       holder.value = html;

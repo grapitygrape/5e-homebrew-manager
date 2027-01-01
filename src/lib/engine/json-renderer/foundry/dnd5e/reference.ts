@@ -649,7 +649,7 @@ const ITEM_BASE: FoundryField = {
   path: 'system.type.baseItem',
   type: 'string',
   description:
-    'dnd5e\'s id for the base weapon, armor or tool ("longsword", "halfplate", "thief"), which proficiency goes by; empty for one dnd5e doesn\'t know.',
+    'dnd5e\'s id for the base weapon, armor or tool ("longsword", "halfplate", "thief"), which proficiency goes by. A plain weapon or armor the file makes up, and what is made from it, has one of its own ("gaffHook").',
   from: 'baseItem, name',
 };
 
@@ -1953,7 +1953,7 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
     foundryType: 'Trait',
     brewKeys: ['class', 'feat', 'background'],
     summary:
-      "Proficiencies: saves, skills, weapons, armor, tools and languages, granted or chosen. Keys are dnd5e's: `skills:ath`, `weapon:mar:rapier`, `tool:art:smith`; a pool ends in `*`.",
+      "Proficiencies: saves, skills, weapons, armor, tools and languages, granted or chosen. Keys are dnd5e's: `skills:ath`, `weapon:mar:rapier`, `tool:art:smith`; a pool ends in `*`. A weapon or armor dnd5e has no key for is given by an effect instead.",
     fields: [
       ...ADVANCEMENT_COMMON,
       {
@@ -2924,8 +2924,8 @@ export const FOUNDRY_SCHEMA: FoundrySchemaType[] = [
         path: 'system.description.value',
         type: 'html',
         description:
-          'The text before its first trait; each trait is its own document.',
-        from: 'entries',
+          "Its lore, then its type, size, speed and traits, as dnd5e's own species have them. Each trait is a document too.",
+        from: 'fluff, entries, creatureTypes, size, speed, heightAndWeight',
       },
       {
         path: 'system.type.value',

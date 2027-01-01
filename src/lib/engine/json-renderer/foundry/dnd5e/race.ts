@@ -116,6 +116,7 @@ import {
   type AdvancementData,
 } from './advancement.ts';
 import { compendiumUuid, stableId, UNLINKED_PACK } from './ids.ts';
+import { gearEffects } from './own-gear.ts';
 import { FLAG_SCOPE } from './spell.ts';
 import { recordContext } from './rules.ts';
 import { languageGrants, traitConfig, type TraitConfig } from './traits.ts';
@@ -1064,10 +1065,8 @@ export function raceToFoundry(
       name: r.name,
       type: 'race',
       system: {
-        description: {
-          value: renderEntry(r.intro, 'foundry'),
-          chat: '',
-        },
+        // Its lore and traits go in last (`record-lore.ts`).
+        description: { value: '', chat: '' },
         source: source(r, ctx),
         identifier: slug(r.name),
         type: {
@@ -1088,7 +1087,7 @@ export function raceToFoundry(
         },
         advancement: advancementMap(advancement),
       },
-      effects,
+      effects: [...effects, ...gearEffects(id, r.proficiencies, ctx)],
       flags: flags(r, 'race@1'),
     },
   };

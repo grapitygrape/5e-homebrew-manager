@@ -1410,6 +1410,17 @@ export function readSubclass(
       intro = withoutRefs(record.entries, 'subclassFeature');
       officialIntro = !own;
     }
+    // An opening feature of the subclass's name that lists no others tells of
+    // the subclass too. It may hold rules as well, so it stays a feature.
+    if (
+      own &&
+      !opened.own &&
+      !refs.length &&
+      [rec.name, rec.shortName].some((n) => norm(n) === norm(record.name))
+    ) {
+      intro = (record.entries as unknown[]) ?? [];
+      officialIntro = false;
+    }
     opened[whose] = true;
     const list = refs.length
       ? refs

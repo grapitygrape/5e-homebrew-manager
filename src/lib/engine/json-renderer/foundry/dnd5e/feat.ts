@@ -57,6 +57,7 @@ import {
   type AdvancementData,
 } from './advancement.ts';
 import { stableId } from './ids.ts';
+import { gearEffects } from './own-gear.ts';
 import { FLAG_SCOPE } from './spell.ts';
 import { traitConfig, traitKeys } from './traits.ts';
 import type { ExportedDocument, FoundryExportContext } from './types.ts';
@@ -292,7 +293,7 @@ export function featDocument(
       ]),
       identifier: slug(r.name),
     },
-    effects: does.effects,
+    effects: [...does.effects, ...gearEffects(id, r.proficiencies, ctx)],
     flags: {
       [FLAG_SCOPE]: { source: r.source, name: r.name, exporter: opts.exporter },
     },

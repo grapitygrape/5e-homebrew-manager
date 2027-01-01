@@ -359,7 +359,8 @@ export interface TraitConfig {
   choices: { count: number; pool: string[] }[];
 }
 
-/** A kind's grants as a Trait configuration; names with no key go to `notes`. */
+/** A kind's grants as a Trait configuration; names with no key go to `notes`,
+ * but weapons and armor given outright, which `gearEffects` gives. */
 export function traitConfig(
   kind: ProficiencyKind,
   grants: ProficiencyGrants,
@@ -371,7 +372,8 @@ export function traitConfig(
       (pool && POOLS[kind][generic[name] ?? name]
         ? [POOLS[kind][generic[name] ?? name]]
         : null) ?? traitKeys(kind, name);
-    if (!k) notes.push(`${kind}: "${name}" has no dnd5e key`);
+    if (!k && (pool || (kind !== 'weapons' && kind !== 'armor')))
+      notes.push(`${kind}: "${name}" has no dnd5e key`);
     return k ?? [];
   };
   // A choice from every skill is a choice from any skill.
@@ -399,7 +401,7 @@ export function traitConfig(
 const SMALL_WORDS = new Set(['of', 'the', 'and']);
 
 /** "scharde tongue" → "Scharde Tongue"; the grants hold names in lower case. */
-const titled = (name: string): string =>
+export const titled = (name: string): string =>
   name.replace(/[^\s-]+/g, (w, at: number) =>
     at && SMALL_WORDS.has(w) ? w : w.charAt(0).toUpperCase() + w.slice(1),
   );

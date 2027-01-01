@@ -55,6 +55,7 @@ import { escapeHtml } from '../../core/print/html.ts';
 import { isGenericVariant, variantToFoundry } from './magic-variant.ts';
 import { itemDescription } from './item-description.ts';
 import { stableId } from './ids.ts';
+import { isOwnGear, ownId, plainName } from './own-gear.ts';
 import { FLAG_SCOPE } from './spell.ts';
 import { baseItemId, baseWeaponCategory } from './traits.ts';
 import type { ExportedDocument, FoundryExportContext } from './types.ts';
@@ -269,22 +270,6 @@ const part = (d: Dice, types: string[]) => ({
   scaling: { mode: '', number: 1, formula: '' },
 });
 
-/** "Thunderer, twin" → "twin thunderer". */
-const plainName = (name: string): string =>
-  name
-    .toLowerCase()
-    .trim()
-    .replace(/^([^,]+), (.+)$/, '$2 $1');
-
-/** Homebrew's own id for what dnd5e has none for, from its name, written as
- * the publishers' modules mostly register theirs: "Storm Thrower" →
- * "stormThrower". */
-const ownId = (name: string): string =>
-  plainName(name)
-    .replace(/['’]/g, '')
-    .replace(/[^a-z0-9]+(\w)/g, (_, c: string) => c.toUpperCase())
-    .replace(/[^a-z0-9]+$/i, '');
-
 /** dnd5e's weapon properties by the name a homebrew property may share. */
 const PROPERTY_NAMES: Record<string, string> = {
   ammunition: 'amm',
@@ -384,21 +369,6 @@ export function itemUses(r: ItemReading, type: DocType, notes: string[]) {
   return { max: '', spent: 0, recovery: [] };
 }
 
-/** The file's own base items, "name|source" in lower case. */
-const ownBases = new WeakMap<FoundryExportContext, Set<string>>();
-function isOwnBase(r: ItemReading, ctx: FoundryExportContext): boolean {
-  let names = ownBases.get(ctx);
-  if (!names) {
-    names = new Set(
-      (ctx.records?.('baseitem') ?? []).map((b) =>
-        `${String(b.name)}|${String(b.source)}`.toLowerCase(),
-      ),
-    );
-    ownBases.set(ctx, names);
-  }
-  return names.has(`${r.name}|${r.source}`.toLowerCase());
-}
-
 /**
  * dnd5e's id for the weapon it is, or homebrew's own ("stormThrower") for a
  * base weapon of the file's or one made from another homebrew base. dnd5e
@@ -413,7 +383,7 @@ function baseWeapon(r: ItemReading, ctx: FoundryExportContext): string {
   if (r.staff) return 'quarterstaff';
   const homebrew = r.baseItem
     ? r.baseSource && !isSiteSource(r.baseSource)
-    : !isSiteSource(r.source) && isOwnBase(r, ctx);
+    : !isSiteSource(r.source) && isOwnGear(ctx, 'weapons', r.name);
   return homebrew ? ownId(name) : '';
 }
 
@@ -428,7 +398,10 @@ function baseItem(
   if (type === 'equipment' && r.category === 'shield')
     return baseItemId('armor', name) || 'shield';
   if (type === 'equipment' && r.category === 'armor')
-    return baseItemId('armor', name);
+    return (
+      baseItemId('armor', name) ||
+      (isOwnGear(ctx, 'armor', plainName(name)) ? ownId(name) : '')
+    );
   if (type === 'tool') return baseItemId('tool', name);
   return '';
 }

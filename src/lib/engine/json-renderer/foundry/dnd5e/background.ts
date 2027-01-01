@@ -68,6 +68,7 @@ import { readFeatureText, withoutCastingUses } from '../read/feature-text.ts';
 import { featureData } from './feature-activities.ts';
 import { compendiumUuid, stableId, UNLINKED_PACK } from './ids.ts';
 import { findInCompendium } from './links.ts';
+import { gearEffects } from './own-gear.ts';
 import { FLAG_SCOPE } from './spell.ts';
 import { languageGrants, traitConfig, type TraitConfig } from './traits.ts';
 import type { ExportedDocument, FoundryExportContext } from './types.ts';
@@ -375,7 +376,7 @@ export function backgroundToFoundry(
       ...startingEquipment(id, r.equipment, ctx, notes),
       identifier: slug(r.name),
     },
-    effects,
+    effects: [...effects, ...gearEffects(id, r.proficiencies, ctx)],
     flags: {
       [FLAG_SCOPE]: {
         source: r.source,

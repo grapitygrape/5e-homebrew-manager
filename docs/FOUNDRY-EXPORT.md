@@ -542,10 +542,20 @@ result, never a failed export. With an older bridge no pictures are copied.
 ## Lore
 
 What the site keeps on a record's Info tab (`fluff`, or the file's `raceFluff`,
-`spellFluff`…) goes under its rules, after a line: in the description of a species,
-background, class, subclass, spell, feat, option, reward or item, on a rule's or
-language's page, and in a trap's or object's biography. Paragraphs the rules say
-already are left out. dnd5e posts a description to chat when something is used, so a
+`spellFluff`…) goes under its rules, after a line: in the description of a spell,
+feat, option, reward or item, on a rule's or language's page, and in a trap's or
+object's biography. What a character is made of has it where dnd5e's own do, its
+sections under headings:
+
+| | Order |
+| --- | --- |
+| class | lore, then its page (see "Classes" below) |
+| species | lore, then "X Traits": type, size, speed and every trait |
+| 2014 background | lore, a line, then its proficiencies and features |
+| 2024 background | its lines, then the lore |
+| subclass | its introduction, then the lore |
+
+Paragraphs the rules say already are left out. dnd5e posts a description to chat when something is used, so a
 spell, feat, option or reward with lore has its rules alone as its chat description.
 
 ## Folders
@@ -631,6 +641,7 @@ What a class carries over:
 | `hd`, `primaryAbility` | hit die and a HitPoints advancement; primary ability (any one, or all) |
 | `proficiency`, `startingProficiencies` | Trait advancements at level 1 for a new character (`primary`): saves, skills, weapons, armor, tools, languages |
 | `multiclassing.proficienciesGained` | Trait advancements for a multiclass (`secondary`); a kind both grant the same is one advancement with no restriction |
+| a weapon or armor of those that dnd5e has no key for | an effect on the class, as on a feature, feat, species or background. The file's own (or a dependency's) plain weapon gets a base item id from its name ("gaffHook"), and the effect adds that id to the character's proficiencies. One in neither is named on the sheet as text. When a multiclass gains less, the effect says to turn it off. Not tools: half a tool entry breaks dnd5e's sheet, so a made-up tool stays a note |
 | `classTableGroups` columns, `cantripProgression`, `preparedSpellsProgression`, `spellsKnownProgression` | ScaleValue advancements (`@scale.<class>.<id>`): numbers, dice and distances, only the levels where they change. Cantrips and prepared spells are `cantrips-known` and `max-prepared`, as dnd5e's own classes name them |
 | `casterProgression`, `spellcastingAbility`, `preparedSpells` | spellcasting progression and ability; the prepared count from the scale, or the site's formula with `@classes.<class>.levels` and `@abilities.<ability>.mod` |
 | "Spell Slots" and "Slot Level" columns, or a table of slots by spell level, that differ from dnd5e's | ScaleValues, and an effect on the class that sets dnd5e's number of slots from them (`system.spells.<slot>.override`). A slot level's scale starts where the class gains it, so the player isn't asked to confirm a 0; until then the effect sets 0, and a condition on the class's level turns the scale's count on. With a second spellcasting class the player turns it off |
@@ -650,7 +661,9 @@ entry builds the same. It counts for Export as a module too.
 A subclass gets its `classIdentifier` from its class's name, so a subclass
 for a class the file doesn't have (an official class) still finds its class
 in a world. Its opening feature is a container: the features it names are
-granted, and its own text is the subclass's description. Any other feature's
+granted, and its own text is the subclass's description. One of the subclass's
+name that names no others is the description too, and stays a feature, since it
+may hold rules. Any other feature's
 `refClassFeature`/`refSubclassFeature` entries are options it describes, so
 they're written into its text; `refOptionalfeature` entries become a list of
 their names.

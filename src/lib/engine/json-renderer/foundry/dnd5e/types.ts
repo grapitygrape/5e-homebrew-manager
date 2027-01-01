@@ -132,6 +132,8 @@ export interface FoundryExportContext {
   /** The exported file's records of a prop, `_copy` applied (a copy keeps
    * `_isCopy`); `exportForFoundry` sets it. */
   records?: (prop: string) => Entity[];
+  /** The homebrew files it depends on (`exportForFoundry` sets it). */
+  dependencies?: readonly unknown[];
   /** Art for a document, when the caller has some; dnd5e's default otherwise. */
   img?: {
     spell?: (r: SpellReading) => string | undefined;
