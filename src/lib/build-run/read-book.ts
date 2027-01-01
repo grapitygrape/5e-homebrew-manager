@@ -15,6 +15,7 @@ import {
   type ConvertResult,
   type RefNames,
 } from '#lib/engine/convert/index.ts';
+import { relevelHeadings } from '#lib/engine/markdown/index.ts';
 import { errorText, type Obj } from '#lib/util.ts';
 import type { BuildIo, PdfFacts } from './io.ts';
 import { editionOf } from './run-state.ts';
@@ -32,6 +33,20 @@ export async function converterData(io: BuildIo, source: BuildSource): Promise<C
   const baseCreatures =
     source.rules === '2024' ? [...data.baseCreatures.filter(newer), ...data.baseCreatures.filter((m) => !newer(m))] : data.baseCreatures;
   return { refs: data.refs, baseItems: data.baseItems, siteItems: data.siteItems, baseCreatures, srd: data.srd };
+}
+
+/**
+ * The text with each heading at the level the PDF prints it at, or null
+ * without a PDF to read them from. Done once, when a run starts: the draft,
+ * the sort and the converter then all see the same levels.
+ */
+export function withPdfLevels(markdown: string, pdf: PdfFacts | undefined): string | null {
+  if (!pdf?.pageWords) return null;
+  return relevelHeadings(markdown.replace(/\r\n/g, '\n'), {
+    words: pdf.pageWords,
+    bookmarks: pdf.bookmarks,
+    pageTexts: pdf.pdfText.split('\f'),
+  });
 }
 
 /** The line (in `outlineText(markdown)`'s lines) of each stat block's name the converter's reader finds. */

@@ -39,7 +39,7 @@ export function pdfPagesOf(pdf: PdfFacts | undefined): Record<number, string> | 
 
 /** The outline of the kept markdown, with the stat blocks the run found at the start marked. */
 export function outlineFor(src: { markdown: string; pdf?: { pdfText?: string } }, build: BuildState): OutlineSection[] {
-  const outline = outlineOf(src.markdown, undefined, build.source.full, src.pdf?.pdfText);
+  const outline = outlineOf(src.markdown, undefined, build.source.full, src.pdf?.pdfText, build.levelsFromPdf && 6);
   const found = new Set(build.found);
   for (const s of outline) if (found.has(s.id)) s.found = 'creature';
   return outline;

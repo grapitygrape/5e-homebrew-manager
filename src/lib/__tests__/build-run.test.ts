@@ -35,7 +35,7 @@ vi.mock('#lib/api/index.ts', () => ({
   getBuildResults: vi.fn(),
 }));
 
-const { startBuild, advanceBuild, checkBuild, checkBuildReplies, saveAgain, acceptLoss, addRecordNotes, leaveOut, renameRun } = await import('../build-run.ts');
+const { startBuild, advanceBuild, checkBuild, checkBuildReplies, saveAgain, acceptLoss, addRecordNotes, leaveOut, renameRun, packPdf, unpackPdf } = await import('../build-run.ts');
 type BuildIo = import('../build-run.ts').BuildIo;
 type BuildResult = import('../build-run.ts').BuildResult;
 type BuildSourceFiles = import('../build-run.ts').BuildSourceFiles;
@@ -198,13 +198,17 @@ function fakeIo(opts: { existing?: string[]; missingGuide?: string; noBook?: boo
         disk.failNext.saveSource = undefined;
         throw boom;
       }
-      disk.source = structuredClone(s);
+      // as the app keeps it: the words by page, not the function
+      disk.source = structuredClone({ ...s, ...(s.pdf ? { pdf: packPdf(s.pdf) as unknown as BuildSourceFiles['pdf'] } : {}) });
       if (opts.noBook && disk.source.converted) {
         delete disk.source.converted.book;
         delete disk.source.converted.contents;
       }
     },
-    loadSource: async () => structuredClone(disk.source!),
+    loadSource: async () => {
+      const s = structuredClone(disk.source!);
+      return s.pdf ? { ...s, pdf: unpackPdf(s.pdf as unknown as ReturnType<typeof packPdf>) } : s;
+    },
     saveBuildResult: async (_f, call, r) => {
       disk.results[call] = structuredClone(r);
     },
@@ -657,6 +661,29 @@ describe('build run, through fake files', () => {
     // The request carries the PDF's own pages of its sections.
     const ask = disk.prompts[kinds(disk, 'build-convert').find((c) => disk.prompts[c.id].includes('Quick Step'))!.id];
     expect(ask).toContain('--- page 3 ---');
+  });
+
+  it('a PDF gives the headings their levels once, for the sort, the book text and the kept input', async () => {
+    const { disk, io } = fakeIo();
+    // The export wrote every heading as "#"; the print says what holds what, five levels deep.
+    const sizes: [string, number][] = [['The Mill', 30], ['Upper Floor', 24], ['Grain Bins', 20], ['North Bin', 16], ['False Bottom', 12], ['The Weir', 30], ['Sluice', 24]];
+    const body = (t: string) => `Here is what the party finds at the place called ${t}.`;
+    const markdown = sizes.map(([t]) => `# ${t}\n\n${body(t)}`).join('\n\n');
+    const words = sizes.flatMap(([t, size]) => t.split(' ').map((text, i) => ({ text, x0: i * 40, x1: i * 40 + 30, y0: 0, y1: size, size, font: 'Serif-Bold' })));
+    const pdf = { pdfText: sizes.map(([t]) => `${t}\n${body(t)}`).join('\n'), pageWords: (p: number) => (p === 1 ? words : undefined), name: 'Mill.pdf', hash: 'h' };
+    await startBuild({ markdown, source: SOURCE, pdf }, io);
+
+    const sort = disk.prompts[kinds(disk, 'build-sort')[0].id];
+    expect([...sort.matchAll(/^s\d{3} \| level (\d)(?:, page \d+)? \| (.+)$/gm)].map((m) => [m[2], Number(m[1])])).toEqual([
+      ['The Mill', 1], ['Upper Floor', 2], ['Grain Bins', 3], ['North Bin', 4], ['False Bottom', 5], ['The Weir', 1], ['Sluice', 2],
+    ]);
+    expect(disk.source!.markdown).toContain('\n## Upper Floor\n');
+    expect(disk.source!.converted!.book!.filter((s) => (s.entries as unknown[]).length).map((s) => s.name)).toEqual(['The Mill', 'The Weir']);
+    // A later step cuts the same sections out of the kept text.
+    answer(disk, { typeOf: (h) => (h === 'False Bottom' ? 'item' : 'book') });
+    await checkBuildReplies(SOURCE.file, io);
+    const ask = disk.prompts[kinds(disk, 'build-convert')[0].id];
+    expect(ask).toContain('=== SECTION s004: False Bottom ===');
   });
 
   it('a creature section names the spell the converter read in it', async () => {

@@ -175,6 +175,65 @@ export function swapTitledTables(
   return out;
 }
 
+/** A roll table's title without its die: "Lost Cellars (1d20)" is "Lost Cellars". */
+const withoutDie = (title: string): string =>
+  title.replace(/\s*\((?:1)?d\d+\)\s*$/, '');
+
+/** Whether a table rolls `die` ("d20"): its first column says so, or is a bare roll column over numbers. */
+function rollsDie(t: unknown, die: string): t is Obj {
+  if (!isObj(t) || t.type !== 'table' || !Array.isArray(t.colLabels))
+    return false;
+  const first = plain(t.colLabels[0] ?? '');
+  if (new RegExp(`^(?:1 ?)?${die}\\b`).test(first)) return true;
+  return (
+    /^(?:roll|result|die|dice)?$/.test(first) &&
+    ((t.rows as unknown[][]) ?? []).every(
+      (r) =>
+        Array.isArray(r) && /^\d+(?:\s*[-–]\s*\d+)?$/.test(String(r[0]).trim()),
+    )
+  );
+}
+
+/**
+ * Takes the die off a heading over its roll table ("Lost Cellars (1d20)"):
+ * it is the table's first column's label, as the official books write it. A
+ * heading with nothing under it but the table becomes the table's caption;
+ * one with text too stays a heading. Returns the titles changed.
+ */
+export function dieOffHeadings(data: unknown[]): string[] {
+  const done: string[] = [];
+  const walk = (list: unknown[]) => {
+    list.forEach((x, i) => {
+      if (!isObj(x)) return;
+      const inner = Array.isArray(x.entries) ? (x.entries as unknown[]) : [];
+      const die =
+        x.type === 'entries' && typeof x.name === 'string'
+          ? /\((?:1)?(d\d+)\)\s*$/.exec(x.name)?.[1]
+          : undefined;
+      const tables = die ? inner.filter((t) => rollsDie(t, die)) : [];
+      if (die && tables.length) {
+        const title = withoutDie(String(x.name));
+        for (const t of tables as Obj[]) {
+          const labels = t.colLabels as unknown[];
+          // a d100 numbered from 00 keeps its own roll ("{@dice 1d100-1|d100}")
+          if (!String(labels[0]).startsWith('{@')) labels[0] = die;
+        }
+        done.push(title);
+        const t = inner[0] as Obj;
+        if (inner.length === 1 && !t.caption) {
+          const { type, ...rest } = t;
+          list[i] = { type, caption: title, ...rest };
+          return;
+        }
+        x.name = title;
+      }
+      for (const k of KIDS) if (Array.isArray(x[k])) walk(x[k] as unknown[]);
+    });
+  };
+  walk(data);
+  return done;
+}
+
 /** A row's text with its name as a bold lead-in ("**Lucky Find!** You …"). */
 function rowText(r: RollTable['rows'][number]): string {
   if (!r.name) return r.text;
@@ -556,7 +615,7 @@ export function placeRollTables(
         );
         continue;
       }
-      neu.caption = `${t.head} (d${t.die})`;
+      neu.caption = withoutDie(t.head);
       const [v, j] = spot as [unknown[], number];
       v.splice(j, 0, neu);
       where = 'after its introduction';

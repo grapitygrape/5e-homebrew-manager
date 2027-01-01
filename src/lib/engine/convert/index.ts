@@ -77,7 +77,7 @@ import { Report } from './report.ts';
 import { parseSpells, type SpellJson } from './spells.ts';
 import { StatblockReader, type Monster } from './statblock.ts';
 import { Tagger, unresolvedLines } from './tagger.ts';
-import { placeRollTables } from './book-tables.ts';
+import { dieOffHeadings, placeRollTables } from './book-tables.ts';
 import {
   dnTables,
   rollTables,
@@ -694,6 +694,10 @@ export function convertBook(input: ConvertInput): ConvertResult {
       ...spell,
     ],
   });
+  for (const t of dieOffHeadings(book))
+    tableLog.push(
+      `'${t}': the die taken off the heading, as it is the roll table's first column's label`,
+    );
   report.section('Book text: tables', tableLog);
   report.section('Roll tables', rollLog);
   for (const x of rollLog) if (/no place found/.test(x)) report.need(x);

@@ -471,6 +471,35 @@ describe('chapters that read as chapters (decision 63)', () => {
     ]);
   });
 
+  it('takes the sections from the level under the chapters when that is where they are', () => {
+    const md = [
+      '# Chapter 1: The Mill',
+      '## Upper Floor',
+      '### Grain Bins',
+      '#### Rats',
+      '## Lower Floor',
+      '# Chapter 2: The Weir',
+      '## Sluice',
+      // a section at the chapters' own level holds the level under it, as before
+      '# Closing Words',
+      '## Thanks',
+      '## Appendix A: Maps',
+      '### Map Key',
+    ];
+    expect(markdownOutline(md).outline.map((o) => [o.level, o.title])).toEqual([
+      [1, 'Chapter 1: The Mill'],
+      [2, 'Upper Floor'],
+      [3, 'Grain Bins'],
+      [2, 'Lower Floor'],
+      [1, 'Chapter 2: The Weir'],
+      [2, 'Sluice'],
+      [2, 'Closing Words'],
+      [3, 'Thanks'],
+      [1, 'Appendix A: Maps'],
+      [2, 'Map Key'],
+    ]);
+  });
+
   it('falls back on the level rule with fewer than two, and a level the config names wins', () => {
     expect(markdownOutline(['# Chapter 1: Alone', '## A', '# B']).rule).toBe(
       'level',

@@ -46,7 +46,7 @@ import { advanceBuild, reopenFoundry } from './build-run/advance.ts';
 import { checkBuildReplies } from './build-run/check-replies.ts';
 import { enterConvert } from './build-run/enter-convert.ts';
 import { apiBuildIo, type BuildIo, type PdfFacts } from './build-run/io.ts';
-import { readBook, statblockNameLines } from './build-run/read-book.ts';
+import { readBook, statblockNameLines, withPdfLevels } from './build-run/read-book.ts';
 import { callState, CONVERTED_PROPS, nowIso, outlineFor, saveBuild } from './build-run/run-state.ts';
 
 export type { BuildResult } from '#lib/engine/build/index.ts';
@@ -74,16 +74,18 @@ export async function startBuild(
   input: StartInput,
   io: BuildIo = apiBuildIo,
 ): Promise<{ file: string; stage: BuildStage }> {
-  const { markdown, source, pdf } = input;
+  const { source, pdf } = input;
   const problems = sourceProblems(source, await io.list(), await io.sourceIds?.());
   if (problems.length) throw new Error(problems.join(' '));
   // Starting again would write a fresh state over the run's own.
   if ((await io.state(source.file)).build)
     throw new Error(`A run for ${source.file} already exists. Open it from the list on Build New Source.`);
 
+  const leveled = withPdfLevels(input.markdown, pdf);
+  const markdown = leveled ?? input.markdown;
   const { converted, notes, refs, pageOffset } = await readBook(markdown, pdf, source, io);
   const creatureLines = statblockNameLines(outlineText(markdown).split('\n'), refs, source);
-  const outline = outlineOf(markdown, { creatureLines, spellLines: [] }, source.full, pdf?.pdfText);
+  const outline = outlineOf(markdown, { creatureLines, spellLines: [] }, source.full, pdf?.pdfText, leveled === null ? undefined : 6);
 
   // The brew doesn't exist (checked above), so anything in its folder is an
   // older brew's: its overlay would be applied to this one.
@@ -105,8 +107,9 @@ export async function startBuild(
   const build: BuildState = {
     stage: 'sort',
     source,
-    inputHash: textHash(markdown),
+    inputHash: textHash(input.markdown),
     ...(pdf ? { pdf: { name: pdf.name, hash: pdf.hash } } : {}),
+    ...(leveled === null ? {} : { levelsFromPdf: true as const }),
     types: {},
     calls: {},
     failed: [],

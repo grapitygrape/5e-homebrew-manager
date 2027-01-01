@@ -70,6 +70,8 @@ export interface BuildState {
   /** Fingerprint of the input, to tell a changed paste from the same one. */
   inputHash: string;
   pdf?: { name: string; hash: string };
+  /** The heading levels were restored from the PDF when the run started, so every level starts a section. */
+  levelsFromPdf?: true;
   /** Section id to its sorted type. */
   types: Record<string, SectionType>;
   /** The class and subclass sections where one begins, as the sort said: requests split there, not inside one. */

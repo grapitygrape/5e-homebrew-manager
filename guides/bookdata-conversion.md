@@ -68,7 +68,7 @@ Other entry types you will use inside `data`:
 
 - **`image`** — `{ "type": "image", "href": { "type": "external", "url": "https://…webp" }, "credit": "Artist" }`. The `href` follows the same internal/external rules as a book `cover`.
 - **`list`** — `{ "type": "list", "items": ["…", { "type": "item", "name": "Trait", "entries": ["…"] }] }`.
-- **`table`** — `{ "type": "table", "caption": "…", "colLabels": [...], "colStyles": [...], "rows": [[...]] }`.
+- **`table`** — `{ "type": "table", "caption": "…", "colLabels": [...], "colStyles": [...], "rows": [[...]] }`. A roll table's title has no die in it: a heading "Lost Cellars (1d20)" over its table is `"caption": "Lost Cellars"` with `"d20"` as the first of `colLabels`.
 - **`inset` / `insetReadaloud`** — a sidebar / boxed read-aloud block with `name` and `entries`.
 - **`quote`** — `{ "type": "quote", "entries": ["…"], "by": "Speaker" }`.
 - **`wrapper`** — passes styling/data through to a child entry without rendering a block of its own: `{ "type": "wrapper", "wrapped": { … }, "data": { "rd-my-flag": true } }`. To wrap several entries in one go, use `wrappeds` (an array) instead of `wrapped` — a wrapper takes one or the other, never both.

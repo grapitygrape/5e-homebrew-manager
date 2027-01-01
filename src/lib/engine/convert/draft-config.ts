@@ -502,6 +502,8 @@ export function suggestBoxes(
         /with (?:the following|these) (?:changes|modifications)/i.test(l))
     ))
       return;
+    // a rule about copying ("Another creature can't use the game statistics of …") is no copy
+    if (/\b(?:can['’]t|cannot) use the (?:game )?statistics/i.test(l)) return;
     const foot = footnoteBox(lines, i);
     if (foot) {
       if (!seen.has(foot.name)) {

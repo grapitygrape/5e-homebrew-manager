@@ -289,8 +289,10 @@ export interface MarkdownOutline {
  * alike as `#`). When the book has at least two "Chapter N" headings, a
  * "Part N" heading is a section in one, not a chapter; a label seen twice
  * (a contents page set as headings) is the chapter at the one with the most
- * lines under it. The other headings at the chapters' level or above open
- * top-level sections, one level below subsections. Otherwise the level rule
+ * lines under it. A chapter's top-level sections are the headings one level
+ * under it, and in a book whose sections are written at the chapters' own
+ * level, those; the headings one level under a section are its subsections.
+ * Otherwise the level rule
  * (`headingLevels`, `headingOutline`).
  */
 export function markdownOutline(
@@ -324,15 +326,19 @@ export function markdownOutline(
         ...heads.filter((h) => chosen.has(h.line)).map((h) => h.level),
       );
       const outline: OutlineAnchor[] = [];
+      let chapter = base;
+      // the heading level of the section open in this chapter
+      let section: number | null = null;
       for (const h of heads) {
-        if (chosen.has(h.line))
+        if (chosen.has(h.line)) {
           outline.push({ title: names.get(h.line)!, level: 1, line: h.line });
-        else if (h.level <= base + 1)
-          outline.push({
-            title: h.title,
-            level: h.level <= base ? 2 : 3,
-            line: h.line,
-          });
+          chapter = h.level;
+          section = null;
+        } else if (h.level <= Math.max(base, section ?? chapter + 1)) {
+          outline.push({ title: h.title, level: 2, line: h.line });
+          section = h.level;
+        } else if (section != null && h.level === section + 1)
+          outline.push({ title: h.title, level: 3, line: h.line });
       }
       return {
         outline,

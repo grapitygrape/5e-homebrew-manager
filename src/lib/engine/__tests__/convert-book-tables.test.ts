@@ -10,6 +10,7 @@ import { describe, it, expect } from 'vitest';
 import {
   Tagger,
   convertBook,
+  dieOffHeadings,
   placeRollTables,
   rollTableEntry,
   swapTitledTables,
@@ -272,7 +273,7 @@ describe('placeRollTables', () => {
     placeRollTables(data, [roll('Weather', 4, WEATHER)]);
     expect(data[0].entries[1]).toMatchObject({
       type: 'table',
-      caption: 'Weather (d4)',
+      caption: 'Weather',
     });
     expect(data[0].entries[2]).toBe('Then travel.');
   });
@@ -350,6 +351,44 @@ const line = (text: string, x0: number, y0: number) => {
   });
 };
 
+describe('dieOffHeadings', () => {
+  const table = (label: string) => ({
+    type: 'table',
+    colLabels: [label, 'Cellar'],
+    rows: [
+      ['1-3', 'Flooded.'],
+      ['4', 'Dry.'],
+    ],
+  });
+  const under = (...entries: unknown[]) => [
+    { type: 'section', name: 'Cellars', entries: [{ type: 'entries', name: 'Lost Cellars (1d4)', entries }] },
+  ];
+
+  it('makes a heading over nothing but its roll table the caption, the die the column’s label', () => {
+    for (const label of ['d4', '1d4', 'Roll']) {
+      const data = under(table(label));
+      dieOffHeadings(data);
+      expect(data[0].entries).toEqual([{ ...table('d4'), caption: 'Lost Cellars' }]);
+    }
+  });
+
+  it('keeps a heading with text of its own, without the die', () => {
+    const data = under('Roll when the party digs.', table('d4'));
+    dieOffHeadings(data);
+    expect(data[0].entries).toEqual([
+      { type: 'entries', name: 'Lost Cellars', entries: ['Roll when the party digs.', table('d4')] },
+    ]);
+  });
+
+  it('leaves a heading whose die no table under it rolls', () => {
+    for (const body of ['Roll for it.', { ...table('Depth'), rows: [['Shallow', 'Dry.']] }, table('d6')]) {
+      const data = under(body);
+      dieOffHeadings(data);
+      expect(data).toEqual(under(body));
+    }
+  });
+});
+
 describe('convertBook: roll tables in the book text', () => {
   const page = [
     word('Weather', 50, 100, 14),
@@ -375,7 +414,8 @@ describe('convertBook: roll tables in the book text', () => {
       sections: {},
     });
     const json = JSON.stringify(r.book);
-    expect(json).toContain('"colLabels":["d4","Weather"]');
+    expect(json).toContain('"caption":"Weather","colLabels":["d4","Weather"]');
+    expect(json).not.toContain('(1d4)');
     expect(json).not.toContain('1 It pours all day long. 2');
     expect(r.report.sections.get('Roll tables')?.[0]).toMatch(
       /^roll table Weather \(d4, p1\): /,

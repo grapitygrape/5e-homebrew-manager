@@ -303,6 +303,16 @@ describe('creatures built from others', () => {
       '2 creature(s) written as changes to another creature ("Replace the <creature>\'s … with …")',
     ]);
   });
+  it('takes a rule about copying for no creature', () => {
+    const r = draftBookConfig({
+      markdown:
+        "### Unique\nAnother creature can't use the game statistics of an Elder Rat using magic.\n### Mara\nMara uses the game statistics of a mage.",
+      pdfText: 'Nothing here.',
+      outline: [],
+      fileName: 'Rats',
+    });
+    expect(r.config.modifications?.boxes?.map((b) => b.name)).toEqual(['Mara']);
+  });
   it("escapes as Python's re.escape does", () => {
     expect(pyEscape("Mara's Crew-2 (big)")).toBe(
       "Mara's\\ Crew\\-2\\ \\(big\\)",

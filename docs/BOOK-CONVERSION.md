@@ -135,6 +135,10 @@ hand, or from any other source that follows the format in 5e-markdown's
    replaces holds every word of the row and more; a markdown table's cells
    aren't used, since joined they mix the columns. The report's "Book text:
    tables" and "Roll tables" sections say where each went.
+   Last, the die comes off a heading over its roll table ("Lost Cellars
+   (1d20)"), as it is the first column's label: a heading over nothing but
+   the table becomes its caption, one with text too stays a heading
+   (`dieOffHeadings`).
 
 `assembleBrew(result, config.book, { now, today })` (`brew.ts`) then makes the
 homebrew file: `_meta`, the book's or adventure's index record and its text,
@@ -214,9 +218,11 @@ that marker copies from the page art is dropped) start the chapters when
 the book has at least two of them, at whatever level marker gave them; when
 it has two "Chapter N" headings, a "Part N" heading is a section in a
 chapter, and a label seen twice (a contents page set as headings) is the
-chapter at the one with the most lines under it. The other headings at the
-chapters' level or above open top-level sections, one level below
-subsections. Otherwise the level rule: a chapter at each heading of
+chapter at the one with the most lines under it. A chapter's top-level
+sections are the headings one level under it ("# Chapter 1: The Mill",
+"## Upper Floor"); in a book whose sections are written at the chapters'
+own level, as marker writes them, those are. The headings one level under a
+section are its subsections. Otherwise the level rule: a chapter at each heading of
 `sections.chapterLevel`, a top-level section one level below and a
 subsection two below. Left out (`null`), the named rule is tried first,
 then the highest level that appears more than once (`headingLevels`); a
@@ -268,11 +274,16 @@ keeps its level; text is never changed and no heading added or removed.
 On the test books every bookmarked heading gets its bookmark's level (A
 173 of 173 matched, B 339, C 54; marker's levels agreed for 34, 48, 40),
 and the level-1 headings are 11, 18 and 3 instead of 119, 1,339 and 20
-(the books have 18, 17 and 4 top-level bookmarks). `convertBook` doesn't pass it yet: configs name heading levels in
-their patterns (`"start": "^#### Name"`, variant `stop`s), drafted from
-marker's levels, and re-levelled markdown misses them (A lost 9 creatures
-built from others until the patterns allowed any level), an open
-question for the maintainer.
+(the books have 18, 17 and 4 top-level bookmarks). Build New Source
+does this once, when a run starts with a PDF (`withPdfLevels`), and keeps
+the text that way, so the draft, the sort and the converter see the same
+levels. Given the PDF's page text (`pageTexts`) the headings are looked for
+on the page their own lines are printed on, as some exports have no page
+spans, or stop writing them. A run with restored levels starts a section at
+every heading level (`levelsFromPdf`); others stop at `####`, as an export
+marks bold words below that. `convertBook` itself changes no levels: a
+config written by hand names them in its patterns (`"start": "^#### Name"`),
+so it goes with the text it was drafted from.
 
 The `Tagger` holds the reference names (`RefNames`, from the site data
 through `refNamesFromSite`), the edition (a 2024 book links to

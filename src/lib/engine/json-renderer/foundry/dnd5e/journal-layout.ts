@@ -83,6 +83,8 @@ export interface EntryPlan {
   /** Its text as written: the chapter's before its first section, or the
    * section's; with anything unnamed after it in the chapter. */
   entries: unknown[];
+  /** Those of a section's `entries` that come after it in the chapter. */
+  fromChapter?: Set<unknown>;
   pages: PagePlan[];
 }
 
@@ -240,6 +242,7 @@ export function planBook(book: ResolvedBook): BookPlan {
     for (const e of Array.isArray(top?.entries) ? top.entries : [top]) {
       if (!isSection(e)) {
         holder.entries.push(e);
+        if (holder !== chapter) (holder.fromChapter ??= new Set()).add(e);
         loose(e);
         continue;
       }

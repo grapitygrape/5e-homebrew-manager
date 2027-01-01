@@ -1,6 +1,6 @@
 /**
  * engine/build/outline.ts — the book as a list of sections, one per heading
- * (`#` to `####`), each with the page, two lead lines and the size. The sort
+ * (`#` to `####`, or to `######` when its levels come from the PDF), each with the page, two lead lines and the size. The sort
  * request shows a model this outline, not the text. Pure.
  */
 import { linePages, repairMarkdown } from '#lib/engine/markdown/index.ts';
@@ -26,7 +26,9 @@ export interface OutlineSection {
   found?: 'creature' | 'spell';
 }
 
-const HEADING = /^(#{1,4})\s+(.*?)\s*#*\s*$/;
+const HEADING = /^(#{1,6})\s+(.*?)\s*#*\s*$/;
+/** As deep as an export's own heading levels are trusted: below this it marks bold words too. */
+const EXPORT_DEPTH = 4;
 /**
  * A record's own line an export marked as a heading: a bold label ("**Classes:** Inventor"), a prerequisite or a
  * spell's level line in italics. It belongs to the section above, so it starts none.
@@ -55,12 +57,14 @@ const sectionId = (n: number): string => `s${String(n).padStart(3, '0')}`;
  * Takes the RAW paste: `found` holds line numbers in `outlineText(raw)` of
  * the same paste (not the raw lines) of detected statblocks and spells; a section holding one is marked, a creature winning over a spell.
  * `pdfText` (pages split by form feeds) places the lines on pages when the paste has no page spans.
+ * `depth`: the deepest heading that starts a section; 6 when the levels were restored from the PDF.
  */
 export function outlineOf(
   markdown: string,
   found?: { creatureLines: number[]; spellLines: number[] },
   name = 'Untitled',
   pdfText?: string,
+  depth = EXPORT_DEPTH,
 ): OutlineSection[] {
   const lines = outlineText(markdown).split('\n');
   const pages = linePages(lines, undefined, pdfText?.split('\f'));
@@ -71,7 +75,7 @@ export function outlineOf(
     if (FENCE.test(line)) fenced = !fenced;
     if (fenced) return;
     const m = HEADING.exec(line);
-    if (m && !OWN_LINE.test(clean(m[2]))) heads.push({ line: i, level: m[1].length, heading: clean(m[2]), real: true });
+    if (m && m[1].length <= depth && !OWN_LINE.test(clean(m[2]))) heads.push({ line: i, level: m[1].length, heading: clean(m[2]), real: true });
   });
 
   // Text before the first heading counts only when it says something.

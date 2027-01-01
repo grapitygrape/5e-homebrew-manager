@@ -27,7 +27,7 @@
  */
 import type { RepairLog } from '../log.ts';
 import { anchorBookmarks } from '../headings.ts';
-import { linePages, type MetaHeading } from '../pages.ts';
+import { linePages, pagesFromText, type MetaHeading } from '../pages.ts';
 import type { Bookmark, PdfWord } from '../pdf/types.ts';
 import { headingText, stripInline, titleKey } from '../text.ts';
 
@@ -38,6 +38,12 @@ export interface HeadingLevelInput {
   bookmarks?: Bookmark[];
   /** marker's `_meta.json` table_of_contents: line pages without page markers, and levels when it gives them. */
   meta?: MetaHeading[];
+  /**
+   * The PDF's page text (`pageTexts[0]` is page 1). With it each heading is
+   * looked for on the page its own lines are printed on: an export's page
+   * spans can be missing, or stop for whole chapters.
+   */
+  pageTexts?: string[];
 }
 
 /** Sizes closer than this (points) count as the same size. */
@@ -180,6 +186,10 @@ function levelsFromPdf(
   }
   unanchored.sort((a, b) => a[0] - b[0]);
   const minLevel = anchored.length ? 2 : 1;
+  const largest = [...printed.values()].reduce<Printed | undefined>(
+    (a, b) => (a && a.size >= b.size ? a : b),
+    undefined,
+  );
   type Open = {
     level: number;
     printed?: Printed;
@@ -227,9 +237,11 @@ function levelsFromPdf(
         break;
       }
     }
+    // nothing above it yet, but the book prints larger headings further on: those are the top level
+    const top = !stack.length && compare(p, largest) < 0 ? 2 : minLevel;
     const level = Math.min(
       6,
-      Math.max(minLevel, sibling ?? (stack[stack.length - 1]?.level ?? 0) + 1),
+      Math.max(top, sibling ?? (stack[stack.length - 1]?.level ?? 0) + 1),
     );
     open({ level, printed: p, block });
     levels.set(i, level);
@@ -263,6 +275,18 @@ function levelsFromMeta(
   return levels;
 }
 
+/** The page of each line: from the PDF's page text when it holds the book's lines, else as `linePages` gives it. */
+function headingPages(
+  lines: string[],
+  input: HeadingLevelInput,
+): { pages: number[]; source: string } {
+  if (input.pageTexts?.length) {
+    const t = pagesFromText(lines, input.pageTexts);
+    if (t.anchored) return { pages: t.pages, source: 'text' };
+  }
+  return linePages(lines, input.meta);
+}
+
 /**
  * Give each heading the level the book prints it at (see the top of this
  * file): from the PDF's words and bookmarks when `input.words` is given,
@@ -277,7 +301,7 @@ export function relevelHeadings(
   const lines = md.split('\n');
   const heads = lines.flatMap((l, i) => (HEADING.test(l) ? [i] : []));
   if (!heads.length) return md;
-  const lp = linePages(lines, input.meta);
+  const lp = headingPages(lines, input);
   let levels = new Map<number, number>();
   let printed = new Map<number, Printed>();
   let from = '';

@@ -240,7 +240,7 @@ export function insideNames(
     const repeats =
       (count.get(`${t.source}|${name}`.toLowerCase()) ?? 0) > 1 ||
       !free(t.source, name);
-    if (repeats && !t.from && !t.placed.table.caption) {
+    if (repeats && !t.from) {
       const heads = t.placed.headings.filter((h) => h && h !== name);
       const outer =
         t.owner !== name ? t.owner : (heads.at(-1) ?? t.chapter ?? '');
@@ -451,8 +451,18 @@ export function tablesToFoundry(
   // Named and qualified by the chapter's or section's entry, as one text.
   for (const plan of filePlans(brew))
     for (const c of plan.chapters)
-      for (const e of c.entries)
-        inside(e.entries, e.name, plan.source, undefined, false, c.name);
+      for (const e of c.entries) {
+        // A captioned table after a section is the chapter's, not that section's.
+        const own = (x: unknown) =>
+          !!e.fromChapter?.has(x) && !!(x as Obj | null)?.caption;
+        const of = (owner: string, entries: unknown[]) =>
+          inside(entries, owner, plan.source, undefined, false, c.name);
+        of(
+          e.name,
+          e.entries.filter((x) => !own(x)),
+        );
+        of(c.name, e.entries.filter(own));
+      }
   // The same table under the same name twice is written once.
   const once = new Set<string>();
   const unique = pending.filter((t) => {
