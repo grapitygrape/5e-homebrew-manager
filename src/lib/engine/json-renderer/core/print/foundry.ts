@@ -184,9 +184,18 @@ function block(b: Block, first: string): string {
       const caption = b.caption?.length
         ? `<caption>${foundryInline(b.caption)}</caption>`
         : '';
-      const labels = b.columns.some((c) => c.label.length)
-        ? `<thead><tr>${b.columns.map((c) => `<th>${foundryInline(c.label)}</th>`).join('')}</tr></thead>`
+      // Titles over groups of columns, a row each (wider groups first).
+      const titles = [...(b.outerGroups ?? []), ...(b.groups ? [b.groups] : [])]
+        .filter((row) => row.some((g) => g.label.length))
+        .map(
+          (row) =>
+            `<tr>${row.map((g) => `<th${g.span > 1 ? ` colspan="${g.span}"` : ''}>${foundryInline(g.label)}</th>`).join('')}</tr>`,
+        )
+        .join('');
+      const names = b.columns.some((c) => c.label.length)
+        ? `<tr>${b.columns.map((c) => `<th>${foundryInline(c.label)}</th>`).join('')}</tr>`
         : '';
+      const labels = titles || names ? `<thead>${titles}${names}</thead>` : '';
       const rows = b.rows
         .map((r) => `<tr>${r.map((c) => `<td>${cell(c)}</td>`).join('')}</tr>`)
         .join('');

@@ -1255,25 +1255,6 @@ function traits(
   return out;
 }
 
-/** Core traits, the way a class's opening table prints them. */
-function coreTraits(r: ClassReading): string {
-  const rows: string[] = [];
-  const abilities = r.primaryAbility.value.map((a) => a.toUpperCase());
-  if (abilities.length)
-    rows.push(
-      `<strong>Primary Ability.</strong> ${abilities.join(r.primaryAbility.all ? ' and ' : ' or ')}`,
-    );
-  if (r.hitDie)
-    rows.push(
-      `<strong>Hit Point Die.</strong> d${r.hitDie} per ${r.name} level`,
-    );
-  if (r.saves.length)
-    rows.push(
-      `<strong>Saving Throw Proficiencies.</strong> ${r.saves.map((a) => a.toUpperCase()).join(', ')}`,
-    );
-  return rows.map((x) => `<p>${x}</p>`).join('');
-}
-
 /** A class's starting equipment, and the gold offered instead. */
 function classEquipment(
   rec: Entity,
@@ -1379,7 +1360,8 @@ function classDocs(
     name: r.name,
     type: 'class',
     system: {
-      description: { value: coreTraits(r), chat: '' },
+      // Its page and lore go in last (`record-lore.ts`).
+      description: { value: '', chat: '' },
       source: source(ctx, rules, r.page),
       identifier: r.identifier,
       levels: 1,

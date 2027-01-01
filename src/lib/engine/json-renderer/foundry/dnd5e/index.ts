@@ -541,9 +541,11 @@ export function exportForFoundry(
         );
       }
       const index = fluff.get(prop)!;
-      return prop === 'itemFluff'
-        ? itemFluff(rec as Rec, index)
-        : fluffOf(rec as Rec, prop, index);
+      const find = (r: Rec) =>
+        prop === 'itemFluff' ? itemFluff(r, index) : fluffOf(r, prop, index);
+      // Lore of its name and source is its own, also when the creator
+      // didn't mark the record as having any.
+      return find(rec as Rec) ?? find({ ...rec, hasFluff: true });
     },
     // Refs are case-insensitive ("alert|xphb").
     hasRecord: (prop, name, source) =>
