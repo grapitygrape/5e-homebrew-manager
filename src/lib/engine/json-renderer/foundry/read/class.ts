@@ -142,6 +142,8 @@ export interface SlotOverride {
   slot: string;
   /** The scale that holds the count by level; null for never any. */
   scale: string | null;
+  /** The level the scale starts at, when that isn't 1st: none before it. */
+  from?: number;
 }
 
 export interface ClassReading {
@@ -576,11 +578,13 @@ function slotMismatch(
   if (!differ.length) return null;
   const scales: ScaleReading[] = [];
   const slots: SlotOverride[] = [];
-  // From 1st level on: a formula has to find a value at every level.
   const counted = (slot: string, s: ScaleReading | null) => {
     const any = !!s && Object.values(s.values).some((v) => v !== 0);
-    if (any) scales.push({ ...s, values: { 1: 0, ...s.values } });
-    slots.push({ slot, scale: any ? s.identifier : null });
+    if (!any) return void slots.push({ slot, scale: null });
+    scales.push(s);
+    // Each step is one the player confirms, so none says "None to 0".
+    const from = Math.min(...Object.keys(s.values).map(Number));
+    slots.push({ slot, scale: s.identifier, ...(from > 1 && { from }) });
   };
   let level = '';
   if (pact) {

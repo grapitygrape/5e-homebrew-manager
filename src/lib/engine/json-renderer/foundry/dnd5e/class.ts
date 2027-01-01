@@ -761,11 +761,29 @@ const ownSlots = (id: string, identifier: string, slots: SlotOverride[]) => ({
   ...itemEffect(
     id,
     'Spell Slots',
-    slots.map(({ slot, scale }) => ({
-      key: `system.spells.${slot}.override`,
-      type: 'override' as const,
-      value: scale ? `@scale.${identifier}.${scale}` : '0',
-    })),
+    slots.flatMap(({ slot, scale, from }) => {
+      const set = (value: string, conditions?: string) => ({
+        key: `system.spells.${slot}.override`,
+        type: 'override' as const,
+        value,
+        ...(conditions && { conditions }),
+      });
+      if (!scale) return [set('0')];
+      const count = `@scale.${identifier}.${scale}`;
+      if (!from) return [set(count)];
+      // An error before the scale's first step: 0 until then.
+      return [
+        set('0'),
+        set(
+          count,
+          JSON.stringify({
+            k: `classes.${identifier}.levels`,
+            o: 'gte',
+            v: from,
+          }),
+        ),
+      ];
+    }),
     true,
   ),
   description:

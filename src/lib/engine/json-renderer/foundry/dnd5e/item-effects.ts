@@ -33,6 +33,8 @@ export interface EffectChange {
   key: string;
   value: string;
   type: 'add' | 'upgrade' | 'override' | 'multiply';
+  /** When it counts, as dnd5e's filter in JSON; always when left out. */
+  conditions?: string;
 }
 
 const SPEEDS: SpeedMode[] = ['walk', 'burrow', 'climb', 'fly', 'swim'];
