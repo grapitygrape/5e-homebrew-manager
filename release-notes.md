@@ -1,22 +1,64 @@
-# Unreleased
+# v0.22.0
 
-- Prepare no longer overwrites homebrew files you've edited. It only replaces a file that matches a version in the homebrew repo's history.
-- Manage Homebrew Files: click a file to open it, see what it holds in plain words, and filter by Local only, Edited or Outdated against the homebrew repo.
-- Update from repo: bring the homebrew repo's changes into a file you've edited. Your edits stay, you decide anything you both changed, and Undo puts the previous version back.
-- The site's first visit downloads about 60% less: homebrew and books are saved for offline use when a page first loads them. Each has a switch under Customize Site, Smaller offline cache.
-- Site pages open faster when the site has a lot of homebrew, most of all the home page.
-- Homebrew no longer disappears from the site when GitHub can't be reached.
-- Returning visitors see new homebrew prices, blocklist changes and removed homebrew after a publish.
-- The browser's own search box for the site searches your site, using the site address in Settings.
-- Publish leaves out the site's tests, source zips and other files visitors never load.
-- Conversion Guides: 32 new guides, so every homebrew type you can write has one (character options, facilities, cults and boons, objects, languages, diseases, statuses, skills, senses, encounter and name tables, spell lists, item lookups and more). Every guide has examples, checked against the schema.
-- Schema Reference has a Foundry tab: the Foundry (dnd5e) documents homebrew becomes, field by field, with the homebrew field each comes from and an example.
-- Conversion Guides and Schema Reference list types under headings (Items, Spells, Creatures, Characters, Rules and reference, World and adventure). So does Pick types in the conversion wizard.
-- Lists: send a creatures list to a Wild Shape, Polymorph or summon activity in Foundry, on a world item or one an actor owns.
-- Lists: an items list sent to an actor makes a working Item Piles merchant, with the prices the Lists page shows. New merchant makes one from the Send dialog. Groups and encounters are targets too.
-- Lists: fixes to sends found against a live world: prices, scroll counts, encounters, containers, entries your replacement rules swap, and services that sold only once. Bridge 1.18.0.
-- Homebrew File Builder: the outline beside the editor shows on narrower windows, and the menu starts collapsed there to leave it room. A collapsed menu opens when you hover over it, on any page.
-- Replace Content only warns about a mapping when its replacement is blocked. Blocking just the original is fine: links to it still open the new version.
+- Public release with improved file management and editor UI.
+- Improved conversion wizard content handling and workflow.
+- More conversion guides and schema references.
+- Foundry Bridge 1.20.0
+
+# v0.21.0
+
+- Translate content to Foundry and update it to match Foundry's latest schema, for testing.
+- Check a whole homebrew file with AI and undo its fixes.
+- Choose whether to link to existing content in your world or create a new copy.
+
+# v0.20.0
+
+- Send to Foundry: translate, look over and send from one page, with a second AI read that checks each result against its text.
+- Send only the entries you pick, or a single one.
+- Replace Content rules apply to what you send.
+- Build New Source can start from an existing homebrew file.
+
+# v0.19.0
+
+- The AI model now translates magic items, spells, backgrounds and creatures from their text.
+- 32 new Conversion Guides, so every homebrew type has one, with examples.
+- Conversion Guides and Schema Reference group types under headings.
+- Send creature lists to Wild Shape, Polymorph and summon activities, and item lists as Item Piles merchants.
+- Fixes to list sends: prices, scroll counts, encounters, containers and services.
+
+# v0.18.0
+
+- Manage Homebrew Files: open in one click, see what a file holds, and filter by Local only, Edited or Outdated.
+- Update an edited file from the homebrew repo, keeping your edits, with Undo.
+- Prepare no longer overwrites files you've edited.
+- Smaller offline cache and faster site pages; publishing shows visitors the new content.
+- Homebrew stays on the site when GitHub can't be reached.
+- Better file manager and editor layout, and item pictures copied into Foundry as icons.
+
+# v0.17.0
+
+- Answer conversion requests with your own coding agent or an OpenAI-compatible API.
+- Fix issues, Check content and the conversion wizard run with your agent, with review and history.
+- Build New Source in four steps, with a summary of notes, record previews and change requests.
+- Requires Node 24 or later.
+
+# v0.16.0
+
+- Build New Source: turn a PDF or markdown book into a homebrew file.
+- Measures how much of the book each run keeps and holds a big loss for your approval.
+- Bundles the SRD 5.1 and 5.2, so no site data is needed to convert.
+- Replaces the Python conversion toolkit.
+
+# v0.15.0
+
+- Prepare for Foundry: an AI intake pass that fills in what a record needs to work in Foundry.
+- Ships an intake skill for Claude Code and chat.
+
+# v0.14.0
+
+- New content renderers, shared with the previews.
+- Schema Reference has a Foundry tab showing the dnd5e documents homebrew becomes.
+- Export to Foundry includes copies of official records, creature spells and gear.
 
 # v0.13.0
 
