@@ -20,6 +20,9 @@ use std::fs;
 use std::path::Path;
 
 const CSS_MARKER: &str = "/* HBM Custom Styles */";
+/// Compressed Sass ends main.css on `@layer vetools` with no semicolon, which
+/// swallows the next rule. An empty block finishes it, and is ignored otherwise.
+const CSS_CLOSER: &str = "{}";
 const NPM_STAMP_REL: &str = "node_modules/.hbm-npm-stamp";
 /// `--include=dev` because 5e's build tools (sass, esbuild, ...) are all
 /// devDependencies, which npm skips when NODE_ENV=production, as in Docker.
@@ -757,7 +760,7 @@ fn apply_module_css(
   let updated = if blocks.is_empty() {
     format!("{stripped}\n")
   } else {
-    format!("{stripped}\n\n{CSS_MARKER}\n{}\n", blocks.join("\n\n"))
+    format!("{stripped}\n\n{CSS_MARKER}\n{CSS_CLOSER}\n{}\n", blocks.join("\n\n"))
   };
 
   if dry_run {
@@ -1047,6 +1050,26 @@ mod tests {
     module.enabled = false;
     apply_module_css(&root, &[module], false, &mut Logger::new(None)).unwrap();
     assert_eq!(fs::read_to_string(&main).unwrap(), "body {}\n");
+  }
+
+  #[test]
+  fn module_css_survives_an_unfinished_layer_statement() {
+    let root = temp_dir("css-layer");
+    let module_dir = temp_dir("css-layer-module");
+    fs::create_dir_all(root.join("css")).unwrap();
+    fs::write(module_dir.join("a.css"), ".a { color: red; }\n").unwrap();
+    let main = root.join("css/main.css");
+    // As compressed Sass leaves it: the last statement has no semicolon.
+    fs::write(&main, "@layer vetools{body{}}@layer vetools/*# sourceMappingURL=main.css.map */\n").unwrap();
+    let def: ModuleFile = serde_json::from_value(json!({ "title": "A", "css": "a.css" })).unwrap();
+    let module = DeployModule { id: "a".into(), dir: module_dir.to_path_buf(), def, enabled: true, values: Map::new(), replaced_by: None };
+
+    // Twice, since a second run must not stack another closer.
+    for _ in 0..2 {
+      apply_module_css(&root, std::slice::from_ref(&module), false, &mut Logger::new(None)).unwrap();
+    }
+    let css = fs::read_to_string(&main).unwrap();
+    assert!(css.ends_with(&format!("*/\n\n{CSS_MARKER}\n{{}}\n/* A */\n.a {{ color: red; }}\n")), "{css}");
   }
 
   const PATCH_HEADER: &str = "Reskin exported from 5e-testing abc1234, built on upstream v1.0.0 (def5678)";

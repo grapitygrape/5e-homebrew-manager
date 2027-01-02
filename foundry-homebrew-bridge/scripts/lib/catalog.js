@@ -4,14 +4,14 @@
  * WHAT IT'S FOR
  *   Foundry's own compendium browser lists one compendium at a time, or every
  *   compendium with few filters. The manager's Browse Foundry page (and later a
- *   browser inside Foundry) shows everything the world has as one list. Each
+ *   browser inside Foundry) shows everything the world has as one tree. Each
  *   compendium entry, or each item or actor in the world, becomes a small flat
- *   row: what it is, its level or CR, rarity, school, where it comes from, and
- *   its UUID so it can be opened.
+ *   row: what it is, its level or CR, rarity, school, where it comes from, the
+ *   folders it's in, and its UUID so it can be opened.
  *
  * PURE
- *   No `game`, `ui` or `document`: the manager imports this file too (its
- *   tests and its grouping), so there's one implementation. `catalog.js` does
+ *   No `game`, `ui` or `document`: the manager's tests import this file too,
+ *   so there's one implementation. `catalog.js` does
  *   the reading in Foundry and hands each index entry to `catalogRow`.
  */
 
@@ -97,6 +97,7 @@ const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined)
  * @property {string} [book] the book the document names, if any
  * @property {string} [rules] "2014" or "2024", if the document says
  * @property {string} [img]
+ * @property {string[]} [path] the folders it's in, outermost first
  * @property {string} source the collection it's in (CatalogSource.collection)
  */
 
@@ -105,9 +106,10 @@ const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined)
  * Empty fields are left out, so 20,000 rows stay small on the wire.
  * @param {Record<string, any>} entry
  * @param {CatalogSource} source
+ * @param {string[]} [path] the names of the folders it's in, outermost first
  * @returns {CatalogRow}
  */
-export function catalogRow(entry, source) {
+export function catalogRow(entry, source, path = []) {
   const doc = source.documentName;
   const id = text(entry._id);
   const row = {
@@ -142,48 +144,8 @@ export function catalogRow(entry, source) {
     set('rules', text(origin.rules));
   } else set('book', text(origin));
   set('img', text(entry.img));
+  if (path.length) row.path = path;
   return row;
-}
-
-/** A name as rows are grouped by it: case, apostrophes and spacing ignored. */
-export const groupName = (name) =>
-  String(name ?? '')
-    .toLowerCase()
-    .replace(/[’']/g, "'")
-    .replace(/\s+/g, ' ')
-    .trim();
-
-/**
- * Rows that are the same thing in different places (a 2014 and a 2024
- * version, a module's copy of a system item) share a key: name, document type
- * and the document's own type.
- */
-export const groupKey = (row) => `${row.doc}|${row.type}|${groupName(row.name)}`;
-
-/**
- * The rows grouped by `groupKey`, each group's rows newest rules first, then
- * a system's compendium before a module's before the world's. Groups keep the
- * order their first row came in.
- * @param {CatalogRow[]} rows
- * @param {Record<string, { packageType: string }>} sources by collection
- * @returns {{ key: string, rows: CatalogRow[] }[]}
- */
-export function groupRows(rows, sources) {
-  const RANK = { system: 0, module: 1, world: 2 };
-  const groups = new Map();
-  for (const row of rows) {
-    const key = groupKey(row);
-    const group = groups.get(key);
-    if (group) group.rows.push(row);
-    else groups.set(key, { key, rows: [row] });
-  }
-  const rank = (row) => RANK[sources[row.source]?.packageType] ?? 3;
-  for (const group of groups.values())
-    group.rows.sort(
-      (a, b) =>
-        (b.rules ?? '').localeCompare(a.rules ?? '') || rank(a) - rank(b),
-    );
-  return [...groups.values()];
 }
 
 /**

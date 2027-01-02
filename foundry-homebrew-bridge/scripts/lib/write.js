@@ -264,6 +264,79 @@ export async function removeDocuments(wanted, { index, given, remove }) {
   return { removed: names.size - notRemoved.length, notRemoved };
 }
 
+// ── The world's own documents ────────────────────────────────────────────
+
+/** Where a document sits and who may see it: the world's to say, not a write's. */
+const PLACE = ['_id', '_stats', 'folder', 'sort', 'ownership'];
+
+/**
+ * Make a document hold `data`, in place: deleted and made again, as a
+ * compendium's is, a world actor would leave its tokens and combats without it.
+ * Only the fields that differ are sent, each whole, and what's inside it
+ * (effects, a creature's items and theirs) is matched by id.
+ * @param {any} doc a Foundry document
+ * @param {Record<string, any>} data the whole document, as `toObject()` gives it
+ */
+export async function syncDocument(doc, data) {
+  const now = doc.toObject();
+  const embedded = Object.entries(doc.constructor.metadata?.embedded ?? {});
+  const apart = new Set([...PLACE, ...embedded.map(([, field]) => field)]);
+  const differs = (a, b) => JSON.stringify(a) !== JSON.stringify(b);
+  const own = Object.fromEntries(
+    Object.entries(data).filter(([k, v]) => !apart.has(k) && differs(v, now[k])),
+  );
+  // As Foundry's own Import Data does: a field is replaced, not merged, so what was taken out goes.
+  if (Object.keys(own).length) await doc.update(own, { diff: false, recursive: false });
+  for (const [type, field] of embedded) {
+    if (!Array.isArray(data[field])) continue;
+    const had = new Map((now[field] ?? []).map((d) => [d._id, d]));
+    const wanted = new Set(data[field].map((d) => d._id));
+    const gone = [...had.keys()].filter((id) => !wanted.has(id));
+    const added = data[field].filter((d) => !had.has(d._id));
+    if (gone.length) await doc.deleteEmbeddedDocuments(type, gone);
+    if (added.length) {
+      const made = await doc.createEmbeddedDocuments(type, added, { keepId: true });
+      if (made.length < added.length) throw new Error(`Foundry didn't accept everything new in ${doc.name}`);
+    }
+    for (const d of data[field])
+      if (had.has(d._id) && differs(d, had.get(d._id))) await syncDocument(doc[field].get(d._id), d);
+  }
+}
+
+/**
+ * Write documents over the world's own, in place; answers as `writeDocuments`
+ * does. One that isn't there any more is refused, not made. When Foundry
+ * refuses part of one, it's put back as it was.
+ * @param {{ get: (id: string) => any }} directory
+ * @param {any[]} documents
+ */
+export async function updateDocuments(directory, documents) {
+  const failed = [];
+  let replaced = 0;
+  for (const data of documents) {
+    const name = String(data?.name ?? '?');
+    const doc = directory.get(data?._id);
+    if (!doc) {
+      failed.push({ id: data?._id, name, error: 'is no longer in the world' });
+      continue;
+    }
+    const before = doc.toObject();
+    try {
+      await syncDocument(doc, data);
+      replaced++;
+    } catch (err) {
+      const back = await syncDocument(doc, before).then(() => true, () => false);
+      failed.push({
+        id: data._id,
+        name,
+        error: (err?.message ?? String(err)) + (back ? KEPT : " (the earlier one couldn't be put back)"),
+        ...(!back && { lost: true }),
+      });
+    }
+  }
+  return { written: replaced, replaced, failed };
+}
+
 // ── Folders ──────────────────────────────────────────────────────────────
 
 /** How deep Foundry nests Compendium folders in the sidebar

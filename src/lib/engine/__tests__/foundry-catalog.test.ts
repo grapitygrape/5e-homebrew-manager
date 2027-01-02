@@ -1,21 +1,26 @@
 /**
  * Browse Foundry's catalog: the rows the bridge module builds from compendium
  * index entries (its own scripts/lib/catalog.js, imported across the repo
- * boundary like foundry-match.test.ts does), and the manager's grouping,
- * filtering and filter choices (engine/foundry/catalog.ts).
+ * boundary like foundry-match.test.ts does), the manager's filtering and
+ * filter choices (engine/foundry/catalog.ts), and the tree the page draws
+ * (engine/foundry/catalog-tree.ts).
  */
 import { describe, it, expect } from 'vitest';
+import { catalogRow } from '../../../../foundry-homebrew-bridge/scripts/lib/catalog.js';
 import {
-  catalogRow,
-  groupKey,
-} from '../../../../foundry-homebrew-bridge/scripts/lib/catalog.js';
+  AUTO_OPEN,
+  buildTree,
+  countPicked,
+  PAGE_SIZE,
+  treeLines,
+  type TreeNode,
+} from '../foundry/catalog-tree.ts';
 import {
   EMPTY_FILTER,
   crLabel,
   describe as describeRow,
   facets,
-  filterGroups,
-  groupRows,
+  filterRows,
   labelOf,
 } from '../foundry/catalog.ts';
 import type { CatalogRow, CatalogSource } from '../foundry/types.ts';
@@ -137,6 +142,16 @@ describe('catalogRow', () => {
   });
 });
 
+it('puts the folders a document is in on its row, and nothing for none', () => {
+  const entry = { _id: 'abc', name: 'Fireball', type: 'spell' };
+  const src = sources['sys.spells24'];
+  expect(catalogRow(entry, src, ['Evocation', '3rd Level']).path).toEqual([
+    'Evocation',
+    '3rd Level',
+  ]);
+  expect('path' in catalogRow(entry, src)).toBe(false);
+});
+
 const row = (
   r: Partial<CatalogRow> & { name: string; source: string },
 ): CatalogRow => ({
@@ -168,54 +183,28 @@ const rows: CatalogRow[] = [
   }),
 ];
 
-describe('grouping', () => {
-  it('groups the same thing from different places, newest rules and the system first', () => {
-    const groups = groupRows(rows, sources);
-    expect(groups.length).toBe(4);
-    expect(groups[0].rows.map((r) => r.source)).toEqual([
-      'sys.spells24',
-      'sys.spells',
-      'mod.spells',
-    ]);
-    expect(groupKey(rows[0])).toBe(groupKey(rows[2]));
-  });
-});
-
 describe('filtering', () => {
-  const groups = groupRows(rows, sources);
+  const found = (f: Partial<typeof EMPTY_FILTER>) =>
+    filterRows(rows, { ...EMPTY_FILTER, ...f }, sources);
 
   it('matches every word of the query in the name', () => {
-    expect(
-      filterGroups(groups, { ...EMPTY_FILTER, query: 'fire BALL' }, sources)
-        .length,
-    ).toBe(1);
-    expect(
-      filterGroups(groups, { ...EMPTY_FILTER, query: 'fire light' }, sources)
-        .length,
-    ).toBe(0);
-  });
-
-  it('keeps only the places that pass in a group', () => {
-    const [g] = filterGroups(
-      groups,
-      { ...EMPTY_FILTER, query: 'fireball', rules: '2014' },
-      sources,
-    );
-    expect(g.rows.map((r) => r.source)).toEqual(['sys.spells']);
+    expect(found({ query: 'fire BALL' }).length).toBe(3);
+    expect(found({ query: 'fire light' }).length).toBe(0);
   });
 
   it("ranges over a creature's CR and a spell's level", () => {
     const names = (f: Partial<typeof EMPTY_FILTER>) =>
-      filterGroups(groups, { ...EMPTY_FILTER, ...f }, sources).map((g) =>
-        g.rows[0].name.trim(),
-      );
+      found(f).map((r) => r.name);
     expect(names({ doc: 'Actor', min: 1 })).toEqual(['Ogre']);
     expect(names({ type: 'spell', max: 0 })).toEqual(['Light']);
   });
 
-  it('filters by package', () => {
-    const [g] = filterGroups(groups, { ...EMPTY_FILTER, pkg: 'mod' }, sources);
-    expect(g.rows.map((r) => r.source)).toEqual(['mod.spells']);
+  it('filters by package, and by one compendium of it', () => {
+    expect(found({ pkg: 'mod' }).map((r) => r.source)).toEqual(['mod.spells']);
+    expect(found({ pack: 'sys.spells24' }).map((r) => r.name.trim())).toEqual([
+      'fireball',
+      'Light',
+    ]);
   });
 
   it("counts each filter's choices under the other filters", () => {
@@ -227,6 +216,113 @@ describe('filtering', () => {
     ]);
     expect(opts.sub.map((o) => o.label)).toEqual(['Fey', 'Giant']);
     expect(opts.pkg).toEqual([{ value: 'sys', label: 'SYS', count: 2 }]);
+    expect(opts.pack).toEqual([
+      { value: 'sys.monsters', label: 'sys.monsters', count: 2 },
+    ]);
+  });
+});
+
+describe('the tree', () => {
+  const list: CatalogSource[] = [
+    {
+      ...sources['sys.spells24'],
+      label: 'Spells',
+      count: 3,
+      path: ['Core', 'Rules'],
+    },
+    { ...sources['mod.spells'], label: 'Items', count: 1, path: [] },
+    { ...sources['world:Item'], label: 'World items', count: 1, path: [] },
+  ];
+  const inFolder = (name: string, ...path: string[]) =>
+    row({ name, source: 'sys.spells24', path });
+  const own = [
+    inFolder('Wish', '9th Level'),
+    inFolder('Heal', '10th Level', 'Good'),
+    inFolder('Alarm'),
+    row({ name: 'Lamp', source: 'world:Item' }),
+  ];
+  const draw = (
+    nodes: TreeNode[],
+    opts: Partial<Parameters<typeof treeLines>[1]> = {},
+  ) =>
+    treeLines(nodes, { open: {}, ...opts }).map(
+      (l) =>
+        ' '.repeat(l.depth) +
+        (l.kind === 'node'
+          ? l.node.label
+          : l.kind === 'row'
+            ? l.row.name
+            : `+${l.left}`),
+    );
+
+  it("nests compendiums in the sidebar's folders and documents in their own", () => {
+    expect(draw(buildTree(list, own, false), { auto: true })).toEqual([
+      'Core',
+      ' Rules',
+      '  Spells',
+      '   9th Level',
+      '    Wish',
+      '   10th Level',
+      '    Good',
+      '     Heal',
+      '   Alarm',
+      'Items',
+      'World items',
+      ' Lamp',
+    ]);
+  });
+
+  it('lists every compendium closed, with its size, before its documents are read', () => {
+    const tree = buildTree(list, [], false);
+    expect(draw(tree)).toEqual(['Core', 'Items', 'World items']);
+    expect(tree[0].count).toBe(3);
+  });
+
+  it('leaves out what a filter empties', () => {
+    const tree = buildTree(list, [own[0]], true);
+    expect(draw(tree, { auto: true })).toEqual([
+      'Core',
+      ' Rules',
+      '  Spells',
+      '   9th Level',
+      '    Wish',
+    ]);
+    expect(tree[0].count).toBe(1);
+  });
+
+  it('goes by package when the module names no folders', () => {
+    const tree = buildTree([{ ...list[1], path: undefined }], [], false);
+    expect(tree.map((n) => [n.label, n.children[0].label])).toEqual([
+      ['MOD', 'Items'],
+    ]);
+  });
+
+  it('draws a page of a large folder, and a filter opens only so many', () => {
+    const big = (source: string) =>
+      Array.from({ length: 450 }, (_, i) => row({ name: `S${i}`, source }));
+    const packs = ['sys.spells', 'sys.spells24', 'mod.spells'].map((c) => ({
+      ...sources[c],
+      label: c,
+      path: [],
+    }));
+    const tree = buildTree(
+      packs,
+      packs.flatMap((p) => big(p.collection)),
+      true,
+    );
+    const lines = treeLines(tree, { open: {}, auto: true });
+    expect(lines.filter((l) => l.kind === 'row').length).toBe(AUTO_OPEN);
+    expect(lines.filter((l) => l.kind === 'node').length).toBe(3);
+    expect(lines.find((l) => l.kind === 'more')).toMatchObject({
+      left: 450 - PAGE_SIZE,
+    });
+  });
+
+  it('counts the ticked documents under each node', () => {
+    const tree = buildTree(list, own, false);
+    const counts = countPicked(tree, new Set([own[0].uuid, own[1].uuid]));
+    expect(counts.get(tree[0].key)).toBe(2);
+    expect(counts.get('pack:world:Item')).toBe(0);
   });
 });
 

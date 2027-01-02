@@ -14,6 +14,8 @@ import {
 } from "../../src/lib/engine/deploy-modules/apply.ts";
 
 const CSS_MARKER = "/* HBM Custom Styles */";
+// Finishes the `@layer vetools` that main.css ends on with no semicolon; see patch_runner.rs.
+const CSS_CLOSER = "{}";
 const readJson = async file => JSON.parse(await fs.readFile(file, "utf8"));
 const exists = file => fs.stat(file).then(() => true, () => false);
 
@@ -121,7 +123,7 @@ export const createOverlay = ({siteRoot, modulesDir, configPath, dataDir, manage
 			if (blocks.length) {
 				const main = body !== null ? String(body) : await fs.readFile(path.join(siteRoot, rel), "utf8");
 				const stripped = main.includes(CSS_MARKER) ? main.slice(0, main.indexOf(CSS_MARKER)).trimEnd() : main.trimEnd();
-				body = `${stripped}\n\n${CSS_MARKER}\n${blocks.join("\n\n")}\n`;
+				body = `${stripped}\n\n${CSS_MARKER}\n${CSS_CLOSER}\n${blocks.join("\n\n")}\n`;
 				touched = true;
 			}
 		}

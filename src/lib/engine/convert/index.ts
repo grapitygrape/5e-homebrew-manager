@@ -8,7 +8,7 @@
  * them (items.ts). `npm run convert:check -- --all` measures it on the test books.
  *
  * The markdown repairs, page mapping and PDF reading come from 5e-markdown
- * (synced into ../markdown), the code a notes app uses for the same files.
+ * (synced into ../markdown), shared code for book markdown.
  */
 import {
   RepairLog,

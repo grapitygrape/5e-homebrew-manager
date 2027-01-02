@@ -24,6 +24,7 @@ import {
   readTogether,
 } from './lib/catalog.js';
 import CONSTANTS from './constants.js';
+import { folderPath } from './lib/copies.js';
 import { parseRules } from './lib/replacements.js';
 
 /** Compendia read at once: a big world has over a hundred, and one after another they take a minute. */
@@ -80,7 +81,16 @@ export function packPlace(pack) {
   };
 }
 
-/** Every compendium and world directory the catalog lists. */
+/** The names of the folders a document or compendium is in; none when they can't be read. */
+function pathOf(folder) {
+  try {
+    return folderPath(folder);
+  } catch {
+    return [];
+  }
+}
+
+/** Every compendium and world directory the catalog lists, each with the sidebar folders it's in (`path`). */
 export function catalogPacks() {
   cache = new Map();
   const sources = [];
@@ -95,11 +105,12 @@ export function catalogPacks() {
       packageTitle: game.world.title,
       packageType: 'world',
       count: docs.size,
+      path: [],
     });
   }
   for (const pack of game.packs) {
     if (!CATALOG_DOCUMENTS.includes(pack.documentName) || !pack.visible) continue;
-    sources.push(packSource(pack));
+    sources.push({ ...packSource(pack), path: pathOf(pack.folder) });
   }
   return { packs: sources };
 }
@@ -114,14 +125,20 @@ async function rowsOf(collection) {
     rows = dir
       .collection()
       .contents.map((d) =>
-        catalogRow({ ...d.toObject(false), uuid: d.uuid }, source),
+        catalogRow(
+          { ...d.toObject(false), uuid: d.uuid },
+          source,
+          pathOf(d.folder),
+        ),
       );
   } else {
     const pack = game.packs.get(collection);
     if (!pack) throw new Error(`No compendium "${collection}".`);
     const index = await indexOf(pack);
     const source = packSource(pack);
-    rows = [...index.values()].map((e) => catalogRow(e, source));
+    rows = [...index.values()].map((e) =>
+      catalogRow(e, source, pathOf(pack.folders?.get(e.folder))),
+    );
   }
   cache.set(collection, rows);
   return rows;
@@ -135,7 +152,7 @@ async function rowsOf(collection) {
 async function indexOf(pack) {
   try {
     return await pack.getIndex({
-      fields: CATALOG_FIELDS[pack.documentName] ?? [],
+      fields: ['folder', ...(CATALOG_FIELDS[pack.documentName] ?? [])],
     });
   } catch (err) {
     console.warn(

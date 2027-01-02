@@ -12,6 +12,8 @@ export * from './guides';
 export * from './schema';
 export * from './checks';
 export { findContent, readContent } from '../services/content-lookup-service.ts';
+export { findLocalCopies, resolveLocalCopy } from '../services/local-copy-service.ts';
+export { backUpFoundryDocument } from '../services/foundry-backup-service.ts';
 export * from './homebrew';
 export * from './blocklist';
 export * from './replacement';

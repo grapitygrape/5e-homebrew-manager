@@ -5,7 +5,7 @@
  *
  *   src/lib/ui/mimic              ← ../mimic-ui        (design tokens and components)
  *   src/lib/engine/json-renderer  ← ../5etools-rebuild (the JSON renderer)
- *   src/lib/engine/markdown       ← ../5e-markdown     (book markdown, shared with a notes app)
+ *   src/lib/engine/markdown       ← ../5e-markdown     (book markdown and PDF reading)
  *
  * As a Vite plugin it re-syncs each copy from its repo when `vite dev` starts
  * and before `vite build` (so `npm run dev`, `dev:web`, `build`, `tauri:dev`

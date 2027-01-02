@@ -1,6 +1,6 @@
 //! The backup to the creator's own agent (acp_agent.rs): one model request
 //! sent to an OpenAI-compatible endpoint the creator enters (base URL, model,
-//! how many at once), as notes-app does, so any provider that speaks it
+//! how many at once), so any provider that speaks it
 //! works: OpenAI, Anthropic, Gemini, OpenRouter, or a local LM Studio or
 //! Ollama.
 //!

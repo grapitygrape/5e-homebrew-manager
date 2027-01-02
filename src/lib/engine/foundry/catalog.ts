@@ -1,22 +1,16 @@
 /**
  * engine/foundry/catalog.ts — filtering and describing the Browse Foundry list.
  *
- * The rows and their grouping come from the bridge module's own
- * `scripts/lib/catalog.js` (one implementation, shared); this adds what only
- * the manager's page needs: the filters, the choices each filter offers with
- * counts, and a row's one-line description. Pure, so it's tested without a
- * world.
+ * The rows come from the bridge module's own `scripts/lib/catalog.js`; this
+ * adds what only the manager's page needs: the filters, the choices each
+ * filter offers with counts, and a row's one-line description. The tree the
+ * page draws them in is catalog-tree.ts. Pure, so it's tested without a world.
  */
-import { groupRows as groupRowsJs } from '../../../../foundry-homebrew-bridge/scripts/lib/catalog.js';
-import type { CatalogGroup, CatalogRow, CatalogSource } from './types.ts';
-
-/** The rows grouped by name and type, each group's preferred row first. */
-export const groupRows = (
-  rows: CatalogRow[],
-  sources: Record<string, CatalogSource>,
-): CatalogGroup[] => groupRowsJs(rows, sources);
+import type { CatalogRow, CatalogSource } from './types.ts';
 
 export interface CatalogFilter {
+  /** A compendium or world directory (`CatalogSource.collection`), '' for any. */
+  pack: string;
   /** Words that must all appear in the name. */
   query: string;
   /** Document type ("Item", "Actor"…), '' for any. */
@@ -37,6 +31,7 @@ export interface CatalogFilter {
 }
 
 export const EMPTY_FILTER: CatalogFilter = {
+  pack: '',
   query: '',
   doc: '',
   type: '',
@@ -71,6 +66,7 @@ function passes(
     !is('school', row.school)
   )
     return false;
+  if (!is('pack', row.source)) return false;
   if (!is('pkg', sources[row.source]?.packageId)) return false;
   if (f.min != null || f.max != null) {
     const r = rank(row);
@@ -88,23 +84,14 @@ function passes(
 const wordsOf = (query: string) =>
   query.toLowerCase().split(/\s+/).filter(Boolean);
 
-/**
- * The groups with at least one row that passes, each holding only its
- * passing rows, sorted by name.
- */
-export function filterGroups(
-  groups: CatalogGroup[],
+/** The rows that pass every filter, in the order they came. */
+export function filterRows(
+  rows: CatalogRow[],
   f: CatalogFilter,
   sources: Record<string, CatalogSource>,
-): CatalogGroup[] {
+): CatalogRow[] {
   const words = wordsOf(f.query);
-  const out: CatalogGroup[] = [];
-  for (const g of groups) {
-    const rows = g.rows.filter((r) => passes(r, f, words, sources));
-    if (rows.length)
-      out.push(rows.length === g.rows.length ? g : { key: g.key, rows });
-  }
-  return out.sort((a, b) => a.rows[0].name.localeCompare(b.rows[0].name));
+  return rows.filter((r) => passes(r, f, words, sources));
 }
 
 export interface FacetOption {
@@ -114,6 +101,7 @@ export interface FacetOption {
 }
 
 const FACET_FIELDS = [
+  'pack',
   'doc',
   'type',
   'sub',
@@ -139,7 +127,11 @@ export function facets(
     FACET_FIELDS.map((k) => [k, new Map<string, number>()]),
   ) as Record<FacetField, Map<string, number>>;
   const valueOf = (row: CatalogRow, k: FacetField) =>
-    k === 'pkg' ? sources[row.source]?.packageId : row[k];
+    k === 'pack'
+      ? row.source
+      : k === 'pkg'
+        ? sources[row.source]?.packageId
+        : row[k];
   for (const row of rows)
     for (const k of FACET_FIELDS) {
       const v = valueOf(row, k);
@@ -150,11 +142,13 @@ export function facets(
     Object.values(sources).map((s) => [s.packageId, s.packageTitle]),
   );
   const label = (k: FacetField, v: string) =>
-    k === 'pkg'
-      ? (titles.get(v) ?? v)
-      : k === 'doc'
-        ? (DOC_LABELS[v] ?? v)
-        : labelOf(v);
+    k === 'pack'
+      ? (sources[v]?.label ?? v)
+      : k === 'pkg'
+        ? (titles.get(v) ?? v)
+        : k === 'doc'
+          ? (DOC_LABELS[v] ?? v)
+          : labelOf(v);
   return Object.fromEntries(
     FACET_FIELDS.map((k) => [
       k,

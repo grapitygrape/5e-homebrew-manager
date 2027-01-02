@@ -60,7 +60,7 @@ routes/ (Svelte 5 UI) -> lib/api/ (Tauri or HTTP) -> lib/services/ -> lib/data/ 
   homebrew: creatures, spells, items, backgrounds, roll tables and the book
   text. See BOOK-CONVERSION.md.
 - **`src/lib/engine/markdown/`** — a synced copy of 5e-markdown's `src/`: the
-  markdown format a notes app and the converter share, the repairs for
+  markdown format the converter reads, the repairs for
   marker's PDF exports, page and bookmark mapping, and the PDF reader
   interface. Same rules as `json-renderer/`: change 5e-markdown, then
   `npm run markdown:sync`; `npm run markdown:check` (in `verify`) fails on

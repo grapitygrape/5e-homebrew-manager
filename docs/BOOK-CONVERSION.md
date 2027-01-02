@@ -49,13 +49,11 @@ they publish and maintain their content without the data entry.
 
 | Part | Where | What |
 | --- | --- | --- |
-| Markdown format, repairs, pages, PDF reading | `5e-markdown` (its own repo, next to this one), synced into `src/lib/engine/markdown/` | Shared with a notes app, which writes the same markdown for notes |
+| Markdown format, repairs, pages, PDF reading | `5e-markdown` (its own repo, next to this one), synced into `src/lib/engine/markdown/` | Shared code for any app that reads or writes book markdown |
 | Converter | `src/lib/engine/convert/` | Pure functions: markdown in, entities out |
 
-The notes app makes markdown and nothing else; it never writes homebrew JSON.
-The manager's converter reads markdown from the notes app, from marker run by
-hand, or from any other source that follows the format in 5e-markdown's
-`src/format.ts`.
+The converter reads markdown from marker, or from any other source that
+follows the format in 5e-markdown's `src/format.ts`.
 
 ## The converter
 
@@ -691,7 +689,7 @@ page decided. These are the choices that came out of it ("the Python" and
   too.
 - A bare "name XX" superscript reference keeps the words before it (Python dropped them).
 - Cut-off table cells are completed in the markdown, before parsing, so every
-  entity type and the notes app get them.
+  entity type gets them.
 - An italic name that marker split around a letter outside ASCII
   ("*Crown of Ostm*ä*r*", made up) is one italic name again (5e-markdown
   `joinSplitItalics`), so a book item of that name is linked; the Python run
@@ -866,6 +864,3 @@ unless more turn up:
   order put before the next group's heading: its description includes them.
 - A roll table printed into the page art is a need; there's no OCR.
 - A title the PDF draws twice comes out with every letter doubled (book E).
-
-a notes app's copy of 5e-markdown is behind (headings, cell repair, split
-italics) until it is synced.

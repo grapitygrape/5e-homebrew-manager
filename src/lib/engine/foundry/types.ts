@@ -92,6 +92,10 @@ export const BRIDGE_FEATURES = {
   findCopies: 'findCopies',
   /** Reads a compendium's documents back, and gives others in the form Foundry has them (packRead); packWrite's `remove` deletes (module 1.20.0). */
   packRead: 'packRead',
+  /** packRead also reads the world's own items and actors (pack `world:Item` or `world:Actor`; module after 1.20.0). */
+  worldRead: 'worldRead',
+  /** packWrite also updates them, in place (module after 1.20.0). */
+  worldWrite: 'worldWrite',
   /** Lists every compendium and world item and actor for Browse Foundry (catalogPacks, catalogRows; module 1.14.0). */
   catalog: 'catalog',
   /** Reads a document back as list entries for Import from Foundry (module 1.9.0). */
@@ -494,7 +498,8 @@ export interface PackWriteCommand {
  * those it lists but can't load; and `forms`, one for each of `documents`: as
  * Foundry has it once it's in that compendium, or null
  * when Foundry won't take it. What only happens on a write isn't in `forms`
- * (docs/FOUNDRY-BRIDGE.md).
+ * (docs/FOUNDRY-BRIDGE.md). `pack` may be `world:Item` or `world:Actor` (feature
+ * `worldRead`; `packWrite` takes them too, feature `worldWrite`).
  */
 export interface PackReadCommand {
   requestId: string;
@@ -879,6 +884,8 @@ export interface CatalogSource {
   packageType: string;
   /** How many documents it holds. */
   count: number;
+  /** The sidebar folders it's in, outermost first; a module up to 1.20.0 doesn't say. */
+  path?: string[];
 }
 
 /** One document in the catalog: what it is, where it's from, how to open it. */
@@ -902,12 +909,8 @@ export interface CatalogRow {
   /** "2014" or "2024", when the document says. */
   rules?: string;
   img?: string;
+  /** The folders it's in inside its compendium, outermost first. */
+  path?: string[];
   /** The collection it's in (CatalogSource.collection). */
   source: string;
-}
-
-/** Rows that are the same thing in different places, the preferred one first. */
-export interface CatalogGroup {
-  key: string;
-  rows: CatalogRow[];
 }

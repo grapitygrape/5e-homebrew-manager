@@ -11,8 +11,16 @@
   import StatusText from '#lib/ui/StatusText.svelte';
   import TextInput from '#lib/ui/TextInput.svelte';
 
-  let { pick, disabled = false }: { pick: AgentPick; disabled?: boolean } =
-    $props();
+  let {
+    pick,
+    disabled = false,
+    none = "None: I'll paste the reply",
+  }: {
+    pick: AgentPick;
+    disabled?: boolean;
+    /** What picking no agent is called. */
+    none?: string;
+  } = $props();
 </script>
 
 <div class="agent-picker">
@@ -28,7 +36,7 @@
             (e.currentTarget as HTMLSelectElement).value as AgentId | '',
           )}
       >
-        <option value="">None: I'll paste the reply</option>
+        <option value="">{none}</option>
         {#each AGENTS as a (a.id)}<option value={a.id}>{a.label}</option
           >{/each}
       </SelectInput>

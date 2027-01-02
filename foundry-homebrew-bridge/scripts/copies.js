@@ -101,6 +101,8 @@ export async function findCopies({ wanted }) {
 }
 
 /**
+ * With a world directory as `pack` (`world:Item`, `world:Actor`), the world's own
+ * documents.
  * @param {{ pack: string, ids?: string[], documents?: object[] }} command
  * @returns {Promise<{ stored: object[], missing: string[], unreadable: string[], forms: (object|null)[] }>}
  *   `stored` in the order of `ids`; `unreadable`: on the compendium's list, but
@@ -108,6 +110,19 @@ export async function findCopies({ wanted }) {
  *   for one Foundry won't take
  */
 export async function readPack({ pack: id, ids = [], documents = [] }) {
+  const directory = WORLD_DIRECTORIES[id]?.collection();
+  if (directory) {
+    const { stored, unreadable } = await readDocuments(ids, {
+      index: directory,
+      load: async (some) => some.flatMap((i) => directory.get(i) ?? []),
+    });
+    return {
+      stored: ids.flatMap((i) => stored.get(i) ?? []),
+      missing: ids.filter((i) => !directory.has(i)),
+      unreadable,
+      forms: documents.map((doc) => attempt(() => new directory.documentClass(doc).toObject())),
+    };
+  }
   const pack = game.packs.get(id);
   if (!pack) throw new Error(game.i18n.format('HM-BRIDGE.err-no-pack', { pack: id }));
   // Asked of the server each time, not taken from what this client has open.

@@ -69,7 +69,7 @@ import {
  */
 
 /** What the handshake advertises; the manager gates UI on these. */
-const FEATURES = ['open', 'scan', 'replace', 'rules', 'send', 'blocklist', 'neptunium', 'name', 'listTargets', 'listSend', 'listServices', 'listSpells', 'listCreatures', 'listRead', 'listSpellPages', 'listTables', 'listCreate', 'listActivities', 'packWrite', 'packLayout', 'bookFolder', 'modulePacks', 'catalog', 'pictureCopy', 'findCopies', 'packRead'];
+const FEATURES = ['open', 'scan', 'replace', 'rules', 'send', 'blocklist', 'neptunium', 'name', 'listTargets', 'listSend', 'listServices', 'listSpells', 'listCreatures', 'listRead', 'listSpellPages', 'listTables', 'listCreate', 'listActivities', 'packWrite', 'packLayout', 'bookFolder', 'modulePacks', 'catalog', 'pictureCopy', 'findCopies', 'packRead', 'worldRead', 'worldWrite'];
 
 /** Features that depend on the world: a new merchant needs a shop module to make it one. */
 function features() {

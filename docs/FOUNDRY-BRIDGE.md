@@ -79,11 +79,33 @@ items and actors, with their sizes; `catalogRows` then returns one slice of one
 of them (1,000 rows, about 200 KB, four asked for at once), so no answer
 outgrows a POST or the 15-second command timeout. Rows come from compendium
 indexes (`pack.getIndex({ fields })`), so no document is loaded. One row per
-document is built by `scripts/lib/catalog.js`, which the manager imports too
-for grouping (one row per name and type, a button per place it's found). Each
-row's button opens it with `open`. Filtering is
+document is built by `scripts/lib/catalog.js`. The page draws them as a tree
+(`src/lib/engine/foundry/catalog-tree.ts`): the sidebar folders a compendium is
+in (`path` of its source), then the folders a document is in (`path` of its
+row). A module up to 1.20.0 sends neither, and the tree goes by package. Each
+document's button opens it with `open`. Filtering is
 `src/lib/engine/foundry/catalog.ts`; the page's state is
 `src/lib/state/foundry-browser.svelte.ts`.
+
+**Compare Foundry items to local content**, on the same page (desktop only),
+has the creator's agent compare each picked document with the local entry it is
+a copy of (official data and every homebrew file), and says "None found" where
+there is none. **Paste text to verify** does the same with text the creator
+pastes: all at once, where a document's part runs from the line that is its name
+to the next such line, or a document at a time. Comparing writes nothing.
+
+**Update Foundry**, in either window, corrects what was found. The agent gets
+the whole document, the differences left ticked and the creator's notes, and
+answers with the fields to change. Before anything is written, each field has to
+be there to change, `packRead` says whether Foundry takes the result and keeps
+every change (if not, the agent is asked once more with the reason), and the
+document must still be as it was when the agent got it. The version from before
+is saved under `content/foundry-backups/` in the app data, in the form Foundry's
+Import Data takes; Undo puts it back while the app is open. A compendium's
+document is written by `packWrite`. The world's own items and actors are updated
+in place (`packWrite` with `world:Item` or `world:Actor`), as deleting an actor
+would leave its tokens without it; reading and writing those needs a module
+after 1.20.0 (features `worldRead`, `worldWrite`).
 
 **Send to Foundry** uses the same channel: `worldInfo`, `packOpen` and
 `packWrite` (module 1.11.0). The manager builds finished documents itself and
@@ -260,6 +282,7 @@ unrelated HTTP connections.
 | `foundry-homebrew-bridge/scripts/spell-lists.js`, `scripts/lib/spell-list-register.js` | Registers the spell lists an export wrote (`spells` pages in its "Spell Lists" entry, found by the entry's `exporter` flag) with dnd5e on every client's `ready`, and again when an export writes them. |
 | `foundry-homebrew-bridge/scripts/list-send.js`, `scripts/lib/list-send.js`, `scripts/lib/activity-profiles.js` | Sends a list to a target and reads one back (`listTargets`, `listSend`, `listRead`); `lib/` is pure: the plan, matching, and a Transform or Summon activity's profiles. |
 | `src/lib/engine/foundry/list-send.ts`, `src/lib/components/ListSendModal.svelte`, `ListImportModal.svelte` | **Pure** labels, confirms, new targets and shown prices for a list send; the Send and Import dialogs. |
+| `src/lib/engine/foundry/site-check.ts`, `site-fix.ts`, `pasted-text.ts`, `src/lib/state/site-check.svelte.ts` | **Pure** requests, answers and checks of the comparisons and of Update Foundry; their state, runs and writes. |
 | `src/lib/engine/foundry/catalog.ts`, `src/lib/state/foundry-browser.svelte.ts`, `src/routes/foundry/` | **Pure** filtering and filter choices; the page's state and loading; the Browse Foundry page.                            |
 
 Every judgement lives in the pure engine modules; the bridge only searches and

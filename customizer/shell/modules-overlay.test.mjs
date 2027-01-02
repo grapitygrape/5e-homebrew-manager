@@ -70,7 +70,7 @@ test("main.css gets the enabled modules' CSS, but not a replaced module's", asyn
 	const {overlay} = await setup();
 	const css = String((await overlay.serve("css/main.css")).body);
 	assert.match(css, /^body \{\}/);
-	assert.match(css, /\/\* HBM Custom Styles \*\/\n\/\* Styled \*\/\n\.styled \{\}/);
+	assert.match(css, /\/\* HBM Custom Styles \*\/\n\{\}\n\/\* Styled \*\/\n\.styled \{\}/);
 	assert.doesNotMatch(css, /\.theme/);
 });
 

@@ -20,7 +20,7 @@ import {
 
 describe('pack names', () => {
   it('slugs a label and finds a free name', () => {
-    expect(packSlug('My Book (XYZ) spells')).toBe('my-book-my-spells');
+    expect(packSlug('My Book (XYZ) spells')).toBe('my-book-xyz-spells');
     expect(packSlug('')).toBe('export');
     const taken = new Set(['spells', 'spells-2']);
     expect(freeName('spells', (n: string) => taken.has(n))).toBe('spells-3');

@@ -459,7 +459,7 @@
           <Button variant="primary" data-action="open-markdown" disabled={locked} onclick={() => picker?.click()}
             >Open a .md file</Button
           >
-          <span class="build-muted">Only have a PDF? Make the Markdown first with a notes app, then open it here.</span>
+          <span class="build-muted">Only have a PDF? Make the Markdown first with a PDF converter such as marker, then open it here.</span>
         </div>
         <input
           bind:this={picker}

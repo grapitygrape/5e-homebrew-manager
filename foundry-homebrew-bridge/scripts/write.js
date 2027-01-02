@@ -26,7 +26,7 @@
  * `PACK_ORDER`).
  */
 
-import { linkTargets } from './catalog.js';
+import { linkTargets, WORLD_DIRECTORIES } from './catalog.js';
 import {
   bookCompendiums,
   createExportCompendium,
@@ -51,6 +51,7 @@ import {
   planWrite,
   readDocuments,
   removeDocuments,
+  updateDocuments,
   writeDocuments,
 } from './lib/write.js';
 
@@ -413,11 +414,16 @@ export async function resolveLinks(documents) {
  * that and one the world refuses are reported and the rest still land. Then the ones `remove` names are deleted; `notRemoved`
  * lists those that couldn't be, `failed` only what was refused. A compendium
  * that was locked is locked again, whatever happens (an export's is unlocked
- * from `openPack` on).
+ * from `openPack` on). With a world directory as `pack` (`world:Item`,
+ * `world:Actor`), the world's own documents are updated in place; that makes and
+ * deletes none.
  * @param {{ pack: string, documents?: object[], folders?: object[], remove?: string[] }} command
  */
 export async function writePack(command) {
   const { pack: id } = command;
+  const directory = WORLD_DIRECTORIES[id]?.collection();
+  if (directory)
+    return { ...(await updateDocuments(directory, command.documents ?? [])), removed: 0, notRemoved: [] };
   const pack = game.packs.get(id);
   if (!pack)
     throw new Error(game.i18n.format('HM-BRIDGE.err-no-pack', { pack: id }));
