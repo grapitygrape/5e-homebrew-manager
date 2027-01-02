@@ -1,7 +1,9 @@
 <!--
   ConversionSummary - the "Conversion summary" card on Build New Source, once
   the file is written: what the run made, by type, with every note under
-  the type it is about, and the change box.
+  the type it is about, and the change box. Every row is built the same: what
+  it is about (with a box to tick when it is a record), what to check, and
+  the answer to it at the end.
 
   Above the types, the whole book to read (BookPreview) and which records
   show. General comes first, for notes about no one type; then the book, with
@@ -35,8 +37,8 @@
   import RecordPeek from '#lib/components/preview/RecordPeek.svelte';
   import BookPreview from '#lib/components/preview/BookPreview.svelte';
   import LastChange from './LastChange.svelte';
-  import { isBookProp, needsLook, noteKey, recordLabel, type PassageAnchor, type PickableRecord, type SummaryGroup } from '#lib/engine/build/index.ts';
-  import { passageLine, type Coverage } from '#lib/engine/convert/index.ts';
+  import { isBookProp, looseKey, needsLook, noteKey, recordLabel, sentence, type PassageAnchor, type PickableRecord, type SummaryGroup } from '#lib/engine/build/index.ts';
+  import { passageMissing, passageWhere, type Coverage } from '#lib/engine/convert/index.ts';
   import StepList from '#lib/ui/StepList.svelte';
   import StepStatus from '#lib/components/deploy/StepStatus.svelte';
   import { plural } from '#lib/util.ts';
@@ -63,9 +65,18 @@
   const ready = $derived(
     note.trim() !== '' || chosen.some((r) => rowNote[keyOf(r)]?.trim()) || chosenPassages.some((p) => p.note.trim()),
   );
+  /** Records to take out: book text is changed by passage, never removed whole. */
+  const removable = $derived(chosen.length && !chosenPassages.length && !chosen.some((r) => isBookProp(r.prop)) ? chosen : []);
+  const canRemove = $derived(!page.busy && !page.changing && !page.changeQueue.length);
+  function removePicked() {
+    const records = removable.map(({ prop, index, name }) => ({ prop, index, name }));
+    clearPicked();
+    void page.removeRecords(records);
+  }
   const chosenIssues = $derived(chosen.some((r) => needsLook(page.notesOf(r.prop, r.name))));
 
-  const hasNotes = (r: PickableRecord): boolean => !!page.notesOf(r.prop, r.name)?.some((n) => !n.settled);
+  /** Something to check, or changed since and worth another look; that the agent wrote it is only to know. */
+  const hasNotes = (r: PickableRecord): boolean => !!page.notesOf(r.prop, r.name)?.some((n) => n.tone === 'issue' && !n.settled);
   /** A caveat alone ("no PDF was given") doesn't hide the records; a problem or a record's note does. */
   const anyNotes = $derived(page.summary.some((g) => g.notes.some((n) => n.tone === 'issue' && !n.settled) || g.records.some(hasNotes)));
   // Only what has notes, by default when anything has; null until the creator says.
@@ -77,14 +88,25 @@
     page.summary.filter((g) => everything || g.key === 'book' || g.notes.some((n) => !n.settled) || g.records.some(hasNotes)),
   );
   const rowLabel = (r: PickableRecord): string => recordLabel(r.prop, r.name);
+  /** A record's count says nothing for a book: its two rows are parts of one. */
+  const counted = (g: SummaryGroup): boolean => g.records.length > 0 && !g.records.some((r) => isBookProp(r.prop));
+  /** What a part of the book is there to be ticked for. */
+  const bookHint = (prop: string): string =>
+    prop === 'book' || prop === 'adventure' ? 'Tick to change the title or the list of chapters.' : "Tick to change the book's text, such as putting missing words back.";
+
+  /** One thing said in a row. */
+  interface RowLine {
+    text: string;
+    /** To look at; else only to know. */
+    check?: boolean;
+    /** What it is marked fine by; none when there is nothing to answer. */
+    key?: string;
+    settled?: boolean;
+  }
   /** The notes as shown: the settled ones only with everything. */
   const shown = <T extends { settled?: boolean }>(notes: readonly T[] | undefined): T[] => (notes ?? []).filter((n) => everything || !n.settled);
-  const needLookLine = $derived(
-    [
-      ...(page.needLook ? [`${page.needLook} ${plural(page.needLook, 'record')}`] : []),
-      ...(page.notesNeedLook ? [`${page.notesNeedLook} ${plural(page.notesNeedLook, 'other note')}`] : []),
-    ].join(' and '),
-  );
+  /** One number for everything listed to check: a record once, however many notes it has. */
+  const toCheck = $derived(page.needLook + page.notesNeedLook);
   const percent = (c: Coverage) => `${c.percent.toFixed(1)}%`;
 
   /** Queued, so the boxes clear for the next one at once. */
@@ -149,17 +171,34 @@
   const waitingOn = $derived(page.busy && page.busy !== 'ask-change' && page.busy !== 'change' ? page.busy : '');
 </script>
 
-<!-- A note's words, and the creator's answer to it. -->
-{#snippet noteLine(text: string, key: string, settled: boolean | undefined, about: string)}
-  {settled ? 'You said this is fine: ' : ''}{text}
-  <Button
-    variant="text"
-    size="small"
-    data-action={settled ? 'unsettle-note' : 'settle-note'}
-    aria-label="{settled ? 'Not fine after all' : "It's fine"}: {about}"
-    disabled={!!page.busy}
-    onclick={() => page.settleNote(key, !settled)}>{settled ? 'Not fine after all' : "It's fine"}</Button
-  >
+<!-- A row's right side: each thing said, with its answer at the end of its line. -->
+{#snippet lines(about: string, all: RowLine[], slot: string)}
+  <ul class="conversion-summary-lines">
+    {#each all as line, i (i)}
+      <li class="conversion-summary-line" class:conversion-summary-line-check={line.check && !line.settled} data-slot={slot}>
+        <span class="conversion-summary-line-text">{line.settled ? 'Marked as fine: ' : ''}{line.text}</span>
+        {#if line.key !== undefined}
+          {@const key = line.key}
+          <Button
+            variant="secondary"
+            size="small"
+            data-action={line.settled ? 'unsettle-note' : 'settle-note'}
+            aria-label="{line.settled ? 'Undo marking as fine' : 'Mark as fine'}: {about}, {line.text}"
+            disabled={!!page.busy}
+            onclick={() => page.settleNote(key, !line.settled)}>{line.settled ? 'Undo' : 'Mark as fine'}</Button
+          >
+        {/if}
+      </li>
+    {/each}
+  </ul>
+{/snippet}
+
+<!-- A row about no one record: a page, a heading, a table. Nothing to tick. -->
+{#snippet plainRow(about: string, line: RowLine, slot: string)}
+  <div class="conversion-summary-item">
+    <div class="conversion-summary-name"><span class="conversion-summary-name-text">{about}</span></div>
+    {@render lines(about, [line], slot)}
+  </div>
 {/snippet}
 
 <!-- How much of the text made it, what didn't, and the book to look through. -->
@@ -178,26 +217,9 @@
   {/if}
   {#if c}
     <p class="conversion-summary-muted" data-slot="coverage">
-      {percent(c.markdown)} of your text's words are in the file{#if c.pdf}, and {percent(c.pdf)} of the PDF's{/if}.
+      The file has {percent(c.markdown)} of the words in your text{#if c.pdf}{' '}and {percent(c.pdf)} of the words in the PDF{/if}.
       {#if page.build?.lossAcceptedAt}You accepted the loss.{/if}
     </p>
-    {@const lost = shown(page.lostPassages)}
-    {#if lost.length}
-      <p class="conversion-summary-muted">Missing from the file, longest first:</p>
-      <ul class="conversion-summary-notes" data-slot="coverage-missing">
-        {#each lost as p (p.key)}
-          <li class:conversion-summary-note-issue={!p.settled} class:conversion-summary-note-changed={p.settled}>
-            {@render noteLine(passageLine(p.passage), p.key, p.settled, passageLine(p.passage))}
-          </li>
-        {/each}
-      </ul>
-    {/if}
-    {#if c.pdf?.passages.length}
-      <p class="conversion-summary-muted">In the PDF but not in the file (your text may have lost these too), longest first:</p>
-      <ul class="conversion-summary-notes">
-        {#each c.pdf.passages as p, i (i)}<li>{passageLine(p)}</li>{/each}
-      </ul>
-    {/if}
   {/if}
 {/snippet}
 
@@ -209,28 +231,26 @@
       variant="text"
       data-action="show-all-records"
       aria-pressed={everything}
-      onclick={() => (showAll = true)}>Show all records</Button
+      onclick={() => (showAll = true)}>Show everything</Button
     >
     <Button
       size="small"
       variant="text"
       data-action="show-only-issues"
       aria-pressed={!everything}
-      onclick={() => (showAll = false)}>Show only issues</Button
+      onclick={() => (showAll = false)}>Show only what to check</Button
     >
   </div>
-  {#if needLookLine}
-    <StatusText as="span" variant="warning" data-slot="records-need-look">
-      {needLookLine} {page.needLook + page.notesNeedLook === 1 ? 'needs' : 'need'} a look.
-    </StatusText>
+  {#if toCheck}
+    <StatusText as="span" variant="warning" data-slot="records-need-look">{toCheck} {plural(toCheck, 'thing')} to check</StatusText>
   {:else if !anyNotes}
-    <span class="conversion-summary-muted">Nothing stood out.</span>
+    <span class="conversion-summary-muted">Nothing to check.</span>
   {/if}
 {/snippet}
 
 <!-- What the creator wrote for a change, whole, and the ways to ask it again. -->
 {#snippet askedChange(c: QueuedChange)}
-  <p class="conversion-summary-muted">You asked, for {askedOf(c)}:</p>
+  <p class="conversion-summary-muted">What you asked for ({askedOf(c)}):</p>
   <p data-slot="asked-text">{askedText(c)}</p>
   <div class="conversion-summary-row">
     {#if c.kind === 'passage' || !c.records.length || page.recordsOf(c)}
@@ -246,9 +266,9 @@
   <h3 id="build-summary-title">Conversion summary</h3>
   {#if page.pickable.length}
     <p class="conversion-summary-muted">
-      Each note is under the type it's about. Pick records, or select text in the book and choose Fix this…, and say
-      what to change: your agent makes it, then answers the Foundry requests it brings. You can add more while it
-      works. When a note is right as it is, choose It's fine and it stops being listed. Hover a name to see the record; Shift+click keeps it open.
+      Below is what ended up in your file, and anything worth checking. If something is wrong, tick it and say what to
+      change; your agent does the rest. To fix a piece of the book's text, open the book, select the text and choose
+      “Fix this…”. If something is right as it is, choose “Mark as fine”. Point at a name to see the record.
     </p>
     {@render changeBox()}
   {/if}
@@ -263,6 +283,25 @@
     {:else}
       <div class="conversion-summary-filter">{@render filter()}</div>
     {/if}
+    {#if page.oldCopies.length}
+      <div class="conversion-summary-copies" data-slot="old-copies">
+        <StatusText as="p" variant="warning">
+          {page.oldCopies.length} {plural(page.oldCopies.length, 'record')} {page.oldCopies.length === 1 ? 'is' : 'are'} in the file twice: once under an old name and once under the right one.
+        </StatusText>
+        <details>
+          <summary>See what is removed and what is kept</summary>
+          <ul class="conversion-summary-pairs">
+            {#each page.oldCopies as c (`${c.prop}-${c.index}`)}<li><span>Remove “{c.name}”</span> <span>Keep “{c.to}”</span></li>{/each}
+          </ul>
+        </details>
+        <div class="conversion-summary-row">
+          <Button size="small" data-action="remove-old-copies" disabled={!canRemove} onclick={() => page.removeRecords(page.oldCopies)}
+            >{page.oldCopies.length === 1 ? 'Remove the old copy' : `Remove the ${page.oldCopies.length} old copies`}</Button
+          >
+          <span class="conversion-summary-muted">Links in the book are updated to match. A backup of the file is kept.</span>
+        </div>
+      </div>
+    {/if}
     <div class="conversion-summary-groups">
       {#each groups as group (group.key)}
         {@const rows = rowsOf(group)}
@@ -270,100 +309,96 @@
         <fieldset class="conversion-summary-group" data-slot="summary-group" data-group={group.key}>
           <legend>
             {group.label}
-            {#if group.records.length}<span class="conversion-summary-muted">{group.records.length}</span>{/if}
+            {#if counted(group)}<span class="conversion-summary-muted">{group.records.length} in the file</span>{/if}
           </legend>
           {#if group.key === 'book'}{@render bookPart()}{/if}
-          {#if groupNotes.length}
-            <ul class="conversion-summary-notes" data-slot="group-notes">
-              {#each groupNotes as n, i (i)}
-                <li
-                  data-slot="group-note"
-                  class:conversion-summary-note-issue={n.tone === 'issue' && !n.settled}
-                  class:conversion-summary-note-changed={n.settled}
-                >
-                  {@render noteLine(n.text, noteKey(n.prop, '', n.text), n.settled, n.text)}
-                </li>
+          <div class="conversion-summary-list">
+            {#if group.key === 'book'}
+              {#each shown(page.lostPassages) as p (p.key)}
+                {@render plainRow(passageWhere(p.passage), { text: passageMissing(p.passage), check: true, key: p.key, settled: p.settled }, 'lost-passage')}
               {/each}
-            </ul>
-          {/if}
-          {#if rows.length}
-            <div class="conversion-summary-rows">
-              {#each rows as r (keyOf(r))}
-                {@const notes = shown(page.notesOf(r.prop, r.name))}
-                <div class="conversion-summary-row-record" data-slot="record-row">
-                  <label class="conversion-summary-record">
-                    <input type="checkbox" data-action="pick-record" bind:checked={picked[keyOf(r)]} />
+              {#each page.coverage?.pdf?.passages ?? [] as p, i (i)}
+                {@render plainRow(passageWhere(p), { text: `In the PDF: ${passageMissing(p)}. Your text may not have them either.` }, 'lost-pdf-passage')}
+              {/each}
+            {/if}
+            {#each groupNotes as n, i (i)}
+              {@render plainRow(
+                n.about ?? 'From the converter',
+                { text: sentence(n.text), check: true, key: looseKey(n), settled: n.settled },
+                'group-note',
+              )}
+            {/each}
+            {#each rows as r (keyOf(r))}
+              {@const notes = shown(page.notesOf(r.prop, r.name))}
+              <div class="conversion-summary-item" data-slot="record-row">
+                <label class="conversion-summary-name">
+                  <input type="checkbox" data-action="pick-record" bind:checked={picked[keyOf(r)]} />
+                  <span class="conversion-summary-name-text">
                     {#if page.brew && !isBookProp(r.prop)}
                       <RecordPeek type={r.prop} entity={(page.brew[r.prop] as unknown[])[r.index]} doc={page.brew} label={r.name} />
                     {:else}{rowLabel(r)}{/if}
-                  </label>
-                  {#if notes.length}
-                    <ul class="conversion-summary-notes">
-                      {#each notes as n, i (i)}
-                        <li
-                          data-slot="record-note"
-                          class:conversion-summary-note-issue={n.tone === 'issue' && !n.changed && !n.settled}
-                          class:conversion-summary-note-changed={n.changed || n.settled}
-                        >
-                          {@render noteLine(
-                            `${n.changed ? 'You changed it since: ' : ''}${n.text}`,
-                            noteKey(r.prop, r.name, n.text),
-                            n.settled,
-                            `${r.name}, ${n.text}`,
-                          )}
-                        </li>
-                      {/each}
-                    </ul>
-                  {/if}
-                  {#if picked[keyOf(r)]}
-                    <TextareaInput
-                      class="conversion-summary-row-note"
-                      compact
-                      rows={2}
-                      aria-label="What to change in {rowLabel(r)}"
-                      placeholder="Add changes…"
-                      data-action="record-change-note"
-                      bind:value={() => rowNote[keyOf(r)] ?? '', (v) => (rowNote[keyOf(r)] = v)}
-                      {@attach focusOnOpen}
-                    />
-                  {/if}
-                </div>
-              {/each}
-            </div>
-          {/if}
-          {#if group.key === 'book' && passages.length}
-            <!-- Passages marked in the book: each its own change, for its section alone. -->
-            <div class="conversion-summary-rows">
+                  </span>
+                </label>
+                {#if isBookProp(r.prop)}
+                  {@render lines(rowLabel(r), [{ text: bookHint(r.prop) }], 'book-hint')}
+                {:else if notes.length}
+                  {@render lines(
+                    r.name,
+                    notes.map((n) => ({
+                      text: `${n.changed ? 'You changed this record since. Before that: ' : ''}${sentence(n.text)}`,
+                      check: n.tone === 'issue' && !n.changed,
+                      key: noteKey(r.prop, r.name, n.text),
+                      settled: n.settled,
+                    })),
+                    'record-note',
+                  )}
+                {/if}
+                {#if picked[keyOf(r)]}
+                  <TextareaInput
+                    class="conversion-summary-item-box"
+                    compact
+                    rows={2}
+                    aria-label="What to change in {rowLabel(r)}"
+                    placeholder="What should change here?"
+                    data-action="record-change-note"
+                    bind:value={() => rowNote[keyOf(r)] ?? '', (v) => (rowNote[keyOf(r)] = v)}
+                    {@attach focusOnOpen}
+                  />
+                {/if}
+              </div>
+            {/each}
+            {#if group.key === 'book'}
+              <!-- Passages marked in the book: each its own change, for its section alone. -->
               {#each passages as p (p.id)}
-                <div class="conversion-summary-row-record" data-slot="passage-row">
-                  <label class="conversion-summary-record">
+                <div class="conversion-summary-item" data-slot="passage-row">
+                  <label class="conversion-summary-name">
                     <input type="checkbox" data-action="pick-passage" bind:checked={p.picked} />
-                    {p.heading}
+                    <span class="conversion-summary-name-text">{p.heading}</span>
                   </label>
-                  <div class="conversion-summary-passage">
-                    <span class="conversion-summary-notes">{quoteLine(p.anchor.quote)}</span>
+                  <div class="conversion-summary-line">
+                    <span class="conversion-summary-line-text">You selected {quoteLine(p.anchor.quote)}</span>
                     <Button
-                      variant="text"
+                      variant="secondary"
                       size="small"
                       data-action="remove-passage"
-                      onclick={() => (passages = passages.filter((x) => x.id !== p.id))}>Remove</Button
+                      onclick={() => (passages = passages.filter((x) => x.id !== p.id))}>Take off the list</Button
                     >
                   </div>
                   {#if p.picked}
                     <TextareaInput
-                      class="conversion-summary-row-note"
+                      class="conversion-summary-item-box"
                       compact
                       rows={2}
                       aria-label="What to change in {p.heading}"
-                      placeholder="Add changes…"
+                      placeholder="What should change here?"
                       data-action="passage-change-note"
                       bind:value={p.note}
                     />
                   {/if}
                 </div>
               {/each}
-            </div>
-          {/if}
+            {/if}
+          </div>
         </fieldset>
       {/each}
     </div>
@@ -376,11 +411,11 @@
   <div class="conversion-summary-compose" data-slot="change-compose" bind:this={box}>
     <label class="conversion-summary-field">
       {#if pickedCount === 1}
-        Only for {chosen.length ? rowLabel(chosen[0]) : chosenPassages[0].heading}, the one you picked
+        What to change in {chosen.length ? rowLabel(chosen[0]) : chosenPassages[0].heading}, and nothing else
       {:else if pickedCount}
-        Only for the {pickedCount} you picked (optional)
+        What to change in all {pickedCount} you ticked, and nothing else (optional)
       {:else}
-        For the whole file
+        What to change in the whole file
       {/if}
       <TextareaInput
         bind:value={note}
@@ -388,12 +423,12 @@
         rows={2}
         data-action="change-note"
         placeholder={pickedCount
-          ? 'For example: put back the words the coverage check found missing'
-          : 'For example: fix the known problems in every record'}
+          ? 'For example: put the missing words back'
+          : 'For example: fix the problems listed below'}
       />
     </label>
     {#if chosenIssues}
-      <p class="conversion-summary-muted">Each record's notes go to the agent with its change.</p>
+      <p class="conversion-summary-muted">Your agent is also told what the list below says about them.</p>
     {/if}
     {#if page.desktop && picker}
       {@render picker()}
@@ -407,7 +442,12 @@
         >{page.changing || page.busy ? 'Add to the queue' : 'Make the change'}</Button
       >
       {#if pickedCount}
-        <Button variant="text" size="small" data-action="clear-picked" onclick={clearPicked}>Clear</Button>
+        <Button variant="text" size="small" data-action="clear-picked" onclick={clearPicked}>Untick all</Button>
+      {/if}
+      {#if removable.length}
+        <Button size="small" data-action="remove-picked" disabled={!canRemove} onclick={removePicked}
+          >Delete {removable.length} {plural(removable.length, 'record')} from the file</Button
+        >
       {/if}
       {#if !page.canChange && page.desktop}<span class="conversion-summary-muted">Pick the agent that makes it.</span>{/if}
     </div>
@@ -535,70 +575,109 @@
 
     & legend {
       padding: 0;
-      font-size: var(--text-sm);
       font-weight: var(--font-weight-medium);
     }
   }
 
-  .conversion-summary-loss {
+  .conversion-summary-loss,
+  .conversion-summary-copies {
     display: grid;
     gap: var(--space-2);
   }
 
-  /* A long type scrolls inside its group, so the next type's heading stays near. */
-  .conversion-summary-rows {
-    display: grid;
-    gap: var(--space-1);
-    overflow-y: auto;
+  .conversion-summary-copies {
+    font-size: var(--text-sm);
+
+    & > :global(.status-text) {
+      margin: 0;
+    }
   }
 
-  .conversion-summary-record {
-    display: flex;
-    align-items: center;
-    gap: var(--space-1);
+  /* What goes and what stays, side by side down the list. */
+  .conversion-summary-pairs {
+    display: grid;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+
+    & li {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: var(--space-3);
+      padding-block: var(--space-1);
+      border-block-start: 1px solid var(--border);
+    }
+  }
+
+  /* ── Conversion Summary - Rows ─────────────────────────────────────────── */
+  /* One shape for all: a tick box's place, the name, what's said, its answer. */
+  .conversion-summary-list {
+    display: grid;
     font-size: var(--text-sm);
   }
 
-  /* ── Conversion Summary - Record Row ───────────────────────────────────── */
-  /* The name, then its notes beside it; a picked row's box goes under both, the row's full width. */
-  .conversion-summary-row-record {
+  .conversion-summary-item {
     display: grid;
-    grid-template-columns: minmax(10rem, 18rem) 1fr;
+    grid-template-columns: minmax(0, 18rem) minmax(0, 1fr);
     gap: var(--space-1) var(--space-3);
     align-items: start;
+    padding-block: 0.0625rem;
+    border-block-start: 1px solid var(--border);
 
-    & .conversion-summary-notes {
-      grid-column: 2;
-    }
-
-    & :global(.conversion-summary-row-note) {
+    & > :global(.conversion-summary-item-box) {
       grid-column: 1 / -1;
     }
   }
 
-  /* A marked passage's text and its Remove, in the notes column. */
-  .conversion-summary-passage {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
+  /* Every line is as tall as its button, so a row without one lines up too. */
+  .conversion-summary-name,
+  .conversion-summary-line {
+    display: grid;
     gap: var(--space-2);
+    align-items: center;
+    min-block-size: var(--control-block-size-small);
   }
 
-  /* ── Conversion Summary - Notes ────────────────────────────────────────── */
-  .conversion-summary-notes {
+  .conversion-summary-name {
+    grid-template-columns: 1rem minmax(0, 1fr);
+
+    & input {
+      margin: 0;
+    }
+  }
+
+  /* Without a tick box the name keeps its column. */
+  .conversion-summary-name-text {
+    grid-column: 2;
+  }
+
+  .conversion-summary-lines {
+    display: grid;
+    gap: var(--space-1);
     margin: 0;
     padding: 0;
-    color: var(--text-muted);
-    font-size: var(--text-xs);
     list-style: none;
   }
 
-  .conversion-summary-note-issue {
+  .conversion-summary-line {
+    grid-template-columns: minmax(0, 1fr) auto;
+    color: var(--text-muted);
+  }
+
+  .conversion-summary-line-check {
     color: var(--warn);
   }
 
-  .conversion-summary-note-changed {
-    color: var(--text-faint);
+  /* ── Conversion Summary - Narrow ───────────────────────────────────────── */
+  @media (max-width: 720px) {
+    .conversion-summary-item {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    /* Under the name, past the tick box. */
+    .conversion-summary-item > :is(.conversion-summary-lines, .conversion-summary-line) {
+      padding-inline-start: calc(1rem + var(--space-2));
+    }
   }
 
   /* ── Conversion Summary - Compose ──────────────────────────────────────── */

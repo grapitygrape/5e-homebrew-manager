@@ -211,4 +211,6 @@ export interface BuildSourceStored {
 export interface BuildResult {
   records: Record<string, Obj[]>;
   failed: BuildFailure[];
+  /** What the reply's `_meta` calls the codes its records use, by map (`optionalFeatureTypes`). Unset in a run from before. */
+  names?: Record<string, Obj>;
 }

@@ -54,7 +54,7 @@ export { apiBuildIo, packPdf, unpackPdf, type BuildIo, type BuildSourceFiles, ty
 export { checkBuildReplies } from './build-run/check-replies.ts';
 export { advanceBuild } from './build-run/advance.ts';
 export { discardRun, sourceOfFile, startFromFile } from './build-run/from-file.ts';
-export { ChangeStalledError, NothingChangedError, applyChange, applyPassageChange, type ChangeOutcome } from './build-run/change.ts';
+export { ChangeStalledError, NothingChangedError, applyChange, applyPassageChange, applyRemoval, type ChangeOutcome } from './build-run/change.ts';
 
 export interface StartInput {
   markdown: string;

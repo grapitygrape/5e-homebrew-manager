@@ -130,9 +130,14 @@
       {#if !ctl.fileParam && !ctl.repoFile && !ctl.isNew}
         <Button
           data-action="new-source"
+          variant="primary"
           onclick={ctl.newSource}
           title="Start an empty brew in the editor with _meta prefilled."
         >
+          <i
+            class="fa-sharp-duotone fa-regular fa-code"
+            aria-hidden="true"
+          ></i>
           New homebrew source
         </Button>
       {/if}
@@ -144,6 +149,7 @@
         />
       {/if}
       <Button
+        variant="primary"
         data-action="conversion-wizard"
         onclick={() => (ctl.dialog = 'wizard')}
         title="Convert pasted text into homebrew for this file with an AI model, or paste homebrew JSON to merge it in"
@@ -214,8 +220,7 @@
       </span>
     {:else}
       <p>
-        Paste a full homebrew file to outline every object and surface
-        validation issues, or a single entry to preview it.
+        Build a new JSON source from scratch with auto-completion and schema validation, or use the Conversion Wizard to convert pasted text using an AI model.
       </p>
     {/if}
     {#if ctl.schemaStatus.state === 'fallback'}

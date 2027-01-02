@@ -33,10 +33,13 @@
  *   - A layout only reads what a record states (a spell's level, a
  *     creature's type, a feat's category). Anything else stays at the
  *     compendium's top level.
+ *   - A code ("RK:R") is never a folder's name. A type the file's `_meta`
+ *     doesn't name takes the name of the choice that offers it; with none,
+ *     its records stay at the top level.
  */
-import { featCategoryToFull } from '../../core/prerequisite.ts';
+import { FEAT_CATEGORY_TO_FULL } from '../../core/prerequisite.ts';
 import { toTitleCase } from '../../core/case.ts';
-import { optFeatureTypeToFull } from '../../optionalfeature/format.ts';
+import { OPT_FEATURE_TYPE_TO_FULL } from '../../optionalfeature/format.ts';
 import { charoptionTypeNames } from './charoption.ts';
 import { stableId } from './ids.ts';
 import type { ExportedDocument, ExportedPack, PackFolder } from './types.ts';
@@ -73,27 +76,63 @@ export function creatureTypeFolder(type: unknown): string | undefined {
   return creatureTypeFolder(t.type);
 }
 
-/** A feat category as a folder, as dnd5e names them ("Origin Feats");
- * the fighting style replacements keep their own names. Homebrew
- * categories come from the file's `_meta.featCategories`. */
-export function featCategoryFolder(
-  category: unknown,
-  extra?: Record<string, string>,
-): string | undefined {
-  const c = text(category);
-  if (!c) return undefined;
-  const full = featCategoryToFull(c, extra);
-  return ['FS:P', 'FS:R'].includes(c) ? full : `${full} Feats`;
+/** Names by code. */
+type Names = Record<string, string>;
+
+/**
+ * What the file's choices call each type they offer ("Dance Flares"), by
+ * lowercase code: from `prop` (`optionalfeatureProgression`,
+ * `featProgression`) on any record. A choice of several types names none.
+ */
+function choiceNames(brew: Obj, prop: string, codes: string): Names {
+  const out: Names = {};
+  for (const list of Object.values(brew)) {
+    if (!Array.isArray(list)) continue;
+    for (const rec of list as (Obj | null)[]) {
+      const choices = rec?.[prop];
+      if (!Array.isArray(choices)) continue;
+      for (const c of choices as (Obj | null)[]) {
+        const offered = c?.[codes];
+        if (!Array.isArray(offered) || offered.length !== 1) continue;
+        const name = text(c?.name);
+        if (name) out[key(offered[0])] ??= name;
+      }
+    }
+  }
+  return out;
 }
 
-/** An optional feature's first type as a folder ("Eldritch Invocation");
- * homebrew types come from the file's `_meta.optionalFeatureTypes`. */
+/** A feat category as a folder, as dnd5e names them ("Origin Feats");
+ * the fighting style replacements keep their own names. Homebrew
+ * categories come from the file's `_meta.featCategories` (`extra`), else
+ * from the choice that offers them. */
+export function featCategoryFolder(
+  category: unknown,
+  extra?: Names,
+  choices?: Names,
+): string | undefined {
+  const c = text(category);
+  const full = FEAT_CATEGORY_TO_FULL[c] ?? extra?.[c] ?? choices?.[key(c)];
+  if (!full) return undefined;
+  return ['FS:P', 'FS:R'].includes(c) || /\bfeats$/i.test(full)
+    ? full
+    : `${full} Feats`;
+}
+
+/** An optional feature's type as a folder ("Eldritch Invocation"), its
+ * first that has a name; homebrew types come from the file's
+ * `_meta.optionalFeatureTypes` (`extra`), else from the choice that offers
+ * them. */
 export function optionalFeatureFolder(
   featureType: unknown,
-  extra?: Record<string, string>,
+  extra?: Names,
+  choices?: Names,
 ): string | undefined {
-  const first = text(Array.isArray(featureType) ? featureType[0] : featureType);
-  return first ? optFeatureTypeToFull(first, extra) : undefined;
+  return [featureType]
+    .flat()
+    .map(text)
+    .map((t) => OPT_FEATURE_TYPE_TO_FULL[t] ?? extra?.[t] ?? choices?.[key(t)])
+    .find(Boolean);
 }
 
 /** Where a document goes inside its compendium, outermost folder first. */
@@ -101,6 +140,7 @@ type Layout = (doc: ExportedDocument) => string[] | undefined;
 
 interface LayoutContext {
   documents: ExportedDocument[];
+  brew: Obj;
   meta: Obj;
 }
 
@@ -193,11 +233,8 @@ const VEHICLE_FOLDER: Record<string, string> = {
 const vehicleKind = (doc: ExportedDocument): unknown =>
   (((doc.data as Obj).system as Obj)?.details as Obj)?.type;
 
-const metaNames = (meta: Obj, prop: string): Record<string, string> =>
-  (meta[prop] && typeof meta[prop] === 'object' ? meta[prop] : {}) as Record<
-    string,
-    string
-  >;
+const metaNames = (meta: Obj, prop: string): Names =>
+  (meta[prop] && typeof meta[prop] === 'object' ? meta[prop] : {}) as Names;
 
 /** A reward's or a cult boon's type ("Dark Gift"). */
 const rewardLayout: Layout = (doc) => {
@@ -225,24 +262,27 @@ const LAYOUTS: Record<string, (c: LayoutContext) => Layout> = {
   },
   class: classLayout,
   race: speciesLayout,
-  feat:
-    ({ meta }) =>
-    (doc) => {
-      const name = featCategoryFolder(
-        record(doc).category,
-        metaNames(meta, 'featCategories'),
-      );
+  feat: ({ brew, meta }) => {
+    const named = metaNames(meta, 'featCategories');
+    const choices = choiceNames(brew, 'featProgression', 'category');
+    return (doc) => {
+      const name = featCategoryFolder(record(doc).category, named, choices);
       return name ? [name] : undefined;
-    },
-  optionalfeature:
-    ({ meta }) =>
-    (doc) => {
-      const name = optionalFeatureFolder(
-        record(doc).featureType,
-        metaNames(meta, 'optionalFeatureTypes'),
-      );
+    };
+  },
+  optionalfeature: ({ brew, meta }) => {
+    const named = metaNames(meta, 'optionalFeatureTypes');
+    const choices = choiceNames(
+      brew,
+      'optionalfeatureProgression',
+      'featureType',
+    );
+    return (doc) => {
+      const type = record(doc).featureType;
+      const name = optionalFeatureFolder(type, named, choices);
       return name ? [name] : undefined;
-    },
+    };
+  },
   trap: () => (doc) => [doc.origin?.prop === 'hazard' ? 'Hazards' : 'Traps'],
   object: () => (doc) => [
     record(doc).objectType === 'SW' ? 'Siege Weapons' : 'Objects',
@@ -269,17 +309,22 @@ function siblingOrder(a: string, b: string): number {
 /**
  * Give every document of every pack its folder, and each pack the folders
  * its documents need. `source` is the file's source (`_meta.sources`), for
- * the folders' ids; `meta` the file's `_meta`, for homebrew category names.
+ * the folders' ids; `brew` the file, for homebrew category names.
  */
 export function applyFolders(
   packs: ExportedPack[],
-  opts: { source: string; meta?: unknown },
+  opts: { source: string; brew?: Obj },
 ): void {
+  const brew = opts.brew ?? {};
   const meta = (
-    opts.meta && typeof opts.meta === 'object' ? opts.meta : {}
+    brew._meta && typeof brew._meta === 'object' ? brew._meta : {}
   ) as Obj;
   for (const pack of packs) {
-    const layout = LAYOUTS[pack.key]?.({ documents: pack.documents, meta });
+    const layout = LAYOUTS[pack.key]?.({
+      documents: pack.documents,
+      brew,
+      meta,
+    });
     const byPath = new Map<string, PackFolder>();
     const children = new Map<string | null, string[]>();
     const folderFor = (path: string[]): PackFolder => {

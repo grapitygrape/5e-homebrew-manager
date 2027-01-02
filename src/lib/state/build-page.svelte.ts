@@ -17,6 +17,7 @@ import {
   acceptLoss,
   applyChange,
   applyPassageChange,
+  applyRemoval,
   buildHeadings,
   checkBuild,
   discardRun,
@@ -39,6 +40,9 @@ import {
   brewFileName,
   changePrompt,
   madeAnyway,
+  oldCopies,
+  type Removal,
+  looseKey,
   noteKey,
   recordLabel,
   detailsFromPdfName,
@@ -117,6 +121,7 @@ export type BuildBusy =
   | 'accept-loss'
   | 'notes'
   | 'settle'
+  | 'remove'
   | 'discard'
   | 'agent';
 
@@ -190,6 +195,7 @@ export const BUSY_TEXT: Record<Exclude<BuildBusy, ''>, string> = {
   'accept-loss': 'Accepting the loss…',
   notes: 'Finding the records the converter’s notes are about…',
   settle: 'Saving…',
+  remove: 'Removing the records…',
   discard: 'Discarding the build…',
   agent: 'Your agent is answering the requests…',
 };
@@ -396,10 +402,12 @@ export class BuildPage {
       : null,
   );
   /** The converter's notes that name no record of the file, with the list each is about. */
-  looseNotes = $derived<LooseNote[]>(this.rows?.loose ?? this.converterNotes.map(looseNote));
+  looseNotes = $derived<LooseNote[]>(this.rows?.loose ?? this.converterNotes.map((n) => looseNote(n)));
   #settled = $derived(new Set(this.build?.settledNotes ?? []));
   /** Whether the creator said this note is fine as it is. */
   isSettled = (key: string): boolean => this.#settled.has(key);
+  /** Records a rename left behind, each with the one that took its place. */
+  oldCopies = $derived(this.brew ? oldCopies(this.brew) : []);
   /** Records with something to look at. */
   needLook = $derived(this.rows ? [...this.rows.byRow.values()].filter(needsLook).length : 0);
   /**
@@ -419,11 +427,12 @@ export class BuildPage {
           ? []
           : [
               {
-                text: `No PDF was given: ${this.missingScores ? `${this.missingScores} ${plural(this.missingScores, 'creature')} may be missing ability scores; ` : ''}tables weren't checked against the page.`,
+                about: 'No PDF was given',
+                text: `${this.missingScores ? `${this.missingScores} ${plural(this.missingScores, 'creature')} may be missing ability scores, and tables` : 'Tables'} weren't checked against the page.`,
                 ...(this.missingScores ? { tone: 'issue' as const } : {}),
               },
             ]),
-      ].map((n) => (this.isSettled(noteKey(n.prop, '', n.text)) ? { ...n, settled: true as const } : n)),
+      ].map((n) => (this.isSettled(looseKey(n)) ? { ...n, settled: true as const } : n)),
       this.coverage ? ['book'] : [],
     ),
   );
@@ -434,9 +443,9 @@ export class BuildPage {
       return { passage, key, settled: this.isSettled(key) };
     }),
   );
-  /** Problems about no one record: a type's notes and the lost passages. */
+  /** What is listed about no one record, to check or mark as fine: the types' notes and the lost passages. */
   notesNeedLook = $derived(
-    this.summary.flatMap((g) => g.notes).filter((n) => n.tone === 'issue' && !n.settled).length + this.lostPassages.filter((p) => !p.settled).length,
+    this.summary.flatMap((g) => g.notes).filter((n) => !n.settled).length + this.lostPassages.filter((p) => !p.settled).length,
   );
   waiting = $derived.by<WaitingRequest[]>(() => {
     const files = this.files;
@@ -920,6 +929,22 @@ export class BuildPage {
       this.banner = { tone: 'ok', text: `Loss accepted.${out.did.length ? ` ${out.did.join('; ')}.` : ''}` };
     });
 
+  /** Take records out of the file, with no agent. The file as it was is kept, and the Foundry version is saved again without them. */
+  removeRecords = async (records: Removal[]): Promise<void> => {
+    if (!records.length || this.changing || this.changeQueue.length) return;
+    await this.#run('remove', async () => {
+      this.changeError = '';
+      try {
+        this.lastChange = await applyRemoval(this.file, $state.snapshot(records), this.#stepIo);
+      } catch (e) {
+        this.changeError = errorText(e);
+        if (e instanceof ChangeStalledError) this.lastChange = e.outcome;
+      }
+      await this.refresh();
+    });
+    await this.#carryOn();
+  };
+
   /** A note is fine as it is, or needs a look after all. */
   settleNote = (key: string, fine: boolean): Promise<void> =>
     this.#run('settle', async () => {
@@ -1400,6 +1425,7 @@ export class BuildPage {
         text: [
           ...part('Replaced', out.replaced),
           ...part('Added', out.added),
+          ...part('Removed', (out.removed ?? []).map((r) => r.name)),
           ...out.warnings,
           `The file as it was is kept at ${out.backup}.`,
           ...(this.stage === 'done' ? [] : ['The Foundry data is being asked again.']),

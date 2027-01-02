@@ -41,9 +41,14 @@ describe('summary groups', () => {
     ).toEqual([
       ['general', 'General', [], ['Something odd.']],
       ['book', 'Book', ['book', 'bookData'], []],
-      ['monster', 'Monster', ['monster'], []],
-      ['item', 'Item', ['item'], ['Two items not read.']],
+      ['monster', 'Monsters', ['monster'], []],
+      ['item', 'Items', ['item'], ['Two items not read.']],
     ]);
+  });
+
+  it("says what a record lacked, not the schema check's words", () => {
+    const reason = `the converter's monster failed the schema check: /monster/0: Missing required property "size".; /monster/0: Missing required property "type".`;
+    expect(failedNote({ section: 's1', reason }, {}, {}).text).toBe("This didn't make it into the file: it has no size and no type");
   });
 
   it('gives a type with notes and no records its group, and leaves General out when it has nothing', () => {
@@ -65,14 +70,16 @@ describe('summary groups', () => {
         headings,
       ),
     ).toEqual({
-      text: 'Not in the file: Bestiary · Mire Hulk: no type',
+      about: 'Bestiary: Mire Hulk',
+      text: "This didn't make it into the file: no type",
       tone: 'issue',
       prop: 'monster',
     });
     expect(
       failedNote({ section: 's002', reason: 'no reply' }, types, headings),
     ).toEqual({
-      text: 'Not in the file: Credits: no reply',
+      about: 'Credits',
+      text: "This didn't make it into the file: no reply",
       tone: 'issue',
     });
   });
@@ -147,10 +154,10 @@ describe('notes a creator can act on', () => {
     const { byRow } = rowNotes({ brew: { spell: names.map((name) => ({ name })) } });
     const of = (name: string) => byRow.get(rowKey('spell', name))?.map((n) => n.text).join(' ') ?? '';
     expect(of(names[0])).toMatch(/“SPELL”.*label/);
-    expect(of(names[0])).toMatch(/twice over/);
+    expect(of(names[0])).toMatch(/written twice/);
     expect(of(names[0])).toContain('“SPELL Corpselight”');
-    expect(of(names[2])).toMatch(/twice over/);
-    expect(of(names[3])).toMatch(/placeholder/);
+    expect(of(names[2])).toMatch(/written twice/);
+    expect(of(names[3])).toMatch(/made up/);
     expect(of('Pilfer')).toBe('');
   });
 
@@ -170,7 +177,7 @@ describe('notes a creator can act on', () => {
     expect(loose).toEqual([]);
     const notes = byRow.get(rowKey('monster', 'Runic Construct'))!;
     expect(notes.map((n) => [n.tone, n.text])).toEqual([
-      ['issue', 'no challenge rating'],
+      ['issue', expect.stringContaining('no challenge rating')],
       ['issue', expect.stringContaining('RUNIC CONSTRUCT CR: - Medium or larger construct')],
     ]);
   });
@@ -188,7 +195,8 @@ describe('notes a creator can act on', () => {
     expect(rowNotes({ brew: { bookData }, converterNotes: [note] }).loose).toEqual([]);
     const [left] = rowNotes({ brew: { bookData: [] }, converterNotes: [note] }).loose;
     expect(left).toMatchObject({ prop: 'book', tone: 'issue' });
-    expect(left.text).toMatch(/784 words on page 1/);
+    expect(left.about).toBe('Page 1');
+    expect(left.text).toMatch(/784 words/);
     expect(left.text).not.toMatch(/chapterLevel/);
   });
 
@@ -205,9 +213,17 @@ describe('notes a creator can act on', () => {
       ],
     });
     expect(loose.map((n) => n.prop)).toEqual(['spell', 'table']);
-    expect(loose[0].text).toMatch(/spell's duration, “Concentration, 1 hour”/);
+    expect(loose[0].about).toBe("A spell's duration");
+    expect(loose[0].text).toMatch(/“Concentration, 1 hour”/);
     expect(loose[0].text).toMatch(/one of these: Frog Song\.$/);
-    expect(loose[1].text).toMatch(/“Item Cost Weight” \(d4, page 103\)/);
+    expect(loose[1].about).toBe('Item Cost Weight (d4, page 103)');
+  });
+
+  it('calls a spell by its name of now, once its broken one has been put right', () => {
+    const note = "the spell after SPELL Ivaldi's Anvil NB has no heading, so it is left as book text";
+    const about = (name: string) => rowNotes({ brew: { spell: [{ name }] }, converterNotes: [note] }).loose[0].about;
+    expect(about("Ivaldi's Anvil")).toBe("The spell after “Ivaldi's Anvil”");
+    expect(about('Pilfer')).toBe("The spell after “SPELL Ivaldi's Anvil NB”");
   });
 
   it('a settled note stays listed but no longer needs a look', () => {

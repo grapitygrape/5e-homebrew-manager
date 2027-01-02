@@ -3,9 +3,10 @@
  * brew and send the run back through the Foundry stage.
  */
 import { mergeIntoBrew, NoEntriesError, parseModelReply, splitReply } from '#lib/engine/audit/brew-merge.ts';
+import { moveRecords, removeRecords, type Removal } from '#lib/engine/build/remove-records.ts';
 import { spliceSection } from '#lib/engine/build/book-passage.ts';
 import type { CreatorNote } from '#lib/engine/intake/index.ts';
-import { errorText } from '#lib/util.ts';
+import { errorText, type Obj } from '#lib/util.ts';
 import { planIntakeRun } from '../intake-run.ts';
 import { advanceBuild, reopenFoundry } from './advance.ts';
 import { apiBuildIo, type BuildIo } from './io.ts';
@@ -17,6 +18,8 @@ export interface ChangeOutcome {
   changed: string[];
   replaced: string[];
   added: string[];
+  /** Records taken out: each with the one links to it now go to, when one stands in for it. */
+  removed?: { prop: string; name: string; to?: string }[];
   warnings: string[];
   backup: string;
   /** What the agent wrote beside the records: what it left as it was, and why. */
@@ -79,9 +82,24 @@ export async function applyChange(
   const label = (e: { prop: string; name: string }): string => `${e.prop}:${e.name}`;
   const replaced = merged.replaced.map(label);
   const added = merged.added.map(label);
-  const changed = [...replaced, ...added];
-  if (!changed.length) throw new Error(`The reply changes no records.${merged.warnings.length ? ` ${merged.warnings.join(' ')}` : ''}`);
-  return writeChange({ file, brewFile, raw, fromFile }, merged.text, { changed, replaced, added, warnings: merged.warnings, ...(said ? { said } : {}) }, io, notes);
+  const sent = new Set([...merged.replaced, ...merged.added].map((e) => `${e.prop}\0${e.name.toLowerCase()}`));
+  const moved = moveRecords(merged.text, JSON.parse(raw) as Obj, sent, parsed);
+  const warnings = [...merged.warnings, ...moved.warnings];
+  const changed = [...replaced, ...added, ...moved.renamed];
+  if (!changed.length && !moved.removed.length) throw new Error(`The reply changes no records.${warnings.length ? ` ${warnings.join(' ')}` : ''}`);
+  const removed = removedOf(moved.removed);
+  return writeChange({ file, brewFile, raw, fromFile }, moved.text, { changed, replaced: [...replaced, ...moved.renamed], added, ...(removed.length ? { removed } : {}), warnings, ...(said ? { said } : {}) }, io, notes);
+}
+
+const removedOf = (list: Removal[]): { prop: string; name: string; to?: string }[] =>
+  list.map(({ prop, name, to }) => ({ prop, name, ...(to ? { to } : {}) }));
+
+/** Take records out of the finished brew, as the creator asked on the page: kept first, and the Foundry version saved again. No agent. */
+export async function applyRemoval(file: string, records: Removal[], io: BuildIo = apiBuildIo): Promise<ChangeOutcome> {
+  const { brewFile, raw, fromFile } = await changeable(file, io);
+  const out = removeRecords(raw, records);
+  if (!out.removed.length) throw new Error(out.warnings.join(' ') || 'There is nothing to remove.');
+  return writeChange({ file, brewFile, raw, fromFile }, out.text, { changed: [], replaced: [], added: [], removed: removedOf(out.removed), warnings: out.warnings }, io, []);
 }
 
 /**

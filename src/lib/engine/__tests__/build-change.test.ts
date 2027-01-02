@@ -32,7 +32,7 @@ vi.mock('#lib/api/index.ts', () => ({
   saveChangeBackup: vi.fn(),
 }));
 
-const { applyChange, applyPassageChange, advanceBuild, checkBuild } = await import('#lib/build-run.ts');
+const { applyChange, applyPassageChange, applyRemoval, advanceBuild, checkBuild } = await import('#lib/build-run.ts');
 type BuildIo = import('#lib/build-run.ts').BuildIo;
 
 const SOURCE: BuildSource = {
@@ -133,7 +133,7 @@ describe('change prompt', () => {
     expect(prompt).toContain('VARIANT GUIDE');
     expect(prompt).toMatch(/changed records only/);
     expect(prompt).toMatch(/one fenced json block/);
-    expect(prompt).toMatch(/renamed or moved record is added as a new one/);
+    expect(prompt).toContain('{"_renamed": {"spell": {"Old Name": "New Name"}}}');
     expect(prompt).toContain('"source": "TestBook"');
   });
 
@@ -207,6 +207,19 @@ describe('applying a change', () => {
     // The planner read the brew with the change in it, and its request is waiting.
     expect(brewAtPlan).toContain('legendary');
     expect(disk.calls.map((c) => c.id)).toEqual(['foundry-1']);
+  });
+
+  it('a rename in the reply replaces the old record, and removing one needs no reply at all', async () => {
+    const { disk, io } = fakeIo();
+    const names = () => (JSON.parse(disk.text[SOURCE.file]) as { item: { name: string }[] }).item.map((i) => i.name);
+    const out = await applyChange(SOURCE.file, fence({ item: [{ name: 'Ember Wand', source: 'TestBook', rarity: 'rare' }], _renamed: { item: { 'Ember Rod': 'Ember Wand' } } }), io);
+    expect(names()).toEqual(['Cinder Staff', 'Ember Wand']);
+    expect(out.removed).toEqual([{ prop: 'item', name: 'Ember Rod', to: 'Ember Wand' }]);
+
+    const gone = await applyRemoval(SOURCE.file, [{ prop: 'item', index: 0, name: 'Cinder Staff' }], io);
+    expect(names()).toEqual(['Ember Wand']);
+    expect(disk.backups[gone.backup]).toContain('Cinder Staff');
+    await expect(applyRemoval(SOURCE.file, [{ prop: 'item', index: 0, name: 'Cinder Staff' }], io)).rejects.toThrow(/was not removed/);
   });
 
   it("passes each record's change note on to the Foundry pass's plan", async () => {

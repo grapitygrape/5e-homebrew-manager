@@ -17,6 +17,8 @@ import type { RecordNote } from '../convert/report.ts';
 import { subraceName } from '../json-renderer/race/resolve.ts';
 import { findPassage } from './book-passage.ts';
 import { isBookProp, noteRecord, pickableRecords, recordNamed } from './change.ts';
+import { cleanName, nameFlaws, plainNames } from './record-names.ts';
+import { oldCopies } from './remove-records.ts';
 import type { BuildFailure } from './types.ts';
 
 export interface RowNote {
@@ -33,6 +35,8 @@ export interface RowNote {
 /** A note that names no record of the brew, with the list it is about when it says. */
 export interface LooseNote {
   text: string;
+  /** What it is about, for the name's place in its row: a page, a heading, a table. */
+  about?: string;
   prop?: string;
   /** `issue`: something is wrong or missing, not only worth knowing. */
   tone?: 'issue';
@@ -42,6 +46,15 @@ export interface LooseNote {
 
 /** What a settled note is kept by: its list, its record ('' for a note about none) and its words, so a new problem shows again. */
 export const noteKey = (prop: string | undefined, name: string, text: string): string => `${prop ?? ''}\0${name.toLowerCase()}\0${text}`;
+
+/** A loose note's key: by what it is about, as two can say the same of two things. */
+export const looseKey = (n: LooseNote): string => noteKey(n.prop, n.about ?? '', n.text);
+
+/** A note's words as a sentence: most are written to follow a record's name, and go to the agent that way. */
+export function sentence(text: string): string {
+  const s = text.trim();
+  return `${s.charAt(0).toUpperCase()}${s.slice(1)}${/[.!?…]”?$/.test(s) ? '' : '.'}`;
+}
 
 /** A record's row: its list and name, case aside. */
 export const rowKey = (prop: string, name: string): string => `${prop}\0${name.toLowerCase()}`;
@@ -63,33 +76,19 @@ export function recordChecks(prop: string, r: Obj): string[] {
   if (r.type == null) out.push('no type');
   if (r.speed == null) out.push('no speed');
   // A summon's challenge rating is its summoner's.
-  if (r.cr == null && !r.summonedBySpell && !r.summonedByClass) out.push('no challenge rating');
+  if (r.cr == null && !r.summonedBySpell && !r.summonedByClass) out.push('no challenge rating, which is normal for a minion or a summoned creature');
   return out;
 }
 
-/** The page's label for a kind, in capitals in front of a name ("SPELL Corpselight"). Only these words: "EMP Grenade" is a name. */
-const LABEL = /^(SPELL|ITEM|FEAT|RUNE|INVOCATION|INFUSION|MANEUVER|METAMAGIC|CREATURE|MONSTER|BACKGROUND|SPECIES|RACE|SUBCLASS|CLASS|FEATURE|TABLE) (?=.*[a-z])/;
-const labelOf = (name: string): string => LABEL.exec(name)?.[1] ?? '';
-/** A name printed twice over with nothing between, as a PDF's outlined headings read: "PilferPilfer", and the tag after it: "NBNB". "Lom Lom Dagger" is a name. */
-const TWICE = /^([\p{L}\p{N}].{2,}?(?<=[\p{L}\p{N}]))\1/u;
-const TAG_TWICE = /([A-Z]{2,})\1$/;
-const PLACEHOLDER = /^(unnamed|untitled)\b/i;
-
 /** What is wrong with a list's names, by name: what a reader of the book would see at once. */
 export function nameChecks(prop: string, names: string[]): Map<string, string[]> {
-  const bare = (n: string): string => n.replace(LABEL, '');
-  const clean = (n: string): string => bare(n).replace(TWICE, '$1').replace(TAG_TWICE, '$1').toLowerCase();
   const same = new Map<string, string[]>();
-  for (const n of names) same.set(clean(n), [...(same.get(clean(n)) ?? []), n]);
-
+  for (const n of names) same.set(cleanName(n), [...(same.get(cleanName(n)) ?? []), n]);
   const out = new Map<string, string[]>();
   for (const n of names) {
-    const found: string[] = [];
-    if (PLACEHOLDER.test(n)) found.push("its name is a placeholder: the book's own name for it wasn't found");
-    if (labelOf(n)) found.push(`“${labelOf(n)}” in its name is probably the page's label, not part of the name`);
-    if (TWICE.test(bare(n))) found.push('its name is written twice over');
-    const other = clean(n) === n.toLowerCase() ? undefined : same.get(clean(n))!.find((x) => x !== n);
-    if (other) found.push(`probably the same ${NOUNS[prop] ?? 'record'} as “${other}”`);
+    const found = nameFlaws(n);
+    const other = cleanName(n) === n.toLowerCase() ? undefined : same.get(cleanName(n))!.find((x) => x !== n);
+    if (other) found.push(`probably the same ${NOUNS[prop] ?? 'record'} as “${other}”, in the file twice`);
     if (found.length) out.set(n, found);
   }
   return out;
@@ -157,29 +156,38 @@ export function rowNotes(input: RowNotesInput): { byRow: Map<string, RowNote[]>;
     add(prop, name, { text, tone, from: 'converter', ...(changed.has(`${prop}:${name}`.toLowerCase()) ? { changed: true } : {}) });
   const loose: LooseNote[] = [];
 
+  // An old copy is said to be one, and no more: it goes, so its name needs no mending.
+  const copies = new Map(oldCopies(brew).map((c) => [`${c.prop}\0${c.index}`, c.to]));
   for (const g of pickableRecords(brew)) {
     if (isBookProp(g.prop)) continue;
     const list = brew[g.prop] as Obj[];
     const names = g.prop.endsWith('Fluff') ? null : nameChecks(g.prop, g.records.map((r) => r.name));
-    for (const r of g.records)
+    for (const r of g.records) {
+      const kept = copies.get(`${g.prop}\0${r.index}`);
+      if (kept !== undefined) {
+        add(g.prop, r.name, { text: `an old copy: remove this one and keep “${kept}”`, tone: 'issue', from: 'check' });
+        continue;
+      }
       for (const text of [...(names?.get(r.name) ?? []), ...recordChecks(g.prop, list[r.index])])
         add(g.prop, r.name, { text, tone: 'issue', from: 'check' });
+    }
   }
 
   for (const f of input.failed ?? []) {
     const r = madeAnyway(brew, f);
-    if (r) add(r.prop, r.name, { text: `“${f.name}” couldn't be read, and this is probably it. Check that nothing is missing.`, tone: 'issue', from: 'converter' });
+    if (r) add(r.prop, r.name, { text: `the converter couldn't read “${f.name}”, which is probably this one. Compare it with the book to be sure nothing is missing.`, tone: 'issue', from: 'converter' });
   }
 
   for (const n of input.recordNotes ?? []) {
     const found = findRecord(brew, n.prop, n.name);
     if (n.tone === 'info') {
       // The converter didn't read it: a request made it, or nothing did.
-      if (found) converter(found.prop, found.name, `${n.text}, so your agent made it`, 'info');
+      if (found) converter(found.prop, found.name, "written by your agent, because the converter couldn't read it", 'info');
       // The heading above may be a section's, not the record's own: say where, not what it's called.
       else
         loose.push({
-          text: `${n.page ? `Page ${n.page}, under` : 'Under'} "${n.name}": this looks like a ${NOUNS[n.prop] ?? n.prop}, but ${n.text}, and the file has none of that name. Check that it's in the file under its own name.`,
+          about: `${n.page ? `Page ${n.page}, under` : 'Under'} “${n.name}”`,
+          text: `There is a ${NOUNS[n.prop] ?? n.prop} here that the converter couldn't read. Check that the file has it, under its real name.`,
           prop: n.prop,
           tone: 'issue',
         });
@@ -187,7 +195,7 @@ export function rowNotes(input: RowNotesInput): { byRow: Map<string, RowNote[]>;
       if (!CHECKED.test(n.text)) converter(found.prop, found.name, n.text, 'issue');
     } else {
       const ranOn = runOnRecord(brew, n.name, n.prop);
-      if (!ranOn) loose.push({ text: `${n.name}: ${n.text}`, prop: n.prop, tone: 'issue' });
+      if (!ranOn) loose.push({ about: n.name, text: n.text, prop: n.prop, tone: 'issue' });
       else if (!CHECKED.test(n.text)) converter(ranOn.prop, ranOn.name, `${n.name}: ${n.text}`, 'issue');
     }
   }
@@ -202,7 +210,7 @@ export function rowNotes(input: RowNotesInput): { byRow: Map<string, RowNote[]>;
         // The run didn't keep whose value it was: only a spell that says "Special" can be wrong by it.
         const special = spellsSaying(brew, field);
         if (special.length) loose.push({ ...looseNote(n), text: `${looseNote(n).text} It may be one of these: ${special.join(', ')}.` });
-      } else if (!quote || !findPassage(brew, { headings: [], quote })) loose.push(looseNote(n));
+      } else if (!quote || !findPassage(brew, { headings: [], quote })) loose.push(looseNote(n, (name) => nameNow(brew, name)));
     }
     else if (!CHECKED.test(named.rest)) converter(named.record.prop, named.record.name, named.rest, 'issue');
   }
@@ -215,14 +223,14 @@ export function rowNotes(input: RowNotesInput): { byRow: Map<string, RowNote[]>;
       .map((part) => (part.startsWith(`${f.name} `) ? part.slice(f.name.length + 1) : part))
       .join('; ');
     // A part's failure goes on its creature's (or class's) row, named.
-    const text = `${f.owner ? `${f.name}: ` : ''}Foundry data failed the checks: ${reason}`;
+    const text = `${f.owner && r ? `the Foundry details for “${f.name}”` : 'its Foundry details'} failed a check: ${reason}`;
     if (r) add(r.prop, r.name, { text, tone: 'issue', from: 'foundry' });
     else {
       const prop = f.owner?.prop ?? f.prop;
-      loose.push({ text: `${f.name}: ${text}`, tone: 'issue', ...(prop ? { prop } : {}) });
+      loose.push({ about: f.name, text, tone: 'issue', ...(prop ? { prop } : {}) });
     }
   }
-  return { byRow, loose: [...new Map(loose.map((n) => [n.text, n])).values()] };
+  return { byRow, loose: [...new Map(loose.map((n) => [looseKey(n), n])).values()] };
 }
 
 /** The record list a note's words are about ("1 stat block warning", "the spell after"), when they name one. */
@@ -268,28 +276,38 @@ function spellsSaying(brew: Obj, field: string): string[] {
     .map((s) => String(s.name));
 }
 
-/** The converter's own log lines that a reader can't act on, in words, each with its list. */
-const PLAIN: [RegExp, (m: RegExpExecArray) => LooseNote][] = [
-  [LEFT_OUT, (m) => ({ text: `${m[1]} words on ${m[2]} are under no chapter, so the book text leaves them out. They start: “${m[3]} …”`, prop: 'book', tone: 'issue' })],
+/** The name a spell has now, when the converter's was broken ("SPELL Streak of Luck") and has been put right since. */
+function nameNow(brew: Obj, name: string): string {
+  const plain = plainNames(name);
+  const spells = Array.isArray(brew.spell) ? (brew.spell as Obj[]).map((s) => String(s?.name ?? '')) : [];
+  return spells.includes(name) ? name : (spells.find((s) => plain.includes(s.toLowerCase())) ?? name);
+}
+
+/** The converter's own log lines that a reader can't act on, in words, each with its list. `now`: a record's name as it is now. */
+const PLAIN: [RegExp, (m: RegExpExecArray, now: (name: string) => string) => LooseNote][] = [
+  [
+    LEFT_OUT,
+    (m) => ({ about: sentence(m[2]).slice(0, -1), text: `${m[1]} words here are outside every chapter, so they were left out of the book. They start: “${m[3]} …”`, prop: 'book', tone: 'issue' }),
+  ],
   [
     UNREAD_VALUE,
-    (m) => ({ text: `A spell's ${m[1]}, “${m[2]}”, wasn't understood, so that spell may say “Special” instead.`, prop: 'spell' }),
+    (m) => ({ about: `A spell's ${m[1]}`, text: `The converter didn't understand “${m[2]}”, so the spell may say “Special” instead.`, prop: 'spell' }),
   ],
   [
     /^the spell after (.+) has no heading, so it is left as book text$/,
-    (m) => ({ text: `The spell after “${m[1]}” has no heading in your text, so its name is missing. Check that it's in the file under its own name.`, prop: 'spell', tone: 'issue' }),
+    (m, now) => ({ about: `The spell after “${now(m[1])}”`, text: `This spell has no heading in your text, so the converter couldn't name it. Check that the file has it, under its real name.`, prop: 'spell', tone: 'issue' }),
   ],
   [
     /^roll table (.+) \(d(\d+), p(\d+)\): no place found$/,
-    (m) => ({ text: `The roll table “${m[1]}” (d${m[2]}, page ${m[3]}) isn't in the book text: it's on the PDF's page, but its place in your text wasn't found.`, prop: 'table', tone: 'issue' }),
+    (m) => ({ about: `${m[1]} (d${m[2]}, page ${m[3]})`, text: "This roll table is in the PDF but not in the book text, because the converter couldn't tell where it goes.", prop: 'table', tone: 'issue' }),
   ],
 ];
 
 /** A converter note as text, with the list it names first, if any. */
-export function looseNote(text: string): LooseNote {
+export function looseNote(text: string, now: (name: string) => string = (name) => name): LooseNote {
   for (const [re, say] of PLAIN) {
     const m = re.exec(text);
-    if (m) return say(m);
+    if (m) return say(m, now);
   }
   const prop = NOTE_NOUNS.find(([re]) => re.test(text))?.[1];
   return prop ? { text, prop } : { text };

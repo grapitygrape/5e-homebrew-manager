@@ -953,6 +953,38 @@ describe('build run, through fake files', () => {
     expect(brew._meta.sources[0].convertedBy).toEqual(['Ana Reyes']);
   });
 
+  it('lands the names the answers give their own type codes, the first name of each', async () => {
+    const { disk, io } = fakeIo();
+    await startBuild({ markdown: ITEMS, source: SOURCE }, io);
+    const base = { kind: 'build-convert', type: 'optionalfeature', status: 'sent', attempts: 1 } as const;
+    disk.state.build = {
+      ...disk.state.build!,
+      stage: 'convert',
+      types: { s000: 'skip', s001: 'optionalfeature', s002: 'optionalfeature' },
+      calls: {
+        'build-convert-a': { ...base, id: 'build-convert-a', sections: ['s001'] },
+        'build-convert-b': { ...base, id: 'build-convert-b', sections: ['s002'] },
+      },
+    };
+    const option = (name: string, type: string): Obj => ({ name, featureType: [type], entries: ['A gift.'] });
+    disk.replies['build-convert-a'] = fence({
+      _meta: { sources: [{ json: 'Wrong' }], optionalFeatureTypes: { TG: 'Tide Gift' } },
+      optionalfeature: [option('Ember Rod', 'TG')],
+    });
+    disk.replies['build-convert-b'] = fence({
+      _meta: { edition: 'wrong', optionalFeatureTypes: { TG: 'Gift of Tides', DL: 'Deep Lore' }, featCategories: 'none' },
+      optionalfeature: [option('Cinder Staff', 'DL')],
+    });
+
+    await checkBuildReplies(SOURCE.file, io);
+
+    const { _meta } = JSON.parse(disk.created[SOURCE.file]) as { _meta: Obj };
+    expect(_meta.optionalFeatureTypes).toEqual({ TG: 'Tide Gift', DL: 'Deep Lore' });
+    expect(_meta).not.toHaveProperty('featCategories');
+    expect((_meta.sources as Obj[]).map((x) => x.json)).toEqual([SOURCE.json]);
+    expect(_meta.edition).not.toBe('wrong');
+  });
+
   it('joins a subclass a size limit split across two requests', async () => {
     const { disk, io } = fakeIo();
     await startBuild({ markdown: ITEMS, source: SOURCE }, io);

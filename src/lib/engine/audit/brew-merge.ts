@@ -60,6 +60,9 @@ export interface ModelReply {
   meta: Obj | null;
   /** Keys skipped because they don't hold an array of objects. */
   ignored: string[];
+  /** Records renamed ("_renamed") and to take out ("_removed"), by list: a build's change carries them out (engine/build/remove-records.ts). */
+  renamed?: Record<string, Record<string, string>>;
+  removed?: Record<string, Record<string, string>>;
 }
 
 const FENCE_OPEN = /^[ \t]*(`{3,})[ \t]*([\w-]*)[ \t]*$/;
@@ -203,6 +206,19 @@ export class NoEntriesError extends Error {
   override name = 'NoEntriesError';
 }
 
+/** {"spell": {"Old": "New"}}, what isn't that shape left out. */
+function namesByList(v: unknown): Record<string, Record<string, string>> {
+  if (!isObj(v)) return {};
+  return Object.fromEntries(
+    Object.entries(v).flatMap(([prop, names]) => {
+      const pairs = isObj(names)
+        ? Object.entries(names).filter((p): p is [string, string] => typeof p[1] === 'string')
+        : [];
+      return pairs.length ? [[prop, Object.fromEntries(pairs)]] : [];
+    }),
+  );
+}
+
 /** Read a model reply into entities by property. Throws a message to show. */
 export function parseModelReply(text: string): ModelReply {
   const out: ModelReply = {
@@ -224,6 +240,12 @@ export function parseModelReply(text: string): ModelReply {
         if (isObj(v)) out.meta = v;
         continue;
       }
+      if (key === '_renamed' || key === '_removed') {
+        const moves = namesByList(v);
+        const to = key === '_renamed' ? 'renamed' : 'removed';
+        if (Object.keys(moves).length) out[to] = { ...out[to], ...moves };
+        continue;
+      }
       if (key.startsWith('_') || key === '$schema') continue;
       const ents = Array.isArray(v) ? v.filter(isObj) : [];
       if (!ents.length) {
@@ -235,7 +257,7 @@ export function parseModelReply(text: string): ModelReply {
       count += ents.length;
     }
   }
-  if (!count) {
+  if (!count && !out.renamed && !out.removed) {
     if (empty) throw new NoEntriesError(`No entries found. ${WRAP_HINT}`);
     const single = out.ignored.includes('name');
     throw new Error(

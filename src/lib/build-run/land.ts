@@ -158,6 +158,14 @@ function dropUnknownClasses(lists: Record<string, Obj[]>, json: string): void {
   }
 }
 
+/** What the answers call the book's own codes, for `_meta`: a code two answers name keeps the first. */
+function codeNames(results: BuildResult[]): Record<string, Obj> {
+  const out: Record<string, Obj> = {};
+  for (const { names } of results)
+    for (const [map, codes] of Object.entries(names ?? {})) out[map] = { ...codes, ...out[map] };
+  return out;
+}
+
 /** The brew file's text: the converter's records first, then each checked request's, in document order; then the one book text. */
 function landedBrew(
   build: BuildState,
@@ -287,6 +295,7 @@ function landedBrew(
       dateAdded: secs,
       dateLastModified: secs,
       edition: editionOf(source),
+      ...codeNames(calls.map((c) => results[c.id])),
     },
     ...head,
     ...lists,

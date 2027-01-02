@@ -14,5 +14,7 @@ export * from './item-request.ts';
 export * from './asked-records.ts';
 export * from './change.ts';
 export * from './book-passage.ts';
+export * from './record-names.ts';
+export * from './remove-records.ts';
 export * from './record-notes.ts';
 export * from './summary.ts';

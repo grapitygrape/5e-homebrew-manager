@@ -685,7 +685,7 @@ export function exportForFoundry(
   // Folders inside each compendium, from the records the documents came
   // from (their origins).
   if (opts.folders !== false)
-    applyFolders(packs, { source: context.source.json, meta: brew._meta });
+    applyFolders(packs, { source: context.source.json, brew });
   // Each document's record key and gaps (`gaps.ts`), for the intake.
   addRecordsAndGaps(packs, sideIndex);
   // After the gaps, which are about the rules: lore has nothing to automate.

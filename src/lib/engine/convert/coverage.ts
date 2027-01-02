@@ -242,6 +242,16 @@ export const listedCoverage = (c: Coverage, max = 25): Coverage => ({
 export const lossToAccept = (c: BookCoverage): boolean =>
   [c.markdown, c.pdf].some((x) => !!x && coverageVerdict(x).level === 'accept');
 
+/** Where a passage is ("Page 3", "Pages 3-4"), and what of it is missing, in words. */
+export const passageWhere = (p: LostPassage): string =>
+  p.page == null
+    ? 'Somewhere in the text'
+    : p.lastPage != null && p.lastPage !== p.page
+      ? `Pages ${p.page}-${p.lastPage}`
+      : `Page ${p.page}`;
+export const passageMissing = (p: LostPassage): string =>
+  `${p.words} ${p.words === 1 ? 'word' : 'words'} from here ${p.words === 1 ? "isn't" : "aren't"} in the file, starting with “${p.first} …”`;
+
 /** A passage as one line: its size, pages and first words. */
 export const passageLine = (p: LostPassage): string =>
   `${p.words} words${

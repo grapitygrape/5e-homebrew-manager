@@ -360,8 +360,7 @@
     <div class="build-header-text">
       <h1>Build New Source</h1>
       <p>
-        Turn a book's text into a homebrew file, then send it to Foundry. Five steps. You can leave at any point; your
-        builds are listed here and on the Dashboard.
+        Convert one of your files to Foundry format. This is an <strong>experimental</strong> tool to help creators batch convert their own content into Foundry as a <em>first draft</em>. This won't get everything right and will still require eyes on all output, but will fill in 95% of all the Foundry content for you automatically, in compendia you can set up in your new module.
       </p>
     </div>
     <div class="build-header-actions">

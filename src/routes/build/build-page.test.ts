@@ -26,13 +26,14 @@ vi.mock('#lib/build-pdf.ts', () => pdfRead);
 // A request's prompt and keeping a reply, for the agent; the rest of the api is the real one.
 const api = vi.hoisted(() => ({ getIntakeCallPrompt: vi.fn(), savePastedIntakeReply: vi.fn() }));
 vi.mock('#lib/api/index.ts', async (orig) => ({ ...(await orig<typeof import('#lib/api/index.ts')>()), ...api }));
-const run = vi.hoisted(() => ({ startBuild: vi.fn(), checkBuild: vi.fn(), applyChange: vi.fn(), applyPassageChange: vi.fn(), leaveOut: vi.fn(), renameRun: vi.fn(), startFromFile: vi.fn() }));
+const run = vi.hoisted(() => ({ startBuild: vi.fn(), checkBuild: vi.fn(), applyChange: vi.fn(), applyPassageChange: vi.fn(), applyRemoval: vi.fn(), leaveOut: vi.fn(), renameRun: vi.fn(), startFromFile: vi.fn() }));
 vi.mock('#lib/build-run.ts', async (orig) => {
   const actual = await orig<typeof import('#lib/build-run.ts')>();
   run.startBuild.mockImplementation(actual.startBuild);
   run.checkBuild.mockImplementation(actual.checkBuild);
   run.applyChange.mockImplementation(actual.applyChange);
   run.applyPassageChange.mockImplementation(actual.applyPassageChange);
+  run.applyRemoval.mockImplementation(actual.applyRemoval);
   run.leaveOut.mockImplementation(actual.leaveOut);
   run.renameRun.mockImplementation(actual.renameRun);
   run.startFromFile.mockImplementation(actual.startFromFile);
@@ -491,10 +492,10 @@ describe('a finished run', () => {
     await page.open(SOURCE.file);
     const body = html(page);
     const items = summaryGroup(body, 'item');
-    expect(items).toMatch(/data-slot="group-note"[^>]*>Not in the file: Cinder Staff: no rarity/);
-    expect(items).toMatch(/data-slot="record-note"[^>]*>\s*Foundry data failed the checks: quote not in the record/);
-    expect(summaryGroup(body, 'monster')).toMatch(/data-slot="record-note"[^>]*>\s*Slam: Foundry data failed the checks: activity attack: no damage/);
-    expect(summaryGroup(body, 'general')).not.toMatch(/Not in the file|Foundry data failed/);
+    expect(items).toMatch(/>Cinder Staff<\/span>.*data-slot="group-note"[^>]*><span[^>]*>This didn't make it into the file: no rarity\./);
+    expect(items).toMatch(/data-slot="record-note"[^>]*><span[^>]*>Its Foundry details failed a check: quote not in the record's text\./);
+    expect(summaryGroup(body, 'monster')).toMatch(/data-slot="record-note"[^>]*><span[^>]*>The Foundry details for “Slam” failed a check: activity attack: no damage\./);
+    expect(summaryGroup(body, 'general')).not.toMatch(/didn't make it|Foundry details/);
   });
 
   it('without a PDF says what was not checked, and offers save again', async () => {
@@ -560,8 +561,8 @@ describe('make changes', () => {
     ]);
     // Nothing has notes (the run had no PDF, which General says), so every record shows, under its type's name.
     expect(shownGroups(body)).toEqual(['general', 'book', 'item', 'monster']);
-    expect(body).toMatch(/<legend[^>]*>\s*Item\s*<span[^>]*>2<\/span>/);
-    expect(body).toContain('Nothing stood out.');
+    expect(body).toMatch(/<legend[^>]*>\s*Items\s*<span[^>]*>2 in the file<\/span>/);
+    expect(body).toContain('1 thing to check');
     expect(actionTags(body, 'pick-record')).toHaveLength(4);
     // Each record's name previews it, so the creator sees what the run made before asking for a change; the book
     // would draw all of itself, so its name stays plain, and the whole book opens above the types instead, beside
@@ -573,7 +574,7 @@ describe('make changes', () => {
     for (const action of ['apply-change', 'copy-prompt', 'send-claude']) expect(hasAction(body, action)).toBe(false);
     // The change box is always there, at the top: with nothing picked it is a pass over the whole file.
     for (const action of ['change-note', 'make-change']) expect(hasAction(body, action)).toBe(true);
-    expect(body).toContain('For the whole file');
+    expect(body).toContain('What to change in the whole file');
     expect(body.indexOf('data-action="change-note"')).toBeLessThan(body.indexOf('data-group="general"'));
   });
 
@@ -623,12 +624,13 @@ describe('make changes', () => {
     const hulk = page.notesOf('monster', 'Mire Hulk')!.map((n) => n.text);
     expect(hulk).toEqual(['no ability scores', differ]);
     expect(page.notesOf('spell', 'Ember Bolt')).toEqual([
-      { text: "the converter couldn't read it, so your agent made it", tone: 'info', from: 'converter' },
+      { text: "written by your agent, because the converter couldn't read it", tone: 'info', from: 'converter' },
     ]);
     // A note about no one record goes under the type it names.
     expect(page.looseNotes).toEqual([
       {
-        text: `Page 9, under "Lost Bolt": this looks like a spell, but the converter couldn't read it, and the file has none of that name. Check that it's in the file under its own name.`,
+        about: 'Page 9, under “Lost Bolt”',
+        text: "There is a spell here that the converter couldn't read. Check that the file has it, under its real name.",
         prop: 'spell',
         tone: 'issue',
       },
@@ -639,10 +641,10 @@ describe('make changes', () => {
     const body = html(page, true);
     expect(body).toContain('data-slot="records-need-look"');
     expect(shownGroups(body)).toEqual(['general', 'book', 'monster', 'spell']);
-    expect(summaryGroup(body, 'spell')).toContain('Page 9, under "Lost Bolt"');
+    expect(summaryGroup(body, 'spell')).toContain('Page 9, under “Lost Bolt”');
     expect(summaryGroup(body, 'book')).toContain('The book has no table of contents.');
-    expect(actionTags(body, 'pick-record')).toHaveLength(2);
-    expect(body).toMatch(/data-slot="record-note"[^>]*>\s*no ability scores/);
+    expect(actionTags(body, 'pick-record')).toHaveLength(1);
+    expect(body).toMatch(/data-slot="record-note"[^>]*><span[^>]*>No ability scores\./);
 
     // The creature's notes go with the change.
     run.applyChange.mockImplementationOnce(async () => {
@@ -662,8 +664,8 @@ describe('make changes', () => {
     expect(page.needLook).toBe(0);
     // Fixed, the creature keeps its row, so another change can be asked for on it.
     const after = html(page, true);
-    expect(summaryGroup(after, 'monster')).toContain('You changed it since: ability scores differ');
-    expect(actionTags(after, 'pick-record')).toHaveLength(2);
+    expect(summaryGroup(after, 'monster')).toContain('You changed this record since. Before that: Ability scores differ');
+    expect(actionTags(after, 'pick-record')).toHaveLength(1);
   });
 
   it("shows the agent's reason when it changed nothing, and not as an error", async () => {
@@ -687,7 +689,7 @@ describe('make changes', () => {
     run.applyChange.mockResolvedValueOnce(outcome({ said: 'The other records were not included.' }));
     await page.queueChange([{ record: emberRod(page), note: '' }], long);
     let body = html(page, true);
-    expect(body).toContain('You asked, for Ember Rod only:');
+    expect(body).toContain('What you asked for (Ember Rod only):');
     expect(body).toContain(long);
     expect(body).toContain('The other records were not included.');
     expect(body.match(/data-slot="last-change"/g)).toHaveLength(1);
@@ -698,10 +700,27 @@ describe('make changes', () => {
     run.applyChange.mockRejectedValueOnce(new Error("The code block isn't valid JSON"));
     await page.queueChange([], long);
     body = html(page, true);
-    expect(body).toContain('You asked, for the whole file:');
+    expect(body).toContain('What you asked for (the whole file):');
     expect(body).toContain(long);
     expect(body.match(/isn't valid JSON/g)).toHaveLength(1);
     expect(hasAction(body, 'ask-whole-file')).toBe(false);
+  });
+
+  it('removes the old copies, or the picked records, with no agent, and says what went', async () => {
+    const text = ['A faint radiance lights the corpse of a creature you can see.'];
+    const page = new BuildPage(
+      fakeIo({ stage: 'done', build: { landedAt: 't', appliedAt: 't', savedAt: 't' }, brew: { spell: [{ name: 'SPELL GlowGlow', entries: text }, { name: 'Glow', entries: text }] } }),
+    );
+    await page.open(SOURCE.file);
+    let body = html(page);
+    expect(body).toMatch(/Remove “SPELL GlowGlow”.*Keep “Glow”/);
+    expect(hasAction(body, 'remove-old-copies')).toBe(true);
+    run.applyRemoval.mockResolvedValueOnce(outcome({ replaced: [], added: [], warnings: [], removed: [{ prop: 'spell', name: 'SPELL GlowGlow', to: 'Glow' }] }));
+    await page.removeRecords(page.oldCopies);
+    expect(run.applyRemoval).toHaveBeenCalledWith(SOURCE.file, [expect.objectContaining({ prop: 'spell', index: 0, name: 'SPELL GlowGlow', to: 'Glow' })], expect.anything());
+    body = html(page);
+    expect(body).toContain('Removed 1 record');
+    expect(body).toMatch(/Removed “SPELL GlowGlow”.*Kept “Glow”/);
   });
 
   it("can't ask again for the same records once one is renamed", async () => {
@@ -723,12 +742,12 @@ describe('make changes', () => {
     await page.open(SOURCE.file);
     expect(page.needLook).toBe(1);
     expect(hasAction(html(page), 'settle-note')).toBe(true);
-    const key = noteKey('monster', 'Minion', 'no challenge rating');
+    const key = noteKey('monster', 'Minion', 'no challenge rating, which is normal for a minion or a summoned creature');
     await page.settleNote(key, true);
     expect(page.build?.settledNotes).toEqual([key]);
     expect(page.needLook).toBe(0);
     // Nothing else has a note, so every record shows, this one with the way back.
-    expect(summaryGroup(html(page), 'monster')).toContain('You said this is fine: no challenge rating');
+    expect(summaryGroup(html(page), 'monster')).toContain('Marked as fine: No challenge rating');
     await page.settleNote(key, false);
     expect(page.build?.settledNotes).toEqual([]);
     expect(page.needLook).toBe(1);

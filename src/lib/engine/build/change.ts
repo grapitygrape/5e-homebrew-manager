@@ -79,7 +79,8 @@ export function changePrompt(
       : []),
     ...(all.trim() ? ['WHAT TO CHANGE IN ALL OF THEM', all.trim(), ''] : []),
     `Reply with the changed records only, as one fenced json block. Keep each record under its list, as above, with its "name" and "source" (${JSON.stringify(source.json)}) so it replaces the original. A new record goes under the list it belongs in.`,
-    'A record is identified by its name and source together, so a renamed or moved record is added as a new one, and the old one stays unless the creator deletes it.',
+    'A record is identified by its name and source together, so to rename one, say so beside the lists: {"_renamed": {"spell": {"Old Name": "New Name"}}}. The old one then goes, and links to it follow. If only its name changes, that is all it needs: don\'t send the record. If more changes, send it too, under its new name.',
+    'To take a record out, when asked to or when it is only a copy of another: {"_removed": {"spell": {"Its Name": "the record it is a copy of"}}}, with "" when it is a copy of none. Name what you removed in your words before the block.',
     "If a record is already as asked, or you can't make its change, leave it out of the block and say why before the block, in a sentence or two of plain words: the creator reads it. If none of them changes, send an empty block: {}.",
     '',
   ].join('\n');

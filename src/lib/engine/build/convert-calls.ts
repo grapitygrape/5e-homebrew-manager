@@ -338,6 +338,31 @@ const metaOf = (source: BuildSource): Obj => ({
   edition: source.rules === '2024' ? 'one' : 'classic',
 });
 
+/** The `_meta` maps that say what a book's own codes mean (guides/meta.md). */
+const NAME_MAPS = [
+  'optionalFeatureTypes',
+  'featCategories',
+  'spellSchools',
+  'spellDistanceUnits',
+  'psionicTypes',
+  'vehicleUpgradeTypes',
+  'currencyConversions',
+];
+
+/** A reply's own codes, each checked alone as a record is; one that fails is left out. */
+function namesIn(meta: unknown, source: BuildSource, validate?: (doc: Obj) => string[]): Record<string, Obj> {
+  if (!isObj(meta)) return {};
+  const out: Record<string, Obj> = {};
+  for (const map of NAME_MAPS) {
+    if (!isObj(meta[map])) continue;
+    for (const [code, name] of Object.entries(meta[map])) {
+      if (validate?.({ _meta: { ...metaOf(source), [map]: { [code]: name } } }).length) continue;
+      (out[map] ??= {})[code] = name;
+    }
+  }
+  return out;
+}
+
 /** The run's source on a record. A magic variant has none of its own: the schema puts it in `inherits`. */
 function withSource(prop: string, item: Obj, json: string): Obj {
   if (prop !== 'magicvariant') return { ...item, source: json };
@@ -390,7 +415,8 @@ export function headingOwners(texts: Readonly<Record<string, string | undefined>
 
 /**
  * A reply, checked. It is a brew object (`{"spell": [...]}`); every list in
- * it is read, `_meta` is ignored. Each record is checked alone as a one-source
+ * it is read, and of `_meta` only what the book's own codes mean (`names`):
+ * the run writes the rest. Each record is checked alone as a one-source
  * brew, and kept or failed on its own. A record whose `recordKey` is in
  * `taken` (or repeats one earlier in the reply) fails as already converted, except a class or subclass
  * (`PART_PROPS`): that is its next part.
@@ -411,7 +437,7 @@ export function checkConvertReply(
     source: BuildSource;
     owners?: ReadonlyMap<string, readonly string[]>;
   },
-): { records: Record<string, Obj[]>; failed: BuildFailure[] } {
+): { records: Record<string, Obj[]>; failed: BuildFailure[]; names?: Record<string, Obj> } {
   const records: Record<string, Obj[]> = {};
   const failed: BuildFailure[] = [];
   const failAll = (reason: string): void => {
@@ -470,7 +496,8 @@ export function checkConvertReply(
     }
   }
   if (!found) failAll(`the reply has no records (put them in a list such as "${isConvertType(call.type) ? BREW_PROP[call.type] : call.type}")`);
-  return { records, failed };
+  const names = namesIn(value._meta, opts.source, opts.validate);
+  return { records, failed, ...(Object.keys(names).length ? { names } : {}) };
 }
 
 /** Every text and number a record holds, in its own order, to compare with the book's words. */

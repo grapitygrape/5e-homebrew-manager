@@ -226,7 +226,7 @@ export async function checkBuildReplies(
         if (!failed.some((f) => f.section === section && (!f.name || normName(f.name) === normName(name))))
           failed.push({ section, name, reason: `the answer has no ${kindOf(prop)} of this name` });
       for (const [prop, list] of Object.entries(got.records)) keep(prop, list);
-      await io.saveBuildResult(file, call.id, { records: got.records, failed });
+      await io.saveBuildResult(file, call.id, { records: got.records, failed, ...(got.names ? { names: got.names } : {}) });
 
       if (failed.length && call.attempts < 2) {
         const bad = [...new Set(failed.map((f) => f.section))];
